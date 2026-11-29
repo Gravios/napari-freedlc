@@ -34,7 +34,7 @@ class BindingContext:
 
 @dataclass(frozen=True)
 class ShortcutSpec:
-    keys: tuple[str, ...]
+    keys: tuple[str, ...]  # the shipped default keys, spelled the napari way ("Shift+Right")
     description: str
     group: str
     scope: str
@@ -42,6 +42,7 @@ class ShortcutSpec:
     get_callback: Callable[[BindingContext], Callable] | None = None
     overwrite: bool = False
     when: str | None = None  # optional UI note, e.g. "Multi-animal layers only"
+    id: str = ""  # stable command id for the input preferences, e.g. "navigation.next_frame"
 
 
 class ShortcutAction(Enum):
@@ -261,6 +262,7 @@ def _jump_unlabeled_frame(ctx: BindingContext):
 SHORTCUTS: tuple[ShortcutSpec, ...] = (
     ShortcutSpec(
         keys=("M",),
+        id="annotation.cycle_label_mode",
         action=ShortcutAction.CYCLE_LABEL_MODE,
         get_callback=_cycle_label_mode,
         description="Change labeling mode",
@@ -269,6 +271,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
     ),
     ShortcutSpec(
         keys=("F",),
+        id="display.cycle_color_mode",
         action=ShortcutAction.CYCLE_COLOR_MODE,
         get_callback=_cycle_color_mode,
         description="Change color mode",
@@ -278,6 +281,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
     ),
     ShortcutSpec(
         keys=("Down", "S"),
+        id="navigation.next_keypoint",
         action=ShortcutAction.NEXT_KEYPOINT,
         get_callback=_next_keypoint,
         description="Select next keypoint",
@@ -287,6 +291,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
     ),
     ShortcutSpec(
         keys=("Up", "W"),
+        id="navigation.prev_keypoint",
         action=ShortcutAction.PREV_KEYPOINT,
         get_callback=_prev_keypoint,
         description="Select previous keypoint",
@@ -295,7 +300,8 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         overwrite=True,
     ),
     ShortcutSpec(
-        keys=("Shift-Right", "Shift-Left"),
+        keys=("Shift+Right", "Shift+Left"),
+        id="navigation.jump_unlabeled_frame",
         action=ShortcutAction.JUMP_UNLABELED_FRAME,
         get_callback=_jump_unlabeled_frame,
         description="Jump to first unlabeled frame",
@@ -304,6 +310,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
     ),
     ShortcutSpec(
         keys=("E",),
+        id="display.toggle_edge_color",
         action=ShortcutAction.TOGGLE_EDGE_COLOR,
         description="Toggle point edge color",
         group="Display",
@@ -311,6 +318,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
     ),
     ShortcutSpec(
         keys=("N",),
+        id="display.show_names_while_held",
         action=ShortcutAction.SHOW_NAMES_WHILE_HELD,
         get_callback=_show_names_while_held,
         description="Show marker names while held",
@@ -320,6 +328,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
     ),
     ShortcutSpec(
         keys=("A",),
+        id="navigation.prev_frame",
         action=ShortcutAction.PREV_FRAME,
         get_callback=_prev_frame,
         description="Previous frame (fast on hold)",
@@ -329,6 +338,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
     ),
     ShortcutSpec(
         keys=("D",),
+        id="navigation.next_frame",
         action=ShortcutAction.NEXT_FRAME,
         get_callback=_next_frame,
         description="Next frame (fast on hold)",
@@ -345,76 +355,87 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
 
 @dataclass(frozen=True)
 class TrackingKeybindConfig:
-    key: str
+    command_id: str
+    default_key: str
     tooltip: str
+
+    @property
+    def key(self) -> str:
+        """The first key currently bound to this command ("" when unbound)."""
+        from .input_prefs import input_preferences
+
+        keys = input_preferences().effective_keys(self.command_id)
+        return keys[0] if keys else ""
 
     def get_display(self) -> str:
         txt = self.tooltip
-        if TRACKING_SHORTCUTS_ENABLED:
+        if TRACKING_SHORTCUTS_ENABLED and self.key:
             txt += f" ({self.key})"
         return txt
 
 
-TRACK_FORWARD = TrackingKeybindConfig(key="L", tooltip="Track forward")
-TRACK_FORWARD_END = TrackingKeybindConfig(key="K", tooltip="Track forward to end")
-TRACK_BACKWARD = TrackingKeybindConfig(key="H", tooltip="Track backward")
-TRACK_BACKWARD_END = TrackingKeybindConfig(key="J", tooltip="Track backward to start")
-MOVE_FORWARD_FRAME = TrackingKeybindConfig(key="I", tooltip="Move forward one frame")
-MOVE_BACKWARD_FRAME = TrackingKeybindConfig(key="U", tooltip="Move backward one frame")
+TRACK_FORWARD = TrackingKeybindConfig("tracking.forward", "L", "Track forward")
+TRACK_FORWARD_END = TrackingKeybindConfig("tracking.forward_end", "K", "Track forward to end")
+TRACK_BACKWARD = TrackingKeybindConfig("tracking.backward", "H", "Track backward")
+TRACK_BACKWARD_END = TrackingKeybindConfig("tracking.backward_end", "J", "Track backward to start")
+MOVE_FORWARD_FRAME = TrackingKeybindConfig("tracking.next_frame", "I", "Move forward one frame")
+MOVE_BACKWARD_FRAME = TrackingKeybindConfig("tracking.prev_frame", "U", "Move backward one frame")
+TRACKING_KEYBINDS = (
+    TRACK_FORWARD,
+    TRACK_FORWARD_END,
+    TRACK_BACKWARD,
+    TRACK_BACKWARD_END,
+    MOVE_FORWARD_FRAME,
+    MOVE_BACKWARD_FRAME,
+)
 
 
-TRACKING_SHORTCUTS: tuple[ShortcutSpec, ...] = (
+TRACKING_SHORTCUTS: tuple[ShortcutSpec, ...] = tuple(
     ShortcutSpec(
-        keys=(TRACK_FORWARD.key,),
-        description=TRACK_FORWARD.tooltip,
+        keys=(config.default_key,),
+        description=config.tooltip,
         group="Tracking",
         scope="tracking-points-layer",
         when="Tracking widget is open",
-    ),
-    ShortcutSpec(
-        keys=(TRACK_FORWARD_END.key,),
-        description=TRACK_FORWARD_END.tooltip,
-        group="Tracking",
-        scope="tracking-points-layer",
-        when="Tracking widget is open",
-    ),
-    ShortcutSpec(
-        keys=(TRACK_BACKWARD.key,),
-        description=TRACK_BACKWARD.tooltip,
-        group="Tracking",
-        scope="tracking-points-layer",
-        when="Tracking widget is open",
-    ),
-    ShortcutSpec(
-        keys=(TRACK_BACKWARD_END.key,),
-        description=TRACK_BACKWARD_END.tooltip,
-        group="Tracking",
-        scope="tracking-points-layer",
-        when="Tracking widget is open",
-    ),
-    ShortcutSpec(
-        keys=(MOVE_FORWARD_FRAME.key,),
-        description=MOVE_FORWARD_FRAME.tooltip,
-        group="Tracking",
-        scope="tracking-points-layer",
-        when="Tracking widget is open",
-    ),
-    ShortcutSpec(
-        keys=(MOVE_BACKWARD_FRAME.key,),
-        description=MOVE_BACKWARD_FRAME.tooltip,
-        group="Tracking",
-        scope="tracking-points-layer",
-        when="Tracking widget is open",
-    ),
+        id=config.command_id,
+    )
+    for config in TRACKING_KEYBINDS
 )
 
 # ----- Keybind registry functions ------
 
 
+def _declared_shortcuts() -> tuple[ShortcutSpec, ...]:
+    return SHORTCUTS + (TRACKING_SHORTCUTS if TRACKING_SHORTCUTS_ENABLED else ())
+
+
+def all_commands():
+    """The rebindable commands, one per declared shortcut (see :mod:`.input_prefs`)."""
+    from .input_prefs import Command
+
+    return [
+        Command(
+            id=spec.id,
+            label=spec.description,
+            group=spec.group,
+            scope=spec.scope,
+            default_keys=spec.keys,
+            when=spec.when,
+        )
+        for spec in _declared_shortcuts()
+    ]
+
+
 def iter_shortcuts() -> Iterable[ShortcutSpec]:
-    yield from SHORTCUTS
-    if TRACKING_SHORTCUTS_ENABLED:
-        yield from TRACKING_SHORTCUTS
+    """The declared shortcuts, with the keys currently bound to them (the user's or the defaults)."""
+    from dataclasses import replace
+
+    from .input_prefs import input_preferences
+
+    prefs = input_preferences()
+    for spec in _declared_shortcuts():
+        keys = prefs.effective_keys(spec.id)
+        yield spec if keys == spec.keys else replace(spec, keys=keys)
 
 
 def _bind_each_key(layer: Points, keys: tuple[str, ...], callback, *, overwrite: bool = False) -> None:
@@ -423,33 +444,55 @@ def _bind_each_key(layer: Points, keys: tuple[str, ...], callback, *, overwrite:
 
 
 def install_points_layer_keybindings(layer: Points, controls, store, viewer=None) -> None:
+    from .input_prefs import input_preferences
+
+    prefs = input_preferences()
     ctx = BindingContext(controls=controls, store=store, viewer=viewer)
 
     for spec in SHORTCUTS:
         if spec.get_callback is None:
             continue
 
-        if spec.scope == "points-layer":
-            callback = spec.get_callback(ctx)
-            _bind_each_key(layer, spec.keys, callback, overwrite=spec.overwrite)
-
-        elif spec.scope == "viewer" and viewer is not None:
-            callback = spec.get_callback(ctx)
-            _bind_each_key(layer, spec.keys, callback, overwrite=spec.overwrite)
+        if spec.scope == "points-layer" or (spec.scope == "viewer" and viewer is not None):
+            prefs.bind(layer, spec.id, spec.get_callback(ctx))
 
 
 def install_viewer_keybindings(viewer, controls=None, store=None) -> None:
     # Still needed so A/D work without a Points layer
+    from .input_prefs import input_preferences
+
+    prefs = input_preferences()
     ctx = BindingContext(controls=controls, store=store, viewer=viewer)
 
     for spec in SHORTCUTS:
         if spec.scope != "viewer" or spec.get_callback is None:
             continue
+        prefs.bind(viewer, spec.id, spec.get_callback(ctx))
 
-        callback = spec.get_callback(ctx)
 
-        for key in spec.keys:
-            viewer.bind_key(key, callback, overwrite=spec.overwrite)
+def dropdown_skip_keys() -> set[int]:
+    """Qt key codes the keypoint dropdown must not use for type-ahead search.
+
+    A QComboBox with focus jumps to the first item starting with a typed letter, so a
+    plain letter bound to a plugin command (S for next keypoint, say) would select a
+    bodypart instead. Every key bound without modifiers is passed on instead.
+    """
+    from qtpy.QtGui import QKeySequence
+
+    from .input_prefs import input_preferences
+
+    codes: set[int] = set()
+    for keys in input_preferences().effective_bindings().values():
+        for key in keys:
+            if "+" in key.strip("+"):  # has modifiers
+                continue
+            sequence = QKeySequence(key)
+            if sequence.count() == 0:
+                continue
+            first = sequence[0]
+            code = first.key() if hasattr(first, "key") else int(first)  # Qt6 QKeyCombination / Qt5 int
+            codes.add(int(getattr(code, "value", code)))
+    return codes
 
 
 # ------- Global keybinds that apply to all points layers, e.g. toggling edge color -------
@@ -464,9 +507,11 @@ def install_global_points_keybindings() -> None:
     if _global_points_bindings_installed:
         return
 
+    from .input_prefs import input_preferences
+
+    prefs = input_preferences()
     for spec in SHORTCUTS:
         if spec.scope == "global-points" and spec.action == ShortcutAction.TOGGLE_EDGE_COLOR:
-            for key in spec.keys:
-                Points.bind_key(key)(toggle_edge_color)
+            prefs.bind(Points, spec.id, toggle_edge_color)
 
     _global_points_bindings_installed = True

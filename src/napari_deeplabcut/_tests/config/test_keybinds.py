@@ -94,7 +94,7 @@ def test_install_points_layer_keybindings_binds_registry_declared_shortcuts():
                 {
                     "key": key,
                     "callback": callback,
-                    "overwrite": spec.overwrite,
+                    "overwrite": True,  # the input preferences track and restore what they replace
                 }
             )
 
@@ -135,14 +135,8 @@ def test_install_global_points_keybindings_installs_once(monkeypatch):
 
     class DummyPoints:
         @staticmethod
-        def bind_key(key):
-            calls.append(("bind_key", key))
-
-            def decorator(callback):
-                calls.append(("decorated", key, callback))
-                return callback
-
-            return decorator
+        def bind_key(key, callback, overwrite=False):
+            calls.append(("bind_key", key, callback))
 
     monkeypatch.setattr(keybinds, "Points", DummyPoints)
     monkeypatch.setattr(keybinds, "_global_points_bindings_installed", False)

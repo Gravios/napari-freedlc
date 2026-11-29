@@ -33,9 +33,11 @@ from qtpy.QtWidgets import (
 )
 
 import napari_deeplabcut.core.io as io
+from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.config.keybinds import iter_shortcuts
 from napari_deeplabcut.config.models import OverwriteConflictReport
 from napari_deeplabcut.config.settings import get_overwrite_confirmation_enabled
+from napari_deeplabcut.ui.input_prefs_dialog import InputPreferencesDialog
 
 # from napari_deeplabcut.core.dataframes import summarize_keypoint_conflicts
 
@@ -64,8 +66,10 @@ _KEY_LABELS = {
 
 
 def _split_key_sequence(seq: str) -> list[str]:
-    """Convert a napari key sequence like 'Shift-Right' into display parts."""
-    return [_KEY_LABELS.get(part, part) for part in seq.split("-")]
+    """Convert a napari key like 'Shift+Right' (or the older 'Shift-Right') into display parts."""
+    separator = "+" if "+" in seq.strip("+") else "-"
+    parts = seq.split(separator) if len(seq) > 1 and separator in seq.strip(separator) else [seq]
+    return [_KEY_LABELS.get(part, part) for part in parts]
 
 
 def _scope_label(scope: str) -> str:
@@ -223,12 +227,35 @@ class Shortcuts(QDialog):
         self._build_rows()
         self._refresh_availability()
 
+        customize = QPushButton("Customize shortcuts…")
+        customize.setToolTip("Rebind these keys, and save or share layouts")
+        customize.clicked.connect(self._open_preferences)
+        footer = QHBoxLayout()
+        footer.addStretch(1)
+        footer.addWidget(customize)
+        root.addLayout(footer)
+        input_preferences().add_listener(self._rebuild_rows)
+
         # Live updates as the active layer changes
         if self.viewer is not None:
             self._active_event_emitter = self.viewer.layers.selection.events.active
             self._active_event_emitter.connect(self._refresh_availability)
 
+    def _open_preferences(self) -> None:
+        InputPreferencesDialog(self).show()
+
+    def _rebuild_rows(self) -> None:
+        """The keys changed in the preferences: list the new ones."""
+        while self._content_layout.count():
+            item = self._content_layout.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        self._rows = []
+        self._build_rows()
+        self._refresh_availability()
+
     def closeEvent(self, event):
+        input_preferences().remove_listener(self._rebuild_rows)
         emitter = getattr(self, "_active_event_emitter", None)
         if emitter is not None:
             try:

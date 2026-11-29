@@ -24,7 +24,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from napari_deeplabcut.config.settings import IGNORED_FOR_DROPDOWN_MENU_SEEKING_KEYS
+from napari_deeplabcut.config.keybinds import dropdown_skip_keys
 from napari_deeplabcut.core import keypoints
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ class DropdownMenu(QComboBox):
         if event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
             return False
 
-        return event.key() in IGNORED_FOR_DROPDOWN_MENU_SEEKING_KEYS
+        return event.key() in dropdown_skip_keys()  # the plugin's plain-letter shortcuts
 
     def keyPressEvent(self, event):  # combo box is focused (clicked on last)
         if self._do_skip_key(event):

@@ -25,6 +25,7 @@ from qtpy.QtWidgets import (
 )
 
 from napari_deeplabcut._widgets import KeypointControls
+from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.config.keybinds import (
     MOVE_BACKWARD_FRAME,
     MOVE_FORWARD_FRAME,
@@ -207,31 +208,26 @@ class TrackingControls(ViewerSingletonWidget):
             self._set_tooltips()
             return
 
-        @Points.bind_key(TRACK_FORWARD.key, overwrite=True)
         def track_forward(event):
             if not self._tracking_shortcuts_active():
                 return
             self.track_forward()
 
-        @Points.bind_key(TRACK_FORWARD_END.key, overwrite=True)
         def track_forward_end(event):
             if not self._tracking_shortcuts_active():
                 return
             self.track_forward_end()
 
-        @Points.bind_key(TRACK_BACKWARD.key, overwrite=True)
         def track_backward(event):
             if not self._tracking_shortcuts_active():
                 return
             self.track_backward()
 
-        @Points.bind_key(TRACK_BACKWARD_END.key, overwrite=True)
         def track_backward_end(event):
             if not self._tracking_shortcuts_active():
                 return
             self.track_backward_end()
 
-        @Points.bind_key(MOVE_FORWARD_FRAME.key, overwrite=True)
         def move_forward_frame(event):
             if not self._tracking_shortcuts_active():
                 return
@@ -240,7 +236,6 @@ class TrackingControls(ViewerSingletonWidget):
                 *viewer.dims.current_step[1:],
             )
 
-        @Points.bind_key(MOVE_BACKWARD_FRAME.key, overwrite=True)
         def move_backward_frame(event):
             if not self._tracking_shortcuts_active():
                 return
@@ -248,6 +243,20 @@ class TrackingControls(ViewerSingletonWidget):
                 viewer.dims.current_step[0] - 1,
                 *viewer.dims.current_step[1:],
             )
+
+        # bound on the Points class through the input preferences, so they follow the
+        # user's keys and move when the preferences change
+        prefs = input_preferences()
+        for config, callback in (
+            (TRACK_FORWARD, track_forward),
+            (TRACK_FORWARD_END, track_forward_end),
+            (TRACK_BACKWARD, track_backward),
+            (TRACK_BACKWARD_END, track_backward_end),
+            (MOVE_FORWARD_FRAME, move_forward_frame),
+            (MOVE_BACKWARD_FRAME, move_backward_frame),
+        ):
+            prefs.bind(Points, config.command_id, callback)
+        prefs.add_listener(self._set_tooltips)
 
         self._set_tooltips()
 

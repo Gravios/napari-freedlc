@@ -69,6 +69,30 @@ def disable_auto_open_keypoint_controls():
     set_auto_open_keypoint_controls(original_value)
 
 
+class MemoryInputStore:
+    """Input preferences kept in memory, so tests never read or write the user's QSettings."""
+
+    def __init__(self):
+        self.values: dict[str, str] = {}
+
+    def read(self, key):
+        return self.values.get(key)
+
+    def write(self, key, value):
+        self.values[key] = value
+
+
+@pytest.fixture(autouse=True)
+def input_prefs(monkeypatch):
+    """A fresh set of input preferences (shipped defaults, in memory) for every test."""
+    from napari_deeplabcut.config import input_prefs as module
+    from napari_deeplabcut.config.keybinds import all_commands
+
+    prefs = module.InputPreferences(all_commands(), store=MemoryInputStore())
+    monkeypatch.setattr(module, "_instance", prefs)
+    return prefs
+
+
 @pytest.fixture(autouse=True)
 def only_deeplabcut_debug_logs():
     """

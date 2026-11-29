@@ -102,6 +102,7 @@ from .ui.cropping import (
 )
 from .ui.debug_window import DebugTextWindow, make_issue_report_provider
 from .ui.dialogs import Shortcuts, Tutorial
+from .ui.input_prefs_dialog import InputPreferencesDialog
 from .ui.labels_and_dropdown import (
     DropdownMenu,
     KeypointsDropdownMenu,
@@ -889,6 +890,9 @@ class KeypointControls(ViewerSingletonWidget):
     def display_shortcuts(self):
         Shortcuts(self.viewer.window._qt_window.current(), viewer=self.viewer).show()
 
+    def display_input_preferences(self):
+        InputPreferencesDialog(self.viewer.window._qt_window.current()).show()
+
     def _move_image_layer_to_bottom(self, layer: Image):
         try:
             if layer not in self.viewer.layers:
@@ -1181,6 +1185,10 @@ class KeypointControls(ViewerSingletonWidget):
         self.show_shortcuts_btn = QPushButton("View shortcuts")
         self.show_shortcuts_btn.clicked.connect(self.display_shortcuts)
         help_buttons_layout.addWidget(self.show_shortcuts_btn)
+        self.customize_shortcuts_btn = QPushButton("Customize shortcuts…")
+        self.customize_shortcuts_btn.setToolTip("Rebind the plugin's keys, and save or share layouts")
+        self.customize_shortcuts_btn.clicked.connect(self.display_input_preferences)
+        help_buttons_layout.addWidget(self.customize_shortcuts_btn)
         self.tutorial_btn = QPushButton("Start tutorial")
         self.tutorial_btn.clicked.connect(self.start_tutorial)
         help_buttons_layout.addWidget(self.tutorial_btn)

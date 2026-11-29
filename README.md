@@ -37,6 +37,8 @@ Differences from upstream:
 - a colormap listing more than 32 colors (viridis, ...) is sampled across its
   range instead of taking its first entries, which were nearly identical;
 - holding **N** shows the marker names;
+- the plugin's shortcuts can be rebound (**Customize shortcuts…** in Keypoint
+  controls), saved as named layouts, and shared as `.toml` files (see below);
 - it requires `numpy>=2` (as FreeDLC does) and `napari<0.9`.
 
 Install it from a clone. It installs under the same package name,
@@ -150,6 +152,26 @@ You may then start annotating in the points layer that was created.
 - `Backspace`: delete selected point(s)
 - `Ctrl+C` / `Ctrl+V`: copy and paste selected points
 - Double-click the current frame number to jump to a specific frame
+
+These are the shipped keys. **Customize shortcuts…** (next to *View shortcuts* in
+Keypoint controls) rebinds the plugin's own commands: click a field and press a key.
+A key used twice is tinted red; one that replaces a napari shortcut on keypoint
+layers (S is napari's select mode, A its select-all) is tinted amber. Only your
+changes are stored, in Qt's settings, so commands you never touched follow new
+defaults. *Save as…* keeps the current keys as a named layout, and *Export…* /
+*Import…* move a layout between machines as a small TOML file:
+
+```toml
+name = "Left hand"
+description = "frames on F and A"
+
+[bindings]
+"navigation.next_frame" = ["F"]
+"navigation.next_keypoint" = ["Down", "R"]
+```
+
+The command ids appear as tooltips on the row labels. napari's own keys (`2`/`3`/`4`,
+`V`, `Backspace`, ...) are set in napari's preferences, not here.
 
 > [!TIP]
 > Press the "View shortcuts" button in the dock widget for a reference.
