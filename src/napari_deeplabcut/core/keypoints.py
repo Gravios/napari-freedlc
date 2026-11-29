@@ -133,8 +133,6 @@ class KeypointStore:
 
         self.layer = layer  # Use the setter to initialize keypoints and header
 
-        self.viewer.dims.set_current_step(0, 0)
-
     def _set_current_keypoint_properties(
         self,
         *,
@@ -326,7 +324,11 @@ class KeypointStore:
             self.current_keypoint = next_kp
 
     def prev_keypoint(self, *args):
-        ind = self._keypoints.index(self.current_keypoint) - 1
+        try:
+            ind = self._keypoints.index(self.current_keypoint) - 1
+        except ValueError:
+            logger.warning("Cannot step back from keypoint outside configured sequence: %r", self.current_keypoint)
+            return
         if ind >= 0:
             self.current_keypoint = self._keypoints[ind]
 

@@ -390,12 +390,8 @@ class KeypointControls(ViewerSingletonWidget):
         self._label_mode = keypoints.LabelMode(mode)
         self.viewer.status = self.label_mode
         mode_ = str(mode).lower()
-        if mode_ == keypoints.LabelMode.LOOP.value.lower():
-            for menu in self._menus:
-                menu._locked = True
-        else:
-            for menu in self._menus:
-                menu._locked = False
+        for menu in self._menus:
+            menu._locked = self._label_mode is keypoints.LabelMode.LOOP
         for btn in self._radio_group.buttons():
             if btn.text().lower() == mode_:
                 btn.setChecked(True)
@@ -705,6 +701,9 @@ class KeypointControls(ViewerSingletonWidget):
             ):
                 self._trails_controller.on_points_layer_removed(layer)
 
+            self._remove_menu_for_layer(layer)
+            self._sync_dropdown_visibility()
+
             if remaining_points_layers == 0:
                 with log_timing(
                     logger,
@@ -712,12 +711,7 @@ class KeypointControls(ViewerSingletonWidget):
                     threshold_ms=0.01,
                 ):
                     while self._menus:
-                        menu = self._menus.pop()
-                        try:
-                            self._layout.removeWidget(menu)
-                        except Exception:
-                            pass
-                        menu.deleteLater()
+                        self._drop_menu(self._menus.pop())
 
                 self._layer_to_menu = {}
                 self._set_points_controls_enabled(False)
@@ -1034,10 +1028,22 @@ class KeypointControls(ViewerSingletonWidget):
             except Exception:
                 logger.debug("Could not initialize layer point size from config", exc_info=True)
 
+    def _mark_unsaved(self, event=None) -> None:
+        """An edit to a managed layer: closing the viewer asks again until the next save."""
+        self._is_saved = False
+
     def _connect_layer_status_events(self, layer: Points) -> None:
         """
         Keep the UX panel live without adding heavy watchers.
         """
+        # points moved, added or deleted (data) or relabeled (properties) need saving again;
+        # a bound method, so a re-wired layer is not connected twice
+        for emitter in (layer.events.data, layer.events.properties):
+            try:
+                emitter.connect(self._mark_unsaved)
+            except Exception:
+                pass
+
         try:
             layer.events.data.connect(lambda event=None, _layer=layer: self._refresh_layer_status_panel())
         except Exception:
@@ -1088,6 +1094,8 @@ class KeypointControls(ViewerSingletonWidget):
 
     def _form_dropdown_menus(self, store):
         menu = KeypointsDropdownMenu(store)
+        # a layer opened while in loop mode keeps its keypoint across frames, like the others
+        menu._locked = self._label_mode is keypoints.LabelMode.LOOP
         self.viewer.dims.events.current_step.connect(
             menu.smart_reset,
             position="last",
@@ -1095,11 +1103,29 @@ class KeypointControls(ViewerSingletonWidget):
         menu.smart_reset(event=None)
         self._menus.append(menu)
         self._layer_to_menu[store.layer] = len(self._menus) - 1
-        layout = QVBoxLayout()
-        layout.addWidget(menu)
-        self._layout.addLayout(layout)
+        self._layout.addWidget(menu)
 
         self._sync_dropdown_visibility()
+
+    def _drop_menu(self, menu) -> None:
+        """Disconnect ``menu`` from frame changes and delete it."""
+        try:
+            self.viewer.dims.events.current_step.disconnect(menu.smart_reset)
+        except Exception:
+            pass
+        try:
+            self._layout.removeWidget(menu)
+        except Exception:
+            pass
+        menu.deleteLater()
+
+    def _remove_menu_for_layer(self, layer: Points) -> None:
+        """Remove the keypoint menu of a removed layer; the other layers keep theirs."""
+        idx = self._layer_to_menu.pop(layer, None)
+        if idx is None or not 0 <= idx < len(self._menus):
+            return
+        self._drop_menu(self._menus.pop(idx))
+        self._layer_to_menu = {other: (i - 1 if i > idx else i) for other, i in self._layer_to_menu.items()}
 
     def _form_mode_radio_buttons(self):
         group_box = QGroupBox("Labeling mode")
@@ -1268,6 +1294,7 @@ class KeypointControls(ViewerSingletonWidget):
                 event.accept()
             else:
                 event.ignore()
+                return  # the viewer stays open: keep the config-merge question wired
         else:
             event.accept()
         cleared = self.layer_manager.clear_dead_entries(log=True)

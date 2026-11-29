@@ -390,7 +390,7 @@ def test_manager_on_remove_triggers_ui_cleanup_and_refresh(qtbot):
     assert rec.removed_points.count == 1
     removed_layer, remaining = rec.removed_points.calls[0]
     assert removed_layer is pts
-    assert remaining == 1
+    assert remaining == 0  # managed layers left; the dummy viewer still lists pts, which must not count
 
     manager._flush_post_remove_refresh()
 

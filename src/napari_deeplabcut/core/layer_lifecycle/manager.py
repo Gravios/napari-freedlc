@@ -828,8 +828,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             f"_handle_removed_layer total layer={getattr(layer, 'name', layer)!r}",
             threshold_ms=0.01,
         ):
-            n_points_layer = sum(isinstance(l, Points) for l in self.viewer.layers)
-
             if isinstance(layer, Points):
                 with log_timing(
                     logger,
@@ -839,6 +837,9 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                     store = self.unregister_managed_layer(layer)
 
                 if store is not None:
+                    # managed layers left; plain Points layers (tracking results, a config
+                    # placeholder, the user's own) do not keep the keypoint controls alive
+                    n_points_layer = self.managed_points_count()
                     with log_timing(
                         logger,
                         f"points_layer_removed_requested layer={getattr(layer, 'name', layer)!r}",
