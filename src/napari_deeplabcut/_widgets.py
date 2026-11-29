@@ -869,6 +869,9 @@ class KeypointControls(ViewerSingletonWidget):
 
         project_path = points_layer.metadata["project"]
         config_path = str(Path(project_path) / "config.yaml")
+        if not Path(config_path).is_file():
+            self.viewer.status = f"No config.yaml in {project_path}: the keypoint mapping cannot be saved"
+            return
         cfg = io.load_config(config_path)
         conversion_tables = cfg.get("SuperAnimalConversionTables", {})
         hdr = self.layer_manager.get_header_model_from_metadata(points_layer.metadata or {})

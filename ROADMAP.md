@@ -53,5 +53,6 @@ scale recorded, and have to be scaled *up* for display.
   saved. A native path needs the same: proposals kept apart from the labels until
   they are accepted.
 
-Until then, `fdlc annotate` is the supported path; opening `project.toml` in napari
-is for schema-correct viewing and labeling that is then ingested by FreeDLC.
+Until then, `fdlc annotate` is the supported path. Opening `project.toml` in napari
+gives a schema-correct keypoint layer for viewing only: saving it is refused, with a
+message pointing to `fdlc annotate`, since nothing would read an h5 written there.

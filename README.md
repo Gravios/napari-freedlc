@@ -27,22 +27,33 @@ Differences from upstream:
 
 - it names dangling frame links instead of reporting "no images";
 - it reads a workspace `project.toml` for the keypoint schema
-  (`core/workspace_config.py`), including its `[display]` table;
+  (`core/workspace_config.py`), including its `[display]` table. It cannot save
+  into a workspace: a layer opened from `project.toml` is refused on save, with a
+  pointer to `fdlc annotate` (see [ROADMAP.md](ROADMAP.md));
 - a marker's color and size can be set per bodypart, from `bodypart_colors` and
-  `bodypart_sizes` in the config (FreeDLC writes them from `[display]`);
+  `bodypart_sizes` in the config (FreeDLC writes them from `[display]`). Colors
+  apply when markers are colored by bodypart; multi-animal layers color by
+  individual, so there only the sizes apply;
 - a colormap listing more than 32 colors (viridis, ...) is sampled across its
   range instead of taking its first entries, which were nearly identical;
 - holding **N** shows the marker names;
 - it requires `numpy>=2` (as FreeDLC does) and `napari<0.9`.
 
-Install it from a clone, **after** FreeDLC -- it installs under the same package
-name, `napari-deeplabcut`, and replaces the PyPI release that `FreeDLC[gui]` pulls
-in:
+Install it from a clone. It installs under the same package name,
+`napari-deeplabcut`, as version `0.3.2+freedlc`, which satisfies the
+`napari-deeplabcut>=0.3.1` that `FreeDLC[gui]` asks for, so installing or
+re-installing FreeDLC keeps it:
 
 ```bash
 git clone https://github.com/Gravios/napari-freedlc.git
 pip install -e ./napari-freedlc
 ```
+
+Only an upgrade (`pip install -U ...`) would replace it with the newer PyPI
+release (0.4.0); run the last line again if that happens.
+
+With both PySide6 and PyQt5 installed, the tests run on the binding `qtpy` picks
+(set `QT_API` to choose).
 
 The upstream instructions below install the PyPI release instead.
 

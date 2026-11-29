@@ -257,9 +257,24 @@ def _get_header_model_from_metadata(md: dict) -> DLCHeaderModel | None:
 
 
 def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
+    """The layer's marker size: the median size of points whose bodypart has no size of its own.
+
+    Bodyparts sized individually (``bodypart_sizes`` in the metadata) are left out, so a
+    layer whose snout markers are 12 and the rest 6 reports 6. With every point sized
+    individually, or no points, the metadata's ``dotsize`` is used, else ``default``.
+    """
     size = getattr(layer, "size", default)
+    md = getattr(layer, "metadata", None) or {}
+    own = md.get("bodypart_sizes") or {}
     try:
         arr = np.asarray(size, dtype=float).ravel()
+        if own and arr.size:
+            labels = np.asarray((getattr(layer, "properties", {}) or {}).get("label", []), dtype=object)
+            if len(labels) == arr.size:
+                arr = arr[~np.isin(labels.astype(str), [str(k) for k in own])]
+            if arr.size == 0:
+                dotsize = md.get("dotsize")
+                return int(round(float(dotsize))) if dotsize is not None else default
         if arr.size == 0:
             return default
         return int(round(float(np.nanmedian(arr))))

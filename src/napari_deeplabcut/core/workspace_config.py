@@ -55,7 +55,9 @@ __all__ = [
     "DEFAULT_DOTSIZE",
     "DEFAULT_PCUTOFF",
     "DEFAULT_COLORMAP",
+    "WORKSPACE_SAVE_MESSAGE",
     "is_workspace_manifest",
+    "workspace_project_root",
     "read_workspace_manifest",
     "workspace_config_as_dict",
 ]
@@ -66,6 +68,12 @@ DEFAULT_SCORER = "labeler"
 DEFAULT_DOTSIZE = 6
 DEFAULT_PCUTOFF = 0.6
 DEFAULT_COLORMAP = "viridis"
+
+WORKSPACE_SAVE_MESSAGE = (
+    "{root} is a FreeDLC workspace project. napari can show its project.toml, but cannot save "
+    "labels into it: label a video with `fdlc annotate <video_id> --project {root}`, which "
+    "opens napari on its frames and reads the saved labels back into the workspace."
+)
 
 
 def is_workspace_manifest(path: str | Path) -> bool:
@@ -85,6 +93,21 @@ def is_workspace_manifest(path: str | Path) -> bool:
     except (OSError, tomllib.TOMLDecodeError):
         return False
     return isinstance(data, dict) and "bodyparts" in data and "project" not in data
+
+
+def workspace_project_root(project: str | Path | None) -> Path | None:
+    """``project`` (a layer's ``metadata["project"]``) if it is a FreeDLC workspace, else None.
+
+    A layer opened from a workspace ``project.toml`` carries the workspace folder as its
+    project. ``fdlc annotate`` layers do not: they point at a staged folder holding a
+    ``config.yaml``, which is why a folder with a ``config.yaml`` is never a workspace here.
+    """
+    if not project:
+        return None
+    root = Path(project)
+    if (root / "config.yaml").is_file() or not is_workspace_manifest(root / WORKSPACE_MANIFEST_NAME):
+        return None
+    return root
 
 
 def read_workspace_manifest(path: str | Path) -> dict[str, Any]:
@@ -121,6 +144,11 @@ def workspace_config_as_dict(path: str | Path) -> dict[str, Any]:
     populated so either branch of ``DLCHeaderModel.from_config`` is satisfied.
     """
     manifest = read_workspace_manifest(path)
+    if manifest.get("multi_animal") and not manifest.get("individuals"):
+        raise ValueError(
+            f"{path}: a multi-animal project needs individuals, and this one lists none "
+            "(add them to `individuals` in project.toml)"
+        )
     napari_prefs = manifest.get("napari") if isinstance(manifest.get("napari"), dict) else {}
     display = manifest.get("display") if isinstance(manifest.get("display"), dict) else {}
     markers = display.get("bodyparts") if isinstance(display.get("bodyparts"), dict) else {}

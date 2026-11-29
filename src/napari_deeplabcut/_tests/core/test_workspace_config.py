@@ -94,7 +94,9 @@ def test_scorer_falls_back_when_no_experimenter(tmp_path):
 def test_display_defaults_and_napari_override(tmp_path):
     cfg = wc.workspace_config_as_dict(_write(tmp_path, SINGLE))
     assert (cfg["dotsize"], cfg["pcutoff"], cfg["colormap"]) == (
-        wc.DEFAULT_DOTSIZE, wc.DEFAULT_PCUTOFF, wc.DEFAULT_COLORMAP
+        wc.DEFAULT_DOTSIZE,
+        wc.DEFAULT_PCUTOFF,
+        wc.DEFAULT_COLORMAP,
     )
     over = wc.workspace_config_as_dict(
         _write(tmp_path, SINGLE + "\n[napari]\ndotsize = 12\npcutoff = 0.1\ncolormap = 'plasma'\n")
@@ -118,3 +120,48 @@ def test_translated_multi_animal_is_accepted_by_header_model(tmp_path):
     assert not header.is_single_animal
     assert header.individuals[:2] == ["mouse1", "mouse2"]
     assert set(header.bodyparts) >= {"snout", "tailbase"}
+
+
+def test_multi_animal_without_individuals_is_refused(tmp_path):
+    text = MULTI.replace('individuals = ["mouse1", "mouse2"]', "individuals = []")
+    with pytest.raises(ValueError, match="needs individuals"):
+        wc.workspace_config_as_dict(_write(tmp_path, text))
+
+
+def test_workspace_project_root(tmp_path):
+    assert wc.workspace_project_root(None) is None
+    assert wc.workspace_project_root(tmp_path) is None  # no manifest
+    _write(tmp_path, SINGLE)
+    assert wc.workspace_project_root(str(tmp_path)) == tmp_path
+    (tmp_path / "config.yaml").write_text("scorer: me\n")  # a staged `fdlc annotate` folder
+    assert wc.workspace_project_root(tmp_path) is None
+
+
+def test_a_config_is_never_written_over_project_toml(tmp_path):
+    from napari_deeplabcut.core import io
+
+    manifest = _write(tmp_path, SINGLE)
+    cfg = io.load_config(str(manifest))  # read: translated to a DLC dict
+    with pytest.raises(ValueError, match="only config.yaml"):
+        io.write_config(manifest, cfg)
+    assert manifest.read_text() == SINGLE
+    io.write_config(tmp_path / "config.yaml", cfg)
+    assert (tmp_path / "config.yaml").is_file()
+
+
+def test_saving_a_layer_of_a_workspace_project_explains_fdlc_annotate(tmp_path):
+    import numpy as np
+
+    from napari_deeplabcut.core import io
+    from napari_deeplabcut.core.errors import MissingProvenanceError
+
+    manifest = _write(tmp_path, SINGLE)
+    ((_, props, _),) = io.read_config(str(manifest))
+    attributes = {
+        "name": props["name"],
+        "metadata": props["metadata"],
+        "properties": {"label": ["head_nose"], "id": [""], "likelihood": [1.0]},
+    }
+    with pytest.raises(MissingProvenanceError, match="fdlc annotate"):
+        io.write_hdf("__dlc__.h5", np.array([[0.0, 5.0, 6.0]]), attributes)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["project.toml"]  # nothing written

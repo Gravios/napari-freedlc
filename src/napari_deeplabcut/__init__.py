@@ -29,8 +29,11 @@ from ._writer import (  # noqa: F401 (explicit re-export via __all__)
 )
 
 try:
-    from ._version import version as __version__  # noqa: F401
-except ImportError:  # pragma: no cover
+    from importlib.metadata import PackageNotFoundError
+    from importlib.metadata import version as _dist_version
+
+    __version__ = _dist_version("napari-deeplabcut")
+except PackageNotFoundError:  # pragma: no cover - running from a source tree that is not installed
     __version__ = "unknown"
 
 # ---- Warnings & logging setup ------------------------------------------------

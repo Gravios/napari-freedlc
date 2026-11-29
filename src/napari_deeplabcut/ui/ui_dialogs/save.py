@@ -42,6 +42,7 @@ from ...core.provenance import (
 )
 from ...core.sidecar import get_default_scorer, set_default_scorer
 from ...core.trails import safe_folder_anchor_from_points_layer
+from ...core.workspace_config import WORKSPACE_SAVE_MESSAGE, workspace_project_root
 from ..dialogs import (
     ProjectConfigPromptAction,
     load_scorer_from_config,
@@ -245,6 +246,16 @@ class PointsLayerSaveWorkflow:
 
             base_metadata = overridden_metadata if overridden_metadata is not None else dict(layer.metadata or {})
             save_metadata = self._enrich_points_metadata_for_save(layer, base_metadata)
+
+            workspace = workspace_project_root(save_metadata.get("project"))
+            if workspace is not None:
+                QMessageBox.warning(
+                    self.parent,
+                    "Cannot save into a FreeDLC workspace",
+                    WORKSPACE_SAVE_MESSAGE.format(root=workspace),
+                    QMessageBox.Ok,
+                )
+                return SaveOutcome(saved=False)
 
             if self._is_unsupported_direct_video_label_save(layer, save_metadata):
                 self.logger.debug(

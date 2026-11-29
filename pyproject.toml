@@ -1,6 +1,6 @@
 [build-system]
 build-backend = "setuptools.build_meta"
-requires = [ "setuptools>=77", "setuptools-scm[toml]>=7", "wheel" ]
+requires = [ "setuptools>=77", "wheel" ]
 
 [project]
 name = "napari-deeplabcut"
@@ -22,8 +22,10 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Image Processing",
   "Topic :: Scientific/Engineering :: Visualization",
 ]
-# Using setuptools-scm -> version is derived from git tags
-dynamic = [ "version" ]
+# A fixed version, not setuptools-scm: the fork has no release tags, so scm reported
+# 0.1.devN and `FreeDLC[gui]` (napari-deeplabcut>=0.3.1) replaced it with the PyPI
+# release. The base sits between upstream 0.3.1.3 and 0.4.0; "+freedlc" marks the fork.
+version = "0.3.2+freedlc"
 dependencies = [
   "dask-image",
   "matplotlib>=3.3",
@@ -59,10 +61,10 @@ tracking = [
   "torch",
 ]
 [project.urls]
-"Bug Tracker" = "https://github.com/DeepLabCut/napari-deeplabcut/issues"
-Documentation = "https://github.com/DeepLabCut/napari-deeplabcut#README.md"
-"Source Code" = "https://github.com/DeepLabCut/napari-deeplabcut"
-"User Support" = "https://github.com/DeepLabCut/napari-deeplabcut/issues"
+"Bug Tracker" = "https://github.com/Gravios/napari-freedlc/issues"
+Documentation = "https://github.com/Gravios/napari-freedlc#readme"
+"Source Code" = "https://github.com/Gravios/napari-freedlc"
+"Upstream" = "https://github.com/DeepLabCut/napari-deeplabcut"
 
 # ----------------------------
 # setuptools configuration
@@ -80,9 +82,6 @@ napari_deeplabcut = [
 "" = "src"
 [tool.setuptools.packages.find]
 where = [ "src" ]
-
-[tool.setuptools_scm]
-write_to = "src/napari_deeplabcut/_version.py"
 
 [tool.uv]
 package = true
@@ -107,7 +106,6 @@ generate_python_version_classifiers = true
 table_format = "long"
 
 [tool.pytest.ini_options]
-qt_api = "pyside6"
 testpaths = [ "src/napari_deeplabcut/_tests" ]
 markers = [
   "e2e: end-to-end tests. Invoke napari viewer fixtures, slow.",

@@ -1,6 +1,7 @@
 # src/napari_deeplabcut/_tests/tracking/conftest.py
 from __future__ import annotations
 
+import importlib.util
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,6 +12,11 @@ from napari.layers import Points
 from napari_deeplabcut.tracking.core import utils as tracking_utils
 from napari_deeplabcut.tracking.core.data import TrackingModelInputs, TrackingWorkerData, TrackingWorkerOutput
 from napari_deeplabcut.tracking.core.models import AVAILABLE_TRACKERS, RawModelOutputs, TrackingModel
+
+# The worker and the tracking widget import torch; without the `tracking` extra their
+# modules cannot even be imported, so skip collecting them instead of erroring.
+if importlib.util.find_spec("torch") is None:
+    collect_ignore = ["test_worker.py", "ui/test_widgets.py"]
 
 # --- Tracking fixtures ---
 DUMMY_TRACKER_NAME = "TestTracker"

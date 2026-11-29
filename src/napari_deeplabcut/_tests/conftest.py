@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 import pandas as pd
 import pytest
+import qtpy
 from napari.utils.events import Event
 from qtpy.QtWidgets import QApplication, QDockWidget
 from skimage.io import imsave
@@ -23,7 +24,11 @@ os.environ["NAPARI_ASYNC"] = "0"  # avoid async teardown surprises in tests
 # os.environ["PYTHONFAULTHANDLER"] = "1"  # better segfault traces in CI
 # os.environ["QT_QPA_PLATFORM"] = "offscreen"  # headless QT for CI
 # os.environ["QT_OPENGL"] = "software"  # avoid some CI issues with OpenGL
-# os.environ["PYTEST_QT_API"] = "pyqt6" # only for local testing with pyqt6, we use pyside6 otherwise
+# pytest-qt must drive the Qt binding the plugin itself runs on, which is the one
+# qtpy picked (it honours QT_API). Left to itself pytest-qt prefers PySide6, so with
+# PySide6 and PyQt5 both installed the widgets were PyQt5 objects handed to a PySide6
+# qtbot ("Need to pass a QWidget to addWidget"). Read before pytest-qt configures.
+os.environ.setdefault("PYTEST_QT_API", qtpy.API_NAME.lower())
 logging.getLogger("napari_deeplabcut").propagate = True
 # logging.getLogger("napari-deeplabcut").propagate = True # use the underscore variant to match __name__ throughout.
 

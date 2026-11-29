@@ -71,7 +71,12 @@ from napari_deeplabcut.core.project_paths import (
     infer_dlc_project_from_points_meta,
 )
 from napari_deeplabcut.core.provenance import resolve_output_path_from_metadata, should_nan_clear_existing_for_save
-from napari_deeplabcut.core.workspace_config import is_workspace_manifest, workspace_config_as_dict
+from napari_deeplabcut.core.workspace_config import (
+    WORKSPACE_SAVE_MESSAGE,
+    is_workspace_manifest,
+    workspace_config_as_dict,
+    workspace_project_root,
+)
 from napari_deeplabcut.utils.debug import log_timing
 
 logger = logging.getLogger(__name__)
@@ -137,7 +142,15 @@ def read_config(configname: str) -> list[LayerData]:
 
 
 def write_config(config_path: str | Path, params: dict[str, Any]) -> None:
-    """Write DeepLabCut config.yaml parameters."""
+    """Write DeepLabCut config.yaml parameters.
+
+    Raises:
+        ValueError: if ``config_path`` is not a ``.yaml``/``.yml`` file. :func:`load_config`
+            also reads a FreeDLC ``project.toml`` (translated to a DLC dict); writing that
+            dict back as YAML would destroy the workspace manifest.
+    """
+    if Path(config_path).suffix.lower() not in {".yaml", ".yml"}:
+        raise ValueError(f"refusing to write a DLC config to {config_path}: only config.yaml files are written")
     with open(str(config_path), "w", encoding="utf-8") as f:
         yaml.safe_dump(params, f)
 
@@ -458,6 +471,10 @@ def write_hdf(path: str, data, attributes: dict) -> list[str]:
     pts_meta: PointsMetadata = parse_points_metadata(attrs.metadata, drop_header=False)
     if not pts_meta.header:
         raise ValueError("Layer metadata must include a valid DLC header to write keypoints.")
+    workspace = workspace_project_root(pts_meta.project)
+    if workspace is not None:
+        # nothing would read an h5 written here: the workspace keeps labels in labels.parquet
+        raise MissingProvenanceError(WORKSPACE_SAVE_MESSAGE.format(root=workspace))
 
     points = dlc_schemas.PointsDataModel.model_validate({"data": data})
     props = dlc_schemas.KeypointPropertiesModel.model_validate(attrs.properties)
