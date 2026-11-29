@@ -1044,20 +1044,31 @@ class KeypointControls(ViewerSingletonWidget):
             except Exception:
                 pass
 
-        try:
-            layer.events.data.connect(lambda event=None, _layer=layer: self._refresh_layer_status_panel())
-        except Exception:
-            pass
+        for emitter in (layer.events.data, layer.events.size, layer.events.properties):
+            try:
+                emitter.connect(self._request_layer_status_refresh)
+            except Exception:
+                pass
 
-        try:
-            layer.events.size.connect(lambda event=None, _layer=layer: self._refresh_layer_status_panel())
-        except Exception:
-            pass
+    #: delay before the status panel follows an edit; events closer together share one refresh
+    STATUS_REFRESH_MS = 100
+    _UNFINISHED_ACTIONS = frozenset({"adding", "removing", "changing"})
 
-        try:
-            layer.events.properties.connect(lambda event=None, _layer=layer: self._refresh_layer_status_panel())
-        except Exception:
-            pass
+    def _request_layer_status_refresh(self, event=None) -> None:
+        """Refresh the status panel once after an edit settles, for the active layer only.
+
+        Adding one point emits data, properties and size events, and dragging one emits
+        data events continuously; each refresh walks the whole layer. So events of other
+        layers and the "-ing" half of napari's paired data events (the "-ed" half
+        follows) are skipped, and the rest restart one short timer.
+        """
+        action = getattr(event, "action", None)
+        if action is not None and str(getattr(action, "value", action)) in self._UNFINISHED_ACTIONS:
+            return
+        source = getattr(event, "source", None)
+        if source is not None and source is not self.viewer.layers.selection.active:
+            return
+        self._schedule_once("layer_status_refresh", self.STATUS_REFRESH_MS, self._refresh_layer_status_panel)
 
     # ------------------------------------------------------------------
     # UI setup

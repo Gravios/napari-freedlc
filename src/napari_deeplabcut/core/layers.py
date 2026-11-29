@@ -407,7 +407,7 @@ def infer_observed_bodypart_names(layer: Points) -> list[str]:
 
     out: list[str] = []
     seen: set[str] = set()
-    for v in labels:
+    for v in dict.fromkeys(labels.tolist()):  # distinct values in first-seen order
         if v in ("", None):
             continue
         text = str(v)
@@ -434,7 +434,7 @@ def infer_observed_individual_names(layer: Points) -> list[str]:
 
     out: list[str] = []
     seen: set[str] = set()
-    for v in ids:
+    for v in dict.fromkeys(ids.tolist()):  # distinct values in first-seen order
         text = _normalized_slot_id(v)
         if text == "":
             continue
@@ -486,6 +486,80 @@ def _iter_labeled_slots(layer: Points):
         yield (frame, id_text, label)
 
 
+def _labeled_slot_arrays(layer: Points) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The unique slots of :func:`_iter_labeled_slots` as arrays ``(frames, ids, labels)``.
+
+    The same slots, computed without a Python loop over points: labels and ids are
+    factorised, and the per-value rules (blank labels skipped, ids normalised) are
+    applied to the distinct values only. A NaN label counts as no label.
+    """
+    import pandas as pd
+
+    empty = (np.empty(0, dtype=np.int64), np.empty(0, dtype=object), np.empty(0, dtype=object))
+    data = np.asarray(getattr(layer, "data", []))
+    if data.ndim < 2 or data.shape[1] == 0:
+        return empty
+    props = getattr(layer, "properties", {}) or {}
+    labels = np.asarray(props.get("label", []), dtype=object).ravel()
+    ids_raw = props.get("id", None)
+    ids = np.full(len(labels), "", dtype=object) if ids_raw is None else np.asarray(ids_raw, dtype=object).ravel()
+    n = min(len(data), len(labels), len(ids))
+    if n == 0:
+        return empty
+
+    try:
+        frames_f = np.asarray(data[:n, 0], dtype=float)
+    except (TypeError, ValueError):
+        frames_f = np.array([_as_float_or_nan(v) for v in data[:n, 0]])
+    keep = np.isfinite(frames_f)
+
+    label_codes, label_values = pd.factorize(pd.Series(labels[:n], dtype=object))
+    label_texts = [None if v in ("", None) or str(v) == "" else str(v) for v in label_values]
+    label_names, label_index = _text_codes(label_texts)  # code of each distinct value's text, -1 if none
+    point_label = np.append(label_index, -1)[label_codes]  # factorize code -1 (None/NaN) -> no label
+    keep &= point_label >= 0
+
+    id_codes, id_values = pd.factorize(pd.Series(ids[:n], dtype=object))
+    id_names, id_index = _text_codes([_normalized_slot_id(v) for v in id_values])
+    blank_id = id_names.index("") if "" in id_names else len(id_names)
+    if blank_id == len(id_names):
+        id_names.append("")
+    point_id = np.append(id_index, blank_id)[id_codes]
+
+    frames = np.trunc(frames_f[keep]).astype(np.int64)  # int(): truncates toward zero
+    point_id, point_label = point_id[keep], point_label[keep]
+    # unique (frame, id, label), deduplicated on integer codes
+    n_ids, n_names = len(id_names), max(len(label_names), 1)
+    offset = frames.min() if frames.size else 0
+    key = np.sort(((frames - offset) * n_ids + point_id) * n_names + point_label)
+    key = key[np.r_[True, key[1:] != key[:-1]]] if key.size else key  # np.unique hashes, ~40x slower
+    point_label = key % n_names
+    point_id = (key // n_names) % n_ids
+    frames = key // (n_names * n_ids) + offset
+    return (
+        frames,
+        np.asarray(id_names, dtype=object)[point_id],
+        np.asarray(label_names, dtype=object)[point_label] if label_names else np.empty(0, dtype=object),
+    )
+
+
+def _text_codes(texts: list) -> tuple[list[str], np.ndarray]:
+    """Distinct non-None ``texts`` in order, and for each entry its index among them (-1 for None)."""
+    names: dict[str, int] = {}
+    index = np.full(len(texts), -1, dtype=np.int64)
+    for i, text in enumerate(texts):
+        if text is not None:
+            index[i] = names.setdefault(text, len(names))
+    return list(names), index
+
+
+def _as_float_or_nan(value) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float("nan")
+
+
 def compute_label_progress(
     layer: Points, *, fallback_paths: list[str] | None = None, fallback_n_frames: int | None = None
 ) -> LabelProgress:
@@ -518,21 +592,10 @@ def compute_label_progress(
     remaining_percent = max(0.0, 100.0 - labeled_percent)
 
     # Richer completion details based on what is actually represented in napari.
-    slots = set(_iter_labeled_slots(layer) or [])
-
     observed_labels = infer_observed_bodypart_names(layer)
     observed_ids = infer_observed_individual_names(layer)
     expected_ids = observed_ids if observed_ids else [""]
-
-    expected_pairs = {(id_text, label) for id_text in expected_ids for label in observed_labels}
-    expected_per_frame = len(expected_pairs)
-
-    frame_to_pairs: dict[int, set[tuple[str, str]]] = {}
-    for frame, id_text, label in slots:
-        frame_to_pairs.setdefault(frame, set()).add((id_text, label))
-
-    # Count-based frame completion: match the diagnostic / user-facing intuition.
-    frame_slot_counts: dict[int, int] = {frame: len(pairs) for frame, pairs in frame_to_pairs.items()}
+    expected_per_frame = len(expected_ids) * len(observed_labels)
 
     completed_frames = 0
     incomplete_frames: list[int] = []
@@ -540,29 +603,25 @@ def compute_label_progress(
     missing_points_by_individual: dict[str, int] = {id_text: 0 for id_text in expected_ids}
 
     if frame_count > 0 and expected_per_frame > 0:
-        for frame in range(frame_count):
-            present = frame_to_pairs.get(frame, set())
-            present_count = frame_slot_counts.get(frame, 0)
+        # Vectorised over points: this runs on every edit, and a layer of predictions for a
+        # whole video holds frames x bodyparts x individuals points.
+        frames, id_texts, _labels = _labeled_slot_arrays(layer)
+        in_range = (frames >= 0) & (frames < frame_count)
+        frames, id_texts, _labels = frames[in_range], id_texts[in_range], _labels[in_range]
 
-            # A frame is considered complete if it has the expected number of unique slots.
-            if present_count >= expected_per_frame:
-                completed_frames += 1
-                continue
+        # A frame is complete if it has the expected number of unique (id, label) slots.
+        present_per_frame = np.bincount(frames, minlength=frame_count)
+        incomplete = np.flatnonzero(present_per_frame < expected_per_frame)
+        completed_frames = int(frame_count - incomplete.size)
+        incomplete_frames = incomplete.tolist()
 
-            incomplete_frames.append(frame)
-
-            # Still compute missing details by comparing against expected pairs.
-            # This is now only used for richer tooltip details on frames that are
-            # count-incomplete, which keeps the user-facing summary intuitive.
-            missing = expected_pairs - present
-
-            missing_by_individual: dict[str, int] = {}
-            for id_text, _label in missing:
-                missing_by_individual[id_text] = missing_by_individual.get(id_text, 0) + 1
-
-            for id_text, missing_count in missing_by_individual.items():
-                incomplete_frames_by_individual[id_text] = incomplete_frames_by_individual.get(id_text, 0) + 1
-                missing_points_by_individual[id_text] = missing_points_by_individual.get(id_text, 0) + missing_count
+        # Missing details for count-incomplete frames, per expected individual.
+        n_labels = len(observed_labels)
+        for id_text in expected_ids:
+            present = np.bincount(frames[id_texts == id_text], minlength=frame_count)[incomplete]
+            missing = n_labels - present
+            incomplete_frames_by_individual[id_text] = int(np.count_nonzero(missing > 0))
+            missing_points_by_individual[id_text] = int(missing[missing > 0].sum())
 
         completed_percent = 100.0 * completed_frames / frame_count
     else:

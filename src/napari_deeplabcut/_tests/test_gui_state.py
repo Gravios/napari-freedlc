@@ -151,3 +151,24 @@ def test_previous_keypoint_from_outside_the_sequence_is_ignored(store):
     store.current_keypoint = keypoints.Keypoint("not-a-bodypart", "")
     store.prev_keypoint()  # used to raise ValueError
     assert store.current_keypoint.label == "not-a-bodypart"
+
+
+def test_an_edit_refreshes_the_status_panel_once_for_the_active_layer_only(
+    viewer, keypoint_controls, qtbot, tmp_path_factory, fake_keypoints, monkeypatch
+):
+    controls = keypoint_controls
+    a = _open(viewer, tmp_path_factory, fake_keypoints.iloc[:0], "a")
+    b = _open(viewer, tmp_path_factory, fake_keypoints, "b")
+    viewer.layers.selection.active = a
+    qtbot.wait(controls.STATUS_REFRESH_MS * 3)
+    refreshes = []
+    monkeypatch.setattr(controls, "_refresh_layer_status_panel", lambda: refreshes.append(1))
+
+    a.add(np.array([0, 1.0, 1.0]))  # data + properties + size events
+    qtbot.wait(controls.STATUS_REFRESH_MS * 3)
+    assert len(refreshes) == 1
+
+    refreshes.clear()
+    b.data = b.data + 1.0  # an edit to a layer not shown
+    qtbot.wait(controls.STATUS_REFRESH_MS * 3)
+    assert refreshes == []
