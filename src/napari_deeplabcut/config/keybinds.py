@@ -53,6 +53,7 @@ class ShortcutAction(Enum):
     PREV_KEYPOINT = auto()
     JUMP_UNLABELED_FRAME = auto()
     TOGGLE_EDGE_COLOR = auto()
+    LABEL_FRAME_WITH_FDLC = auto()
     NEXT_FRAME = auto()
     PREV_FRAME = auto()
     SHOW_NAMES_WHILE_HELD = auto()
@@ -258,6 +259,17 @@ def _jump_unlabeled_frame(ctx: BindingContext):
     return ctx.store._find_first_unlabeled_frame
 
 
+def _label_frame_with_fdlc(ctx: BindingContext):
+    """Keypoint controls' Label frame with fdlc, for a FreeDLC workspace video's layers."""
+
+    def callback(layer):
+        panel = getattr(ctx.controls, "fdlc_panel", None)
+        if panel is not None and not panel.isHidden():  # hidden: not a workspace video's layer
+            panel.label_current_frame()
+
+    return callback
+
+
 # ---- Single source of truth for displayed shortcuts ----
 
 SHORTCUTS: tuple[ShortcutSpec, ...] = (
@@ -269,6 +281,16 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         description="Change labeling mode",
         group="Annotation",
         scope="points-layer",
+    ),
+    ShortcutSpec(
+        keys=("Shift+L",),
+        id="annotation.label_frame_with_fdlc",
+        action=ShortcutAction.LABEL_FRAME_WITH_FDLC,
+        get_callback=_label_frame_with_fdlc,
+        description="Label frame with fdlc (a model's markers as proposals)",
+        group="Annotation",
+        scope="points-layer",
+        when="FreeDLC workspace videos",
     ),
     ShortcutSpec(
         keys=("F",),

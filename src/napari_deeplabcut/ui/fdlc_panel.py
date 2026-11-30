@@ -26,6 +26,7 @@ from napari.layers import Layer, Points
 from qtpy.QtCore import QProcess
 from qtpy.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QWidget
 
+from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
@@ -34,13 +35,22 @@ from napari_deeplabcut.core.workspace_annotations import (
     find_workspace_annotation,
 )
 from napari_deeplabcut.core.workspace_reader import read_proposals_layer
-from napari_deeplabcut.events import ActiveLayerChanged, FrameChanged, event_bus, unwrap
+from napari_deeplabcut.events import (
+    ActiveLayerChanged,
+    FrameChanged,
+    KeybindingsChanged,
+    app_bus,
+    event_bus,
+    unwrap,
+)
 
 logger = logging.getLogger(__name__)
 
 __all__ = ["FdlcPanel", "fdlc_command", "show_frame_proposals"]
 
 BUTTON_TEXT = "Label frame with fdlc"
+#: the shortcut command (Shift+L by default; see config/keybinds.py)
+COMMAND_ID = "annotation.label_frame_with_fdlc"
 
 
 def fdlc_command() -> list[str] | None:
@@ -132,6 +142,7 @@ class FdlcPanel(QWidget):
         bus = event_bus(viewer)
         bus.subscribe(ActiveLayerChanged, self.refresh, owner=self)
         bus.subscribe(FrameChanged, self.refresh, owner=self)
+        app_bus().subscribe(KeybindingsChanged, self.refresh, owner=self)  # the key in the tooltip
         self.refresh()
 
     # ------------------------------------------------------------------ state
@@ -162,9 +173,11 @@ class FdlcPanel(QWidget):
         if command is None:
             self.button.setToolTip("FreeDLC's `fdlc` command was not found: install FreeDLC to label frames with it")
         else:
+            keys = input_preferences().effective_keys(COMMAND_ID)
             self.button.setToolTip(
                 f"Run the project's latest model on {frame or 'this frame'} and add its markers to the "
                 "proposals layer; correct them there, and save that layer to accept them"
+                + (f" ({' or '.join(keys)})" if keys else "")
             )
 
     # ------------------------------------------------------------------ running

@@ -32,7 +32,7 @@ Differences from upstream:
   proposals layer accepts them into the labels and drops the frames labeled then
   from `proposals.parquet` (`core/workspace_annotations.py`). `fdlc annotate`
   extracts frames and opens the same folder;
-- for a workspace video, **Label frame with fdlc** in Keypoint controls runs
+- for a workspace video, **Label frame with fdlc** in Keypoint controls (`Shift+L`) runs
   FreeDLC's latest model on the frame on screen (`fdlc propose`, in the background)
   and adds its markers to the proposals layer, to correct and accept
   (`ui/fdlc_panel.py`);
@@ -178,6 +178,8 @@ You may then start annotating in the points layer that was created.
 - `M`: cycle through sequential, quick, and cycle annotation modes
 - `E`: toggle edge coloring
 - `F`: toggle between individual and body-part coloring modes
+- `Shift+L`: label the frame on screen with FreeDLC's model (**Label frame with fdlc**,
+  for a FreeDLC workspace video)
 - `V`: toggle visibility of the selected layer
 - `Backspace`: delete selected point(s)
 - `Ctrl+C` / `Ctrl+V`: copy and paste selected points

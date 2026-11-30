@@ -99,7 +99,10 @@ def test_install_points_layer_keybindings_binds_registry_declared_shortcuts():
                 }
             )
 
-    assert layer.bound == expected
+    def same_callbacks(bound):  # a closure is made anew on each install: compare its code
+        return [{**b, "callback": getattr(b["callback"], "__code__", b["callback"])} for b in bound]
+
+    assert same_callbacks(layer.bound) == same_callbacks(expected)
 
 
 def test_callback_resolvers_return_expected_methods():

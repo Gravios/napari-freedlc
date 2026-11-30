@@ -133,3 +133,23 @@ def test_the_command_is_fdlc_or_freedlc_in_this_python(monkeypatch):
     assert fdlc_panel.fdlc_command() == [sys.executable, "-m", "deeplabcut.workspace.cli"]
     monkeypatch.setattr(fdlc_panel.importlib.util, "find_spec", lambda name: None)
     assert fdlc_panel.fdlc_command() is None
+
+
+def test_shift_l_labels_the_frame_on_screen(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc, input_prefs):
+    from napari.utils.key_bindings import coerce_keybinding
+
+    panel = keypoint_controls.fdlc_panel
+    layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:1])))
+    labels = layers["clip-01 labels"]
+    viewer.layers.selection.active = labels
+    viewer.dims.set_current_step(0, 4)
+    assert "(Shift+L)" in panel.button.toolTip()
+
+    callback = unwrap(labels).keymap[coerce_keybinding("Shift+L")]
+    callback(unwrap(labels))
+    qtbot.waitUntil(lambda: panel._running is None, timeout=30_000)
+    proposals = next(ly for ly in viewer.layers if ly.name == "clip-01 proposals")
+    assert _frames_of(proposals) == [4]
+
+    input_prefs.set_bindings({"annotation.label_frame_with_fdlc": ["Ctrl+L"]})  # rebound: the tooltip follows
+    assert "(Ctrl+L)" in panel.button.toolTip()
