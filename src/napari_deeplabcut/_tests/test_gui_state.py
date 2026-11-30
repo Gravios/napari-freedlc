@@ -172,3 +172,36 @@ def test_an_edit_refreshes_the_status_panel_once_for_the_active_layer_only(
     b.data = b.data + 1.0  # an edit to a layer not shown
     qtbot.wait(controls.STATUS_REFRESH_MS * 3)
     assert refreshes == []
+
+
+def test_a_removed_layers_menu_stops_hearing_frame_changes_at_once(
+    viewer, keypoint_controls, qtbot, tmp_path_factory, fake_keypoints, monkeypatch
+):
+    from napari_deeplabcut.events import FrameChanged
+    from napari_deeplabcut.ui.labels_and_dropdown import KeypointsDropdownMenu
+
+    resets = []
+    original = KeypointsDropdownMenu.smart_reset
+
+    def recording(menu, event=None):  # patched before the menus exist, so subscriptions bind to it
+        resets.append(menu)
+        return original(menu, event)
+
+    monkeypatch.setattr(KeypointsDropdownMenu, "smart_reset", recording)
+    controls = keypoint_controls
+    a = _open(viewer, tmp_path_factory, fake_keypoints, "a")
+    b = _open(viewer, tmp_path_factory, fake_keypoints, "b")
+    qtbot.wait(50)
+    menu_a = controls._menus[controls._layer_to_menu[a]]
+    menu_b = controls._menus[controls._layer_to_menu[b]]
+    owned = [s for s in controls.bus.subscriptions() if s.owner_ref and s.owner_ref() is menu_a]
+    assert [s.event_type for s in owned] == [FrameChanged]
+
+    resets.clear()
+    viewer.dims.set_current_step(0, 1)
+    assert menu_a in resets and menu_b in resets  # both hear frames
+
+    viewer.layers.remove(a)  # its menu is only scheduled for deletion
+    resets.clear()
+    viewer.dims.set_current_step(0, 2)
+    assert menu_a not in resets and menu_b in resets and not owned[0].active

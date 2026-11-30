@@ -14,6 +14,20 @@ from napari_deeplabcut.core.layer_lifecycle.display_settings import (
     MACHINE_LABELS_POINTS_DISPLAY,
     PointsDisplaySource,
 )
+from napari_deeplabcut.events import (
+    ExistingLayersAdopted,
+    ImageLayerAdopted,
+    KeypointLayerAdded,
+    KeypointLayerRemoved,
+    KeypointLayersMerged,
+    LabelProgressChanged,
+    LayerInsertHandled,
+    LayerRemoveHandled,
+    SessionConflict,
+    TracksLayerRemoved,
+    VideoContextChanged,
+    VideoLayerAvailability,
+)
 from napari_deeplabcut.tracking.core.data import build_tracking_result_metadata
 
 
@@ -106,18 +120,26 @@ def connect_signal_recorders(manager):
         conflicts=SignalRecorder(),
     )
 
-    manager.refresh_video_panel_requested.connect(rec.refresh_video)
-    manager.refresh_layer_status_requested.connect(rec.refresh_status)
-    manager.points_layer_setup_requested.connect(rec.setup_points)
-    manager.points_layers_merged_requested.connect(rec.merged_points)
-    manager.points_layer_removed_requested.connect(rec.removed_points)
-    manager.tracks_layer_removed_requested.connect(rec.removed_tracks)
-    manager.move_image_layer_to_bottom_requested.connect(rec.move_image_bottom)
-    manager.video_widget_visibility_requested.connect(rec.video_visibility)
-    manager.adopted_existing_layers.connect(rec.adopted)
-    manager.layer_insert_processed.connect(rec.inserted)
-    manager.layer_remove_processed.connect(rec.removed)
-    manager.session_conflict_rejected.connect(rec.conflicts)
+    # the manager publishes facts on the viewer's bus; record them as the old signal arguments
+    routes = [
+        (VideoContextChanged, rec.refresh_video, lambda e: ()),
+        (LabelProgressChanged, rec.refresh_status, lambda e: ()),
+        (KeypointLayerAdded, rec.setup_points, lambda e: (e.request,)),
+        (KeypointLayersMerged, rec.merged_points, lambda e: (e.layers,)),
+        (KeypointLayerRemoved, rec.removed_points, lambda e: (e.layer, e.remaining)),
+        (TracksLayerRemoved, rec.removed_tracks, lambda e: (e.layer,)),
+        (VideoLayerAvailability, rec.video_visibility, lambda e: (e.available,)),
+        (ExistingLayersAdopted, rec.adopted, lambda e: ()),
+        (LayerInsertHandled, rec.inserted, lambda e: (e.layer,)),
+        (LayerRemoveHandled, rec.removed, lambda e: (e.layer,)),
+        (SessionConflict, rec.conflicts, lambda e: (e.reason,)),
+    ]
+    for event_type, recorder, args in routes:
+        manager.bus.subscribe(event_type, lambda e, r=recorder, a=args: r(*a(e)), owner=manager)
+    # Keypoint controls moves an adopted image to the bottom when its position is known
+    manager.bus.subscribe(
+        ImageLayerAdopted, lambda e: rec.move_image_bottom(e.layer), owner=manager, where=lambda e: e.index is not None
+    )
     return rec
 
 
@@ -218,17 +240,22 @@ def test_manager_attach_and_detach_are_idempotent(qtbot):
     viewer = DummyViewer()
     manager = LayerLifecycleManager(viewer=viewer)
 
-    manager.attach()
-    manager.attach()
+    adapter_callbacks = list(viewer.layers.events.inserted.callbacks)  # the bus adapter's, from the start
+    assert len(adapter_callbacks) == 1
 
-    assert viewer.layers.events.inserted.callbacks == [manager.on_insert]
-    assert viewer.layers.events.removed.callbacks == [manager.on_remove]
+    def manager_subscriptions():
+        return sorted(
+            s.event_type.__name__ for s in manager.bus.subscriptions() if s.owner_ref and s.owner_ref() is manager
+        )
+
+    manager.attach()
+    manager.attach()
+    assert manager_subscriptions() == ["LayerInserted", "LayerRemoved"]
+    assert viewer.layers.events.inserted.callbacks == adapter_callbacks  # nothing direct to napari
 
     manager.detach()
     manager.detach()
-
-    assert viewer.layers.events.inserted.callbacks == []
-    assert viewer.layers.events.removed.callbacks == []
+    assert manager_subscriptions() == []
 
 
 def test_manager_register_and_query_managed_points(qtbot):

@@ -83,6 +83,14 @@ class MemoryInputStore:
 
 
 @pytest.fixture(autouse=True)
+def event_handler_errors_fail_tests(monkeypatch):
+    """A failing event handler raises in tests instead of only being logged."""
+    from napari_deeplabcut.events import EventBus
+
+    monkeypatch.setattr(EventBus, "raise_errors", True)
+
+
+@pytest.fixture(autouse=True)
 def input_prefs(monkeypatch):
     """A fresh set of input preferences (shipped defaults, in memory) for every test."""
     from napari_deeplabcut.config import input_prefs as module

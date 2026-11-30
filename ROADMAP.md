@@ -56,3 +56,34 @@ scale recorded, and have to be scaled *up* for display.
 Until then, `fdlc annotate` is the supported path. Opening `project.toml` in napari
 gives a schema-correct keypoint layer for viewing only: saving it is refused, with a
 message pointing to `fdlc annotate`, since nothing would read an h5 written there.
+
+## Event system: the remaining migrations
+
+`napari_deeplabcut/events` holds the plugin's event system:
+
+- typed events (`events/types.py`) stating what happened;
+- a per-viewer `EventBus` on Qt signals with owner-scoped, filtered and debounced
+  subscriptions (`events/bus.py`);
+- `NapariEventAdapter` (`events/adapter.py`), meant to be the one place that
+  listens to napari.
+
+The layer lifecycle manager publishes its facts on the bus, and Keypoint controls
+subscribes to them. Still connected to napari directly, to be moved in later
+patches:
+
+- **Trajectory plot** (`ui/plots/trajectory.py`): frame, layer insert/remove and
+  active layer → `FrameChanged`, `LayerInserted`/`LayerRemoved`,
+  `ActiveLayerChanged`; dims range has no event yet (add `FrameRangeChanged`).
+- **Tracking widget** (`tracking/_widgets.py`): frame changes and the layer
+  combo refreshes → `FrameChanged`, `LayerInserted`/`LayerRemoved`/`LayersReordered`.
+  Its worker's Qt signals can publish `Tracking*` events (the bus queues them onto
+  the GUI thread).
+- **Cropping** (`ui/cropping.py`): the crop layer's data/selection →
+  `adapter.watch_layer` (add a `selected_data` kind).
+- **Keypoint dropdown** (`ui/labels_and_dropdown.py`): `current_properties` of
+  its layer → a `CurrentKeypointChanged` event published by `KeypointStore`.
+- **Input preferences**: their listener list → a `KeybindingsChanged` event
+  (process-wide, so on every viewer's bus).
+- **Points runtime** (`core/layers.keep_bodypart_sizes`, `query_next_frame` in the
+  manager): these per-layer hooks change the layer itself rather than notifying
+  the UI, and may stay direct.

@@ -37,6 +37,9 @@ Differences from upstream:
 - a colormap listing more than 32 colors (viridis, ...) is sampled across its
   range instead of taking its first entries, which were nearly identical;
 - holding **N** shows the marker names;
+- events go through a per-viewer bus of typed events (`napari_deeplabcut/events`):
+  one adapter listens to napari, and widgets subscribe with lifetimes tied to
+  themselves (see [ROADMAP.md](ROADMAP.md) for the modules still to move);
 - the plugin's shortcuts can be rebound (**Customize shortcuts…** in Keypoint
   controls), saved as named layouts, and shared as `.toml` files (see below);
 - it requires `numpy>=2` (as FreeDLC does) and `napari<0.9`.

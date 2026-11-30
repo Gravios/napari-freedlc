@@ -86,6 +86,22 @@ from .core.metadata import (
     read_points_meta,
 )
 from .core.trails import TrailsController
+from .events import (
+    ActiveLayerChanged,
+    FrameChanged,
+    ImageLayerAdopted,
+    KeypointLayerAdded,
+    KeypointLayerRemoved,
+    KeypointLayersMerged,
+    LabelProgressChanged,
+    LayerEdited,
+    SessionConflict,
+    TracksLayerRemoved,
+    VideoContextChanged,
+    VideoLayerAvailability,
+    event_bus,
+    unwrap,
+)
 from .napari_compat import (
     apply_points_layer_ui_tweaks,
     patch_color_manager_guess_continuous,
@@ -133,17 +149,7 @@ class KeypointControls(ViewerSingletonWidget):
         # Layer lifecycle manager
         self.layer_manager = get_or_create_layer_manager(self.viewer)
         self.layer_manager.set_placeholder_config_decision_provider(self)
-        ## Hook up signals for layer lifecycle events as needed, e.g.:
-        self.layer_manager.session_conflict_rejected.connect(self._on_session_conflict_detected)
-        self.layer_manager.refresh_video_panel_requested.connect(self._refresh_video_panel_context)
-        self.layer_manager.refresh_layer_status_requested.connect(self._refresh_layer_status_panel)
-        self.layer_manager.video_widget_visibility_requested.connect(self._on_video_widget_visibility_requested)
-        self.layer_manager.move_image_layer_to_bottom_requested.connect(self._move_image_layer_to_bottom)
-
-        self.layer_manager.points_layer_setup_requested.connect(self._on_points_layer_setup_requested)
-        self.layer_manager.points_layers_merged_requested.connect(self._on_points_layers_merged_requested)
-        self.layer_manager.points_layer_removed_requested.connect(self._on_points_layer_removed_requested)
-        self.layer_manager.tracks_layer_removed_requested.connect(self._on_tracks_layer_removed_requested)
+        self.bus = event_bus(self.viewer)
         ## Debug ##
         self._debug_recorder = install_debug_recorder()
         self._debug_window = None
@@ -185,7 +191,6 @@ class KeypointControls(ViewerSingletonWidget):
         # it would reduce tracking and centralize the menu logic. Updating should be cheap anyways.
         self._menus = []
         self._layer_to_menu = {}
-        self.viewer.layers.selection.events.active.connect(self.on_active_layer_change)
 
         self._video_group = build_video_action_menu(
             on_extract_frame=self._extract_single_frame,
@@ -195,8 +200,7 @@ class KeypointControls(ViewerSingletonWidget):
         self.video_widget.setVisible(False)
         self._video_group.export_labels_cb.toggled.connect(lambda _checked: self._refresh_video_panel_context())
         self._video_group.apply_crop_cb.toggled.connect(self._on_apply_crop_toggled)
-        self.viewer.dims.events.current_step.connect(lambda event: self._refresh_video_panel_context())
-        self.viewer.layers.selection.events.active.connect(lambda event: self._refresh_video_panel_context())
+        self._subscribe_to_events()
         # QTimer.singleShot(0, self._refresh_video_panel_context)
         self._schedule_once("startup_video_panel_refresh", 0, self._refresh_video_panel_context)
 
@@ -650,7 +654,6 @@ class KeypointControls(ViewerSingletonWidget):
                         break
 
             self._maybe_initialize_layer_point_size_from_config(layer)
-            self._connect_layer_status_events(layer)
             self._complete_points_layer_ui_setup(layer, store)
             self._sync_current_active_layer_state()
 
@@ -1036,43 +1039,51 @@ class KeypointControls(ViewerSingletonWidget):
         """An edit to a managed layer: closing the viewer asks again until the next save."""
         self._is_saved = False
 
-    def _connect_layer_status_events(self, layer: Points) -> None:
-        """
-        Keep the UX panel live without adding heavy watchers.
-        """
-        # points moved, added or deleted (data) or relabeled (properties) need saving again;
-        # a bound method, so a re-wired layer is not connected twice
-        for emitter in (layer.events.data, layer.events.properties):
-            try:
-                emitter.connect(self._mark_unsaved)
-            except Exception:
-                pass
-
-        for emitter in (layer.events.data, layer.events.size, layer.events.properties):
-            try:
-                emitter.connect(self._request_layer_status_refresh)
-            except Exception:
-                pass
-
     #: delay before the status panel follows an edit; events closer together share one refresh
     STATUS_REFRESH_MS = 100
-    _UNFINISHED_ACTIONS = frozenset({"adding", "removing", "changing"})
 
-    def _request_layer_status_refresh(self, event=None) -> None:
-        """Refresh the status panel once after an edit settles, for the active layer only.
+    def _subscribe_to_events(self) -> None:
+        """What this widget reacts to, all on the viewer's bus and all owned by the widget.
 
-        Adding one point emits data, properties and size events, and dragging one emits
-        data events continuously; each refresh walks the whole layer. So events of other
-        layers and the "-ing" half of napari's paired data events (the "-ed" half
-        follows) are skipped, and the rest restart one short timer.
+        Handlers are looked up when called (lambdas), so tests can replace them.
         """
-        action = getattr(event, "action", None)
-        if action is not None and str(getattr(action, "value", action)) in self._UNFINISHED_ACTIONS:
-            return
-        source = getattr(event, "source", None)
-        if source is not None and source is not self.viewer.layers.selection.active:
-            return
-        self._schedule_once("layer_status_refresh", self.STATUS_REFRESH_MS, self._refresh_layer_status_panel)
+        bus, me = self.bus, self
+        # what the lifecycle manager reports
+        bus.subscribe(SessionConflict, lambda e: me._on_session_conflict_detected(e.reason), owner=me)
+        bus.subscribe(VideoContextChanged, lambda e: me._refresh_video_panel_context(), owner=me)
+        bus.subscribe(LabelProgressChanged, lambda e: me._refresh_layer_status_panel(), owner=me)
+        bus.subscribe(VideoLayerAvailability, lambda e: me._on_video_widget_visibility_requested(e.available), owner=me)
+        bus.subscribe(ImageLayerAdopted, me._on_image_layer_adopted, owner=me)
+        bus.subscribe(KeypointLayerAdded, lambda e: me._on_points_layer_setup_requested(e.request), owner=me)
+        bus.subscribe(KeypointLayersMerged, lambda e: me._on_points_layers_merged_requested(e.layers), owner=me)
+        bus.subscribe(
+            KeypointLayerRemoved, lambda e: me._on_points_layer_removed_requested(e.layer, e.remaining), owner=me
+        )
+        bus.subscribe(TracksLayerRemoved, lambda e: me._on_tracks_layer_removed_requested(e.layer), owner=me)
+        # what the viewer reports
+        bus.subscribe(ActiveLayerChanged, lambda e: me.on_active_layer_change(e), owner=me)
+        bus.subscribe(ActiveLayerChanged, lambda e: me._refresh_video_panel_context(), owner=me)
+        bus.subscribe(FrameChanged, lambda e: me._refresh_video_panel_context(), owner=me)
+        # edits of keypoint layers (the manager has the adapter watch each one):
+        # moved, added, deleted (data) or relabeled (properties) points need saving again
+        bus.subscribe(
+            LayerEdited, lambda e: me._mark_unsaved(e), owner=me, where=lambda e: e.kind in ("data", "properties")
+        )
+        # adding one point reports data, properties and size, and a drag reports data on every
+        # step, while each refresh walks the whole layer: refresh once the edit settles, and
+        # only for the layer shown
+        bus.subscribe(
+            LayerEdited,
+            lambda e: me._refresh_layer_status_panel(),
+            owner=me,
+            where=lambda e: e.finished and e.layer is unwrap(me.viewer.layers.selection.active),
+            debounce_ms=self.STATUS_REFRESH_MS,
+        )
+
+    def _on_image_layer_adopted(self, event: ImageLayerAdopted) -> None:
+        """Keep the session's frames at the bottom, once napari has finished inserting them."""
+        if event.index is not None:
+            self._single_shot_owned(10, lambda ly=event.layer: self._move_image_layer_to_bottom(ly))
 
     # ------------------------------------------------------------------
     # UI setup
@@ -1111,10 +1122,8 @@ class KeypointControls(ViewerSingletonWidget):
         menu = KeypointsDropdownMenu(store)
         # a layer opened while in loop mode keeps its keypoint across frames, like the others
         menu._locked = self._label_mode is keypoints.LabelMode.LOOP
-        self.viewer.dims.events.current_step.connect(
-            menu.smart_reset,
-            position="last",
-        )
+        # owned by the menu: deleting the menu ends it
+        self.bus.subscribe(FrameChanged, menu.smart_reset, owner=menu)
         menu.smart_reset(event=None)
         self._menus.append(menu)
         self._layer_to_menu[store.layer] = len(self._menus) - 1
@@ -1123,11 +1132,8 @@ class KeypointControls(ViewerSingletonWidget):
         self._sync_dropdown_visibility()
 
     def _drop_menu(self, menu) -> None:
-        """Disconnect ``menu`` from frame changes and delete it."""
-        try:
-            self.viewer.dims.events.current_step.disconnect(menu.smart_reset)
-        except Exception:
-            pass
+        """Delete ``menu``; its frame subscription ends now, not when Qt gets to the deletion."""
+        self.bus.cancel_owned(menu)
         try:
             self._layout.removeWidget(menu)
         except Exception:

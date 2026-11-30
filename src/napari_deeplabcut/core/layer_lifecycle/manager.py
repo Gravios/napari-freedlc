@@ -11,7 +11,7 @@ import numpy as np
 from napari.layers import Image, Layer, Points, Tracks
 from napari.utils.events import Event
 from napari.utils.history import update_save_history
-from qtpy.QtCore import QObject, Signal
+from qtpy.QtCore import QObject
 
 from ...config.keybinds import install_points_layer_keybindings, install_viewer_keybindings
 from ...config.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
@@ -29,6 +29,23 @@ from ...core.metadata import (
 )
 from ...core.project_paths import PathMatchPolicy
 from ...core.remap import remap_layer_data_by_paths
+from ...events import (
+    ExistingLayersAdopted,
+    ImageLayerAdopted,
+    KeypointLayerAdded,
+    KeypointLayerRemoved,
+    KeypointLayersMerged,
+    LabelProgressChanged,
+    LayerInserted,
+    LayerInsertHandled,
+    LayerRemoved,
+    LayerRemoveHandled,
+    SessionConflict,
+    TracksLayerRemoved,
+    VideoContextChanged,
+    VideoLayerAvailability,
+    event_bus,
+)
 from ...napari_compat import install_add_wrapper, install_paste_patch
 from ...napari_compat.points_layer import make_paste_data
 from ...tracking.core.data import TRACKING_LAYER_METADATA_KEY, is_tracking_result_points_layer
@@ -79,30 +96,17 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
     - changing merge/remap policies
     """
 
-    # UI signals for widget hooks
-    refresh_video_panel_requested = Signal()
-    refresh_layer_status_requested = Signal()
-    video_widget_visibility_requested = Signal(bool)
-    move_image_layer_to_bottom_requested = Signal(object)
-
-    # Layer setup/teardown
-    points_layer_setup_requested = Signal(object)  # PointsLayerSetupRequest
-    points_layers_merged_requested = Signal(object)  # tuple[Points, ...]
-    points_layer_removed_requested = Signal(object, int)  # layer, remaining_points_layers
-    tracks_layer_removed_requested = Signal(object)
-
-    # Layer insertion/adoption
-    adopted_existing_layers = Signal()
-    layer_insert_processed = Signal(object)
-    layer_remove_processed = Signal(object)
-
-    # Session management
-    session_conflict_rejected = Signal(str)  # if a new DLC folder is loaded on top of the current one
+    # The manager publishes what happened on the viewer's event bus (events.types):
+    # KeypointLayerAdded / KeypointLayersMerged / KeypointLayerRemoved, TracksLayerRemoved,
+    # ImageLayerAdopted, VideoLayerAvailability, VideoContextChanged, LabelProgressChanged,
+    # ExistingLayersAdopted, LayerInsertHandled / LayerRemoveHandled, SessionConflict.
 
     def __init__(self, viewer: napari.Viewer, *, parent: QObject | None = None) -> None:
         super().__init__(parent=parent)
 
         self.viewer = viewer
+        self.bus = event_bus(viewer)
+        self._layer_subscriptions: list[Any] = []
         self.registry: RuntimeRegistry[Any] = RuntimeRegistry()
         self._placeholder_config_decision_provider: PlaceholderConfigDecisionProvider | None = None
 
@@ -199,8 +203,11 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if self._attached:
             return
 
-        self.viewer.layers.events.inserted.connect(self.on_insert)
-        self.viewer.layers.events.removed.connect(self.on_remove)
+        # through the bus: the adapter is the one place listening to napari
+        self._layer_subscriptions = [
+            self.bus.subscribe(LayerInserted, self.on_insert, owner=self),
+            self.bus.subscribe(LayerRemoved, self.on_remove, owner=self),
+        ]
         self._attached = True
 
     def detach(self) -> None:
@@ -208,16 +215,9 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if not self._attached:
             return
 
-        try:
-            self.viewer.layers.events.inserted.disconnect(self.on_insert)
-        except Exception:
-            pass
-
-        try:
-            self.viewer.layers.events.removed.disconnect(self.on_remove)
-        except Exception:
-            pass
-
+        for subscription in self._layer_subscriptions:
+            subscription.cancel()
+        self._layer_subscriptions = []
         self._attached = False
 
     def schedule_initial_adoption(self) -> None:
@@ -363,7 +363,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         napari may still be finalizing list insertion / selection.
         """
         self.viewer.status = reason
-        self.session_conflict_rejected.emit(reason)
+        self.bus.publish(SessionConflict(reason=reason))
 
         def _remove_later(ly=layer):
             try:
@@ -627,7 +627,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                 exc_info=True,
             )
 
-        self.refresh_video_panel_requested.emit()
+        self.bus.publish(VideoContextChanged())
 
     def _setup_image_layer(self, layer: Image, index: int | None = None, *, reorder: bool = True) -> None:
         """Lifecycle-owned setup for an inserted/adopted Image layer."""
@@ -636,7 +636,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if paths is None:
             try:
                 if is_video(layer.name):
-                    self.video_widget_visibility_requested.emit(True)
+                    self.bus.publish(VideoLayerAvailability(available=True))
             except Exception:
                 pass
 
@@ -659,7 +659,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if context_changed:
             self._sync_points_layers_from_image_meta()
 
-        self.refresh_video_panel_requested.emit()
+        self.bus.publish(VideoContextChanged())
 
         logger.debug(
             "Setup image layer=%r index=%s reorder=%s paths_count=%s root=%r context_changed=%s",
@@ -671,8 +671,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             context_changed,
         )
 
-        if reorder and index is not None:
-            self._single_shot_owned(10, lambda ly=layer: self.move_image_layer_to_bottom_requested.emit(ly))
+        # the widget keeps session images at the bottom; it moves only layers with a known position
+        self.bus.publish(ImageLayerAdopted(layer=layer, index=index if reorder else None))
 
     def _wire_points_layer(self, layer: Points) -> KeypointStore | None:
         """Lifecycle-owned wiring of a managed Points layer.
@@ -697,7 +697,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                 store=existing,
                 existing_resources=existing_resources,
             )
-            self.points_layer_setup_requested.emit(req)
+            self.bus.publish(KeypointLayerAdded(request=req))
 
             runtime = self.get_live_runtime(layer)
             if runtime is not None and req.runtime_resources is not None:
@@ -735,7 +735,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         keep_bodypart_sizes(layer)
 
         req = PointsLayerSetupRequest(layer=layer, store=store)
-        self.points_layer_setup_requested.emit(req)
+        self.bus.publish(KeypointLayerAdded(request=req))
 
         runtime = self.get_live_runtime(layer)
         if runtime is not None and req.runtime_resources is not None:
@@ -813,8 +813,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
     def _flush_post_remove_refresh(self) -> None:
         with log_timing(logger, "_flush_post_remove_refresh total", threshold_ms=0.01):
-            self.refresh_video_panel_requested.emit()
-            self.refresh_layer_status_requested.emit()
+            self.bus.publish(VideoContextChanged())
+            self.bus.publish(LabelProgressChanged())
 
     def _handle_removed_layer(self, layer: Any) -> None:
         """Lifecycle-owned remove handling.
@@ -845,7 +845,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                         f"points_layer_removed_requested layer={getattr(layer, 'name', layer)!r}",
                         threshold_ms=0.01,
                     ):
-                        self.points_layer_removed_requested.emit(layer, n_points_layer)
+                        self.bus.publish(KeypointLayerRemoved(layer=layer, remaining=n_points_layer))
 
             elif isinstance(layer, Image):
                 if self._active_dlc_image_layer_id == id(layer):
@@ -855,7 +855,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
                     paths = layer.metadata.get("paths")
                     if paths is None:
-                        self.video_widget_visibility_requested.emit(False)
+                        self.bus.publish(VideoLayerAvailability(available=False))
                 else:
                     logger.debug(
                         "Removed non-session or inactive image layer=%r; keeping current DLC session context.",
@@ -863,7 +863,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                     )
 
             elif isinstance(layer, Tracks):
-                self.tracks_layer_removed_requested.emit(layer)
+                self.bus.publish(TracksLayerRemoved(layer=layer))
 
             self._schedule_post_remove_refresh()
 
@@ -1083,8 +1083,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
         def _finalize_placeholder_apply(ly=layer, affected=tuple(affected_layers)):
             self._remove_layer_if_present(ly)
-            self.points_layers_merged_requested.emit(affected)
-            self.refresh_layer_status_requested.emit()
+            self.bus.publish(KeypointLayersMerged(layers=tuple(affected)))
+            self.bus.publish(LabelProgressChanged())
 
         self._single_shot_owned(LAYER_REMOVAL_DELAY_MS, _finalize_placeholder_apply)
         return action
@@ -1395,6 +1395,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                 resources=dict(resources),
             ),
         )
+        self.bus.adapter.watch_layer(layer)  # LayerEdited for its data, properties and size
 
     def unregister_managed_layer(self, layer_or_id: Any) -> Any | None:
         """Unregister a managed layer by layer object or layer id."""
@@ -1412,7 +1413,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         for idx, layer in enumerate(layers_snapshot):
             self._adopt_layer(layer, idx)
 
-        self.adopted_existing_layers.emit()
+        self.bus.publish(ExistingLayersAdopted())
 
     def on_insert(self, event: Any) -> None:
         layer = self._resolve_inserted_layer(event)
@@ -1442,8 +1443,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             emit_insert_processed = outcome is PointsInsertResult.ADDED
 
             if outcome is PointsInsertResult.CONFIG_PLACEHOLDER_MERGED:
-                self.refresh_video_panel_requested.emit()
-                self.refresh_layer_status_requested.emit()
+                self.bus.publish(VideoContextChanged())
+                self.bus.publish(LabelProgressChanged())
                 return
 
         if should_remap:
@@ -1451,11 +1452,11 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                 if not isinstance(layer_, Image):
                     self._remap_frame_indices(layer_)
 
-        self.refresh_video_panel_requested.emit()
-        self.refresh_layer_status_requested.emit()
+        self.bus.publish(VideoContextChanged())
+        self.bus.publish(LabelProgressChanged())
 
         if emit_insert_processed:
-            self.layer_insert_processed.emit(layer)
+            self.bus.publish(LayerInsertHandled(layer=layer))
 
     def on_remove(self, event: Any) -> None:
         layer = getattr(event, "value", None)
@@ -1475,7 +1476,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             threshold_ms=0.01,
         ):
             self._handle_removed_layer(layer)
-            self.layer_remove_processed.emit(layer)
+            self.bus.publish(LayerRemoveHandled(layer=layer))
 
     def _maybe_accept_and_setup_image_layer(self, layer: Image, index: int | None) -> bool:
         if not self.is_dlc_session_image_layer(layer):
