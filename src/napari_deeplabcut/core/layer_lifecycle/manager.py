@@ -19,7 +19,7 @@ from ...core import keypoints
 from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
 from ...core.layer_versioning import mark_layer_presentation_changed
-from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes
+from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes, share_current_style
 from ...core.metadata import (
     MergePolicy,
     infer_image_root,
@@ -47,8 +47,7 @@ from ...events import (
     VideoLayerAvailability,
     event_bus,
 )
-from ...napari_compat import install_add_wrapper, install_paste_patch
-from ...napari_compat.points_layer import make_paste_data
+from ...napari_compat import install_add_wrapper
 from ...tracking.core.data import TRACKING_LAYER_METADATA_KEY, is_tracking_result_points_layer
 from ...ui.base_widget._qt_timers import OwnedTimersMixin
 from ...ui.cropping import resolve_project_path_from_image_layer
@@ -696,7 +695,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if not self.validate_header(layer):
             return None
 
-        existing = getattr(layer, "_dlc_store", None)
+        existing = keypoints.store_of(layer)
         if existing is not None:
             self.register_managed_points_layer(layer, existing)
 
@@ -729,7 +728,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         store = keypoints.KeypointStore(self.viewer, layer)
         self.register_managed_points_layer(layer, store)
 
-        layer._dlc_store = store
+        keypoints.bind_store(layer, store)
 
         proj = layer.metadata.get("project")
         if proj:
@@ -758,7 +757,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         logger.debug(
             "Wire points layer=%r existing_store=%s project=%s root=%s len_paths=%s",
             getattr(layer, "name", layer),
-            getattr(layer, "_dlc_store", None) is not None,
+            keypoints.store_of(layer) is not None,
             md.get("project"),
             md.get("root"),
             len(md.get("paths", [])),
@@ -1183,12 +1182,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         store.attach_layer_resolver(resolve_layer_by_id)
         store.set_label_mode_getter(get_label_mode)
 
-        # Copy/paste patch
-        if not resources.paste_patch_installed:
-            paste_func = make_paste_data(controls, store=store)
-            install_paste_patch(layer, paste_func=paste_func)
-            resources.paste_patch_installed = True
-
         # Add layer to store
         if not resources.add_wrapper_installed:
             add_impl = MethodType(keypoints.KeypointStore.add, store)
@@ -1211,6 +1204,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             install_points_layer_keybindings(layer, controls, store, self.viewer)
             install_edit_history(layer, viewer=self.viewer)
             install_mouse_scheme(layer, viewer=self.viewer, store=store)
+            share_current_style(layer)
             if not self.viewer_keybinds_installed:
                 install_viewer_keybindings(self.viewer)
                 self.viewer_keybinds_installed = True

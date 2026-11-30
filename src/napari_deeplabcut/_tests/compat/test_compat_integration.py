@@ -6,15 +6,12 @@ from __future__ import annotations
 
 import numpy as np
 
-from napari_deeplabcut.napari_compat import (
-    apply_points_layer_ui_tweaks,
-    install_add_wrapper,
-    install_paste_patch,
-)
+from napari_deeplabcut.napari_compat import apply_points_layer_ui_tweaks, install_add_wrapper
+from napari_deeplabcut.napari_compat.window import layer_controls_of
 
 
 def _get_point_controls(viewer, layer):
-    return viewer.window.qt_viewer.dockLayerControls.widget().widgets[layer]
+    return layer_controls_of(viewer, layer)
 
 
 def test_apply_points_layer_ui_tweaks_smoke_real_viewer(viewer, qtbot, dropdown_cls, plt_module):
@@ -33,7 +30,7 @@ def test_apply_points_layer_ui_tweaks_smoke_real_viewer(viewer, qtbot, dropdown_
     viewer.layers.selection.active = layer
 
     qtbot.waitUntil(
-        lambda: layer in viewer.window.qt_viewer.dockLayerControls.widget().widgets,
+        lambda: layer_controls_of(viewer, layer) is not None,
         timeout=3000,
     )
 
@@ -58,8 +55,6 @@ def test_apply_points_layer_ui_tweaks_smoke_real_viewer(viewer, qtbot, dropdown_
     assert point_controls._face_color_control.face_color_label.isHidden()
     assert point_controls._border_color_control.border_color_edit.isHidden()
     assert point_controls._border_color_control.border_color_edit_label.isHidden()
-    assert point_controls._out_slice_checkbox_control.out_of_slice_checkbox.isHidden()
-    assert point_controls._out_slice_checkbox_control.out_of_slice_checkbox_label.isHidden()
 
 
 def test_install_add_wrapper_smoke_real_points_layer(viewer):
@@ -92,29 +87,11 @@ def test_install_add_wrapper_smoke_real_points_layer(viewer):
     assert calls[1] is layer
 
 
-def test_install_paste_patch_smoke_real_points_layer(viewer):
-    """Smoke test that _paste_data can be rebound on a real napari Points layer."""
-    layer = viewer.add_points(np.array([[0.0, 0.0]]))
-
-    seen = []
-
-    def paste_func(this):
-        seen.append(this)
-
-    install_paste_patch(layer, paste_func=paste_func)
-
-    assert layer._paste_data.__self__ is layer
-
-    layer._paste_data()
-
-    assert seen == [layer]
-
-
 def test_apply_points_layer_ui_tweaks_real_dropdown(qtbot):
     from types import SimpleNamespace
 
     import matplotlib.pyplot as plt
-    from qtpy.QtWidgets import QCheckBox, QFormLayout, QLabel, QLineEdit, QWidget
+    from qtpy.QtWidgets import QFormLayout, QLabel, QLineEdit, QWidget
 
     from napari_deeplabcut.ui.labels_and_dropdown import DropdownMenu
 
@@ -128,11 +105,6 @@ def test_apply_points_layer_ui_tweaks_real_dropdown(qtbot):
             self.border_color_edit = QLineEdit()
             self.border_color_edit_label = QLabel("border")
 
-    class OutSliceControl:
-        def __init__(self):
-            self.out_of_slice_checkbox = QCheckBox("out")
-            self.out_of_slice_checkbox_label = QLabel("out label")
-
     class PointControls(QWidget):
         def __init__(self):
             super().__init__()
@@ -140,7 +112,6 @@ def test_apply_points_layer_ui_tweaks_real_dropdown(qtbot):
             self.setLayout(self._layout)
             self._face_color_control = FaceColorControl()
             self._border_color_control = BorderColorControl()
-            self._out_slice_checkbox_control = OutSliceControl()
 
         def layout(self):
             return self._layout
@@ -155,7 +126,7 @@ def test_apply_points_layer_ui_tweaks_real_dropdown(qtbot):
     qtbot.addWidget(point_controls)
 
     dock_layer_controls = SimpleNamespace(widget=lambda: SimpleNamespace(widgets={layer: point_controls}))
-    viewer = SimpleNamespace(window=SimpleNamespace(qt_viewer=SimpleNamespace(dockLayerControls=dock_layer_controls)))
+    viewer = SimpleNamespace(window=SimpleNamespace(_qt_viewer=SimpleNamespace(dockLayerControls=dock_layer_controls)))
 
     selector = apply_points_layer_ui_tweaks(viewer, layer, dropdown_cls=DropdownMenu, plt_module=plt)
     assert selector is not None
@@ -164,5 +135,3 @@ def test_apply_points_layer_ui_tweaks_real_dropdown(qtbot):
     assert point_controls._face_color_control.face_color_label.isHidden()
     assert point_controls._border_color_control.border_color_edit.isHidden()
     assert point_controls._border_color_control.border_color_edit_label.isHidden()
-    assert point_controls._out_slice_checkbox_control.out_of_slice_checkbox.isHidden()
-    assert point_controls._out_slice_checkbox_control.out_of_slice_checkbox_label.isHidden()

@@ -6,6 +6,8 @@ from napari.layers import Points
 
 from napari_deeplabcut.core.layers import PointsInteractionObserver, populate_keypoint_layer_properties
 
+from .test_mouse_scheme_e2e import _press
+
 
 @pytest.mark.usefixtures("qtbot")
 def test_on_insert_empty_points_layer_does_not_crash(viewer, make_real_header_factory):
@@ -166,17 +168,17 @@ def test_copy_paste_points_to_new_frame_does_not_crash_and_offsets_frame(
     qtbot.wait(0)
 
     layer.selected_data = {0, 1}
-    layer._copy_data()
+    _press(layer, "Ctrl+C")
 
-    assert "data" in layer._clipboard
-    assert "features" in layer._clipboard
-    assert len(layer._clipboard["data"]) == 2
+    from napari_deeplabcut.core.clipboard import clipboard
+
+    assert len(clipboard()) == 2
 
     # move to frame 1 and paste
     viewer.dims.set_point(0, 1)
     qtbot.wait(0)
 
-    layer._paste_data()
+    _press(layer, "Ctrl+V")
     qtbot.wait(0)
 
     # original 2 + pasted 2
@@ -194,6 +196,7 @@ def test_copy_paste_points_to_new_frame_does_not_crash_and_offsets_frame(
 @pytest.mark.usefixtures("qtbot")
 def test_copy_paste_same_frame_does_not_duplicate_existing_keypoints(
     viewer,
+    keypoint_controls,
     make_real_header_factory,
     qtbot,
 ):
@@ -228,15 +231,16 @@ def test_copy_paste_same_frame_does_not_duplicate_existing_keypoints(
 
     layer = viewer.add_points(data, **md)
     assert isinstance(layer, Points)
+    qtbot.waitUntil(lambda: keypoint_controls.get_layer_store(layer) is not None, timeout=5_000)
 
     viewer.dims.set_point(0, 0)
     qtbot.wait(0)
 
     layer.selected_data = {0, 1}
-    layer._copy_data()
+    _press(layer, "Ctrl+C")
 
     before = len(layer.data)
-    layer._paste_data()
+    _press(layer, "Ctrl+V")
     qtbot.wait(0)
 
     # no duplicates expected on same frame

@@ -37,6 +37,7 @@ from napari_deeplabcut.config.keybinds import iter_shortcuts
 from napari_deeplabcut.config.models import OverwriteConflictReport
 from napari_deeplabcut.config.settings import get_overwrite_confirmation_enabled
 from napari_deeplabcut.events import ActiveLayerChanged, KeybindingsChanged, app_bus, event_bus
+from napari_deeplabcut.napari_compat.window import dock_of, docked_widgets
 from napari_deeplabcut.ui.input_prefs_dialog import InputPreferencesDialog
 
 # from napari_deeplabcut.core.dataframes import summarize_keypoint_conflicts
@@ -262,20 +263,14 @@ class Shortcuts(QDialog):
         if self.viewer is None:
             return None
 
-        window = getattr(self.viewer, "window", None)
-        if window is None:
-            return None
-
         try:
-            for dock in window._dock_widgets.values():
-                widget = dock.widget()
-                if widget is None:
+            for _, widget in docked_widgets(self.viewer):
+                if not hasattr(widget, "objectName"):
                     continue
-
                 if widget.objectName() == "napari-deeplabcut-tracking-controls" or bool(
                     widget.property("ndlc_tracking_controls")
                 ):
-                    return dock
+                    return dock_of(widget)
         except Exception:
             return None
 

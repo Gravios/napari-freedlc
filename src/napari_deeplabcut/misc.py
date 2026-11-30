@@ -43,7 +43,6 @@ def is_latest_version():
     return __version__ == latest_version, latest_version
 
 
-@deprecated(details="Should be moved out of misc.py, likely to io.py where it is currently only used.")
 def encode_categories(categories: Sequence, return_unique: bool = False, is_path: bool = True, do_sort: bool = True):
     """
     Convert a list of categories (typically filenames) into integer indices

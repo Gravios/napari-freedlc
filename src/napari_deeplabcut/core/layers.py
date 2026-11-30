@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import weakref
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -328,10 +329,15 @@ def apply_bodypart_sizes(layer: Points, indices=None) -> bool:
     return True
 
 
+_sizes_kept: weakref.WeakSet = weakref.WeakSet()
+_styles_shared: weakref.WeakSet = weakref.WeakSet()
+
+
 def keep_bodypart_sizes(layer: Points) -> None:
     """Give points added later their bodypart's configured size (napari adds at ``current_size``)."""
-    if getattr(layer, "_dlc_sizes_connected", False):
+    if layer in _sizes_kept:
         return
+    _sizes_kept.add(layer)
 
     def _on_data(event, _layer=layer):
         if str(getattr(event, "action", "")) != "added":
@@ -339,7 +345,28 @@ def keep_bodypart_sizes(layer: Points) -> None:
         apply_bodypart_sizes(_layer, getattr(event, "data_indices", None))
 
     layer.events.data.connect(_on_data)
-    layer._dlc_sizes_connected = True
+
+
+def share_current_style(layer: Points) -> None:
+    """Make the layer controls' point size and symbol apply to every marker of a keypoint layer.
+
+    napari applies them to the selected points only (and to points added later); a
+    keypoint layer's markers are sized and shaped together. Markers sized 0 stay hidden.
+    """
+    if layer in _styles_shared:
+        return
+    _styles_shared.add(layer)
+
+    def _on_size(event=None, _layer=layer):
+        if len(_layer.data):
+            _layer.size = (np.asarray(_layer.size) > 0) * float(_layer.current_size)
+
+    def _on_symbol(event=None, _layer=layer):
+        if len(_layer.data):
+            _layer.symbol = _layer.current_symbol
+
+    layer.events.current_size.connect(_on_size)
+    layer.events.current_symbol.connect(_on_symbol)
 
 
 def infer_frame_count(

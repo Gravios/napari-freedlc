@@ -30,9 +30,7 @@ transform) are not used: their buttons are hidden
 napari's keys 2, 3, 5 or from code -- is put back.
 
 The selection box, picking the marker under the cursor and moving markers use the
-helpers napari's own ``select`` binding uses (``Points._get_value_``,
-``_set_drag_start``, ``_move``, ``_select_points_from_drag``); they are present from
-napari 0.6.6, the oldest the plugin supports, to 0.8.
+helpers napari's own ``select`` binding uses (napari 0.10).
 """
 
 from __future__ import annotations
@@ -167,7 +165,7 @@ def _zoom(viewer, event, delta: float) -> None:
     displayed = list(event.dims_displayed)
     if viewer is None or len(displayed) != 2 or not delta:
         return
-    camera = viewer.camera
+    camera = viewer.scene.camera
     old = float(camera.zoom)
     new = old * _ZOOM_PER_STEP**delta
     cursor = np.asarray(event.position, dtype=float)[displayed]
@@ -198,7 +196,7 @@ def _highlight_hovered_marker(layer: Points) -> None:
             return
         if str(layer.mode) != SCHEME_MODE:
             return
-        shown = np.asarray(layer._indices_view)
+        shown = np.asarray(layer._view_indices)
         positions = np.flatnonzero(shown == hovered)
         if not positions.size or int(positions[0]) in layer._highlight_index:
             return
@@ -337,8 +335,8 @@ def _pan(viewer, event):
     while event.type == "mouse_move":
         if viewer is not None and len(displayed) == 2:
             delta = grabbed[displayed] - np.asarray(event.position, dtype=float)[displayed]
-            center = np.asarray(viewer.camera.center, dtype=float)
+            center = np.asarray(viewer.scene.camera.center, dtype=float)
             center[-2:] += delta
-            viewer.camera.center = tuple(center)
+            viewer.scene.camera.center = tuple(center)
         event.handled = True
         yield

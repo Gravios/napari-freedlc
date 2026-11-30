@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QObject
 
+from napari_deeplabcut.napari_compat.window import main_window
+
 from .manager import LayerLifecycleManager
 
 if TYPE_CHECKING:
@@ -19,8 +21,7 @@ _VIEWER_ATTR = "_ndlc_layer_manager"
 
 def _viewer_qparent(viewer: napari.Viewer) -> QObject | None:
     try:
-        window = getattr(viewer, "window", None)
-        qt_window = getattr(window, "_qt_window", None)
+        qt_window = main_window(viewer)
         return qt_window if isinstance(qt_window, QObject) else None
     except Exception:
         return None

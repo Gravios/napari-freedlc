@@ -61,6 +61,8 @@ class ShortcutAction(Enum):
     REDO = auto()
     CLEAR_SELECTION = auto()
     REMOVE_FRAME = auto()
+    COPY = auto()
+    PASTE = auto()
 
 
 # ----------------------------------------
@@ -295,6 +297,37 @@ def _clear_selection(ctx: BindingContext):
     return callback
 
 
+def _copy(ctx: BindingContext):
+    """Copy the selected markers (core/clipboard.py)."""
+
+    def callback(layer):
+        from napari_deeplabcut.core.clipboard import copy_selected
+
+        count = copy_selected(layer)
+        if ctx.viewer is not None and count:
+            ctx.viewer.status = f"Copied {count} marker(s)"
+
+    return callback
+
+
+def _paste(ctx: BindingContext):
+    """Paste the copied markers onto the frame on screen, leaving out keypoints it already has."""
+
+    def callback(layer):
+        from napari_deeplabcut.core.clipboard import paste
+
+        viewer = ctx.viewer if ctx.viewer is not None else getattr(ctx.store, "viewer", None)
+        if viewer is None:
+            return
+        count = paste(layer, viewer)
+        schedule = getattr(ctx.controls, "_schedule_recolor", None)
+        if count and callable(schedule):
+            schedule(layer)
+        viewer.status = f"Pasted {count} marker(s)" if count else "Nothing to paste: the frame has these keypoints"
+
+    return callback
+
+
 def _remove_frame(ctx: BindingContext):
     """Delete the frame on screen from a workspace video's annotation set; elsewhere, the selected points."""
 
@@ -373,6 +406,26 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         action=ShortcutAction.CLEAR_SELECTION,
         get_callback=_clear_selection,
         description="Clear the selection",
+        group="Annotation",
+        scope="points-layer",
+        overwrite=True,
+    ),
+    ShortcutSpec(
+        keys=("Ctrl+C",),
+        id="edit.copy",
+        action=ShortcutAction.COPY,
+        get_callback=_copy,
+        description="Copy the selected markers",
+        group="Annotation",
+        scope="points-layer",
+        overwrite=True,
+    ),
+    ShortcutSpec(
+        keys=("Ctrl+V",),
+        id="edit.paste",
+        action=ShortcutAction.PASTE,
+        get_callback=_paste,
+        description="Paste the copied markers onto the frame on screen (keypoints it has are left out)",
         group="Annotation",
         scope="points-layer",
         overwrite=True,

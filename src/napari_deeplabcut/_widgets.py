@@ -105,8 +105,8 @@ from .events import (
 from .napari_compat import (
     apply_points_layer_ui_tweaks,
     patch_color_manager_guess_continuous,
-    register_points_action,
 )
+from .napari_compat.window import main_window, qt_viewer
 from .ui.base_widget import ViewerSingletonWidget
 from .ui.color_scheme_display import ColorSchemePanel
 from .ui.cropping import (
@@ -155,7 +155,7 @@ class KeypointControls(ViewerSingletonWidget):
         self._debug_recorder = install_debug_recorder()
         self._debug_window = None
         ###########
-        status_bar = self.viewer.window._qt_window.statusBar()
+        status_bar = main_window(self.viewer).statusBar()
         self.last_saved_label = QLabel("")
         self.last_saved_label.hide()
         status_bar.addPermanentWidget(self.last_saved_label)
@@ -164,7 +164,7 @@ class KeypointControls(ViewerSingletonWidget):
         self._label_mode = keypoints.LabelMode.default()
 
         # Intercept close event if data were not saved
-        qt_win = self.viewer.window._qt_window
+        qt_win = main_window(self.viewer)
         orig_close_event = qt_win.closeEvent
 
         # Wrap event without overriding the original
@@ -331,12 +331,10 @@ class KeypointControls(ViewerSingletonWidget):
 
         # Hide some unused viewer buttons
         # NOTE (future) do we truly want to disable these ? Tracking util may need to create new points layers
-        # NOTE fix direct access to qt_viewer private members when napari releases 0.7.0 (or later if they delay again)
-        # self.viewer.window._qt_viewer.viewerButtons.gridViewButton.hide()
-        self.viewer.window._qt_viewer.viewerButtons.rollDimsButton.hide()
-        self.viewer.window._qt_viewer.viewerButtons.transposeDimsButton.hide()
-        # self.viewer.window._qt_viewer.layerButtons.newPointsButton.setDisabled(True)
-        self.viewer.window._qt_viewer.layerButtons.newLabelsButton.setDisabled(True)
+        viewer_widget = qt_viewer(self.viewer)  # napari has no public API for its buttons
+        viewer_widget.viewerButtons.rollDimsButton.hide()
+        viewer_widget.viewerButtons.transposeDimsButton.hide()
+        viewer_widget.layerButtons.newLabelsButton.setDisabled(True)
 
         # Slightly delay docking so it is shown underneath the KeypointsControls widget
         # NOTE we may want to switch to timers owned by the widget instead of fire-and-forget
@@ -381,11 +379,9 @@ class KeypointControls(ViewerSingletonWidget):
         """Compatibility shim: lifecycle-owned project path now lives in manager."""
         return self.layer_manager.project_path
 
-    @register_points_action("Change labeling mode")
     def cycle_through_label_modes(self, *args):
         self.label_mode = next(keypoints.LabelMode)
 
-    @register_points_action("Change color mode")
     def cycle_through_color_modes(self, *args):
         if self._active_layer_is_multianimal() or self.color_mode != str(keypoints.ColorMode.BODYPART):
             self.color_mode = next(keypoints.ColorMode)
@@ -559,11 +555,11 @@ class KeypointControls(ViewerSingletonWidget):
 
     @staticmethod
     def get_layer_controls(layer: Points) -> KeypointControls | None:
-        return getattr(layer, "_dlc_controls", None)
+        return keypoints.controls_of(layer)
 
     @staticmethod
     def get_layer_store(layer: Points) -> keypoints.KeypointStore | None:
-        return getattr(layer, "_dlc_store", None)
+        return keypoints.store_of(layer)
 
     # ------------------------------------------------------------------ #
     # UI-only hooks used by LayerLifecycleManager                        #
@@ -648,7 +644,7 @@ class KeypointControls(ViewerSingletonWidget):
             )
             req.runtime_resources = resources
 
-            layer._dlc_controls = self
+            keypoints.bind_controls(layer, self)
 
             if self.layer_manager.managed_points_count() == 1 and self.layer_manager.is_multianimal(layer):
                 self._color_mode = keypoints.ColorMode.INDIVIDUAL
@@ -748,7 +744,7 @@ class KeypointControls(ViewerSingletonWidget):
         if window is None:
             return
 
-        if getattr(window, "_qt_window", None) is None:
+        if main_window(self.viewer) is None:
             return
 
         try:
@@ -889,13 +885,13 @@ class KeypointControls(ViewerSingletonWidget):
         self.viewer.status = "Mapping to superkeypoint set successfully saved"
 
     def start_tutorial(self):
-        Tutorial(self.viewer.window._qt_window.current()).show()
+        Tutorial(main_window(self.viewer)).show()
 
     def display_shortcuts(self):
-        Shortcuts(self.viewer.window._qt_window.current(), viewer=self.viewer).show()
+        Shortcuts(main_window(self.viewer), viewer=self.viewer).show()
 
     def display_input_preferences(self):
-        InputPreferencesDialog(self.viewer.window._qt_window.current()).show()
+        InputPreferencesDialog(main_window(self.viewer)).show()
 
     def _move_image_layer_to_bottom(self, layer: Image):
         try:
@@ -905,7 +901,7 @@ class KeypointControls(ViewerSingletonWidget):
             if ind != 0:
                 self.viewer.layers.selection.clear()
                 self.viewer.layers.selection.add(layer)
-                self.viewer.layers.move_selected(ind, 0)
+                self.viewer.layers.move(ind, 0)
                 self.viewer.layers.select_next()
         except Exception:
             logger.debug("Failed to move image layer to bottom", exc_info=True)

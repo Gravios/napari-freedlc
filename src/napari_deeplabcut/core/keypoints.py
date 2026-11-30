@@ -7,10 +7,7 @@ from enum import auto
 
 import numpy as np
 from matplotlib import colormaps as mpl_colormaps
-from napari._qt.layer_controls.qt_points_controls import QtPointsControls
 from napari.layers import Points
-from napari.layers.points._points_constants import SYMBOL_TRANSLATION_INVERTED
-from napari.layers.points._points_utils import coerce_symbols
 from napari.utils import colormaps
 from napari.utils.colormaps.standardize_color import transform_color
 from pydantic import ValidationError
@@ -24,31 +21,45 @@ from napari_deeplabcut.utils.deprecations import deprecated
 logger = logging.getLogger(__name__)
 
 
+#: each keypoint layer's store and controls (kept beside the layer, not on it)
+_stores: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_controls: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
+def _real(layer):
+    from napari_deeplabcut.events import unwrap
+
+    return unwrap(layer)
+
+
+def bind_store(layer, store) -> None:
+    """Make ``store`` the :class:`KeypointStore` of ``layer``."""
+    _stores[_real(layer)] = store
+
+
+def store_of(layer):
+    """The :class:`KeypointStore` of a keypoint layer, or None."""
+    try:
+        return _stores.get(_real(layer))
+    except TypeError:  # not weak-referenceable
+        return None
+
+
+def bind_controls(layer, controls) -> None:
+    """Make ``controls`` (the Keypoint controls widget) the one ``layer`` belongs to."""
+    _controls[_real(layer)] = controls
+
+
+def controls_of(layer):
+    """The Keypoint controls widget a keypoint layer belongs to, or None."""
+    try:
+        return _controls.get(_real(layer))
+    except TypeError:
+        return None
+
+
 class LayerUnavailableError(RuntimeError):
     """Raised when a KeypointStore can no longer resolve its backing layer."""
-
-
-# Monkeypatch the point size slider
-def _change_size(self, value):
-    """Resize all points at once regardless of the current selection."""
-    self.layer._current_size = value
-    if self.layer._update_properties:
-        self.layer.size = (self.layer.size > 0) * value
-        self.layer.refresh()
-        self.layer.events.size()
-
-
-def _change_symbol(self, text):
-    symbol = coerce_symbols(np.array([SYMBOL_TRANSLATION_INVERTED[text]]))[0]
-    self.layer._current_symbol = symbol
-    if self.layer._update_properties:
-        self.layer.symbol = symbol
-        self.layer.events.symbol()
-    self.layer.events.current_symbol()
-
-
-QtPointsControls.changeCurrentSize = _change_size
-QtPointsControls.changeCurrentSymbol = _change_symbol
 
 
 @deprecated(details="Unused currently, should be removed.")

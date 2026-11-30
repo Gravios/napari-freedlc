@@ -51,14 +51,15 @@ def test_store_keypoints(store, fake_keypoints):
 
 
 @pytest.mark.usefixtures("qtbot")
-def test_point_resize(qtbot, viewer, points):
-    viewer.layers.selection.add(points)
-    layer = viewer.layers[0]
-    controls = keypoints.QtPointsControls(layer)
-    qtbot.addWidget(controls)
-    new_size = 10
-    controls.changeCurrentSize(new_size)
-    np.testing.assert_array_equal(points.size, new_size)
+def test_point_size_and_symbol_apply_to_every_marker(qtbot, viewer, points):
+    from napari_deeplabcut.core.layers import share_current_style
+
+    share_current_style(points)
+    points.selected_data = {0}  # napari would change only this one
+    points.current_size = 10
+    np.testing.assert_array_equal(points.size, 10)
+    points.current_symbol = "square"
+    assert {str(symbol) for symbol in points.symbol} == {"square"}
 
 
 def test_add_unannotated(store):

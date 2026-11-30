@@ -52,7 +52,6 @@ class PointsRuntimeResources:
     query_next_frame_event_added: bool = False
     query_next_frame_connected: bool = False
     add_wrapper_installed: bool = False
-    paste_patch_installed: bool = False
     keybindings_installed: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
 

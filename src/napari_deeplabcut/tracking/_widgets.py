@@ -48,6 +48,7 @@ from napari_deeplabcut.events import (
     app_bus,
     event_bus,
 )
+from napari_deeplabcut.napari_compat.window import dock_of, docked_widgets
 from napari_deeplabcut.ui.base_widget.singleton_widget import ViewerSingletonWidget
 from napari_deeplabcut.ui.icons import apply_help_info_icon
 
@@ -181,12 +182,9 @@ class TrackingControls(ViewerSingletonWidget):
         self._set_ref_button.setToolTip("Set reference frame")
 
     def _dock_widget(self):
-        try:
-            for dock in self._viewer.window._dock_widgets.values():
-                if dock.widget() is self:
-                    return dock
-        except Exception:
-            return None
+        for _, widget in docked_widgets(self._viewer):
+            if widget is self:
+                return dock_of(widget)
         return None
 
     def _sync_from_viewer_dims(self) -> None:
@@ -677,9 +675,9 @@ class TrackingControls(ViewerSingletonWidget):
             self._start_worker()
 
         if not self.keypoint_widget:
-            for k, v in self._viewer.window._dock_widgets.items():
-                if "Keypoint controls" in k and "napari-deeplabcut" in k:
-                    self.keypoint_widget = v.widget()
+            for name, widget in docked_widgets(self._viewer):
+                if "Keypoint controls" in name and "napari-deeplabcut" in name:
+                    self.keypoint_widget = widget
                     break
 
         if self.is_tracking:

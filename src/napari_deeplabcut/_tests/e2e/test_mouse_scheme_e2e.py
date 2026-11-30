@@ -11,6 +11,7 @@ from napari.utils.interactions import mouse_move_callbacks, mouse_press_callback
 
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.events import unwrap
+from napari_deeplabcut.napari_compat.window import layer_controls_of
 
 from ..workspace_utils import BODYPARTS, FRAMES, labels_long, make_workspace
 
@@ -88,7 +89,7 @@ def test_a_keypoint_layer_is_labeled_in_the_scheme_only(viewer, labeled):
         layer.mode = mode
         assert str(layer.mode) == "pan_zoom" and not (layer.mouse_pan or layer.mouse_zoom)
         assert layer.cursor == "crosshair"
-    controls = viewer.window._qt_viewer.controls.widgets[layer]
+    controls = layer_controls_of(viewer, layer)
     for name in ("addition_button", "select_button", "panzoom_button", "transform_button"):
         assert getattr(controls, name).isHidden(), name
     assert not controls.delete_button.isHidden()
@@ -134,7 +135,7 @@ def test_the_marker_under_the_cursor_is_highlighted(labeled):
     layer, _ = labeled
     paw, index = _position_of(layer, "paw")
     mouse_move_callbacks(layer, _hover(paw))
-    shown = list(np.asarray(layer._indices_view))
+    shown = list(np.asarray(layer._view_indices))
     assert layer._value == index and shown.index(index) in layer._highlight_index
     mouse_move_callbacks(layer, _hover((0, 40.0, 60.0)))
     assert layer._value is None and not layer._highlight_index

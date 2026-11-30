@@ -64,7 +64,7 @@ Differences from upstream:
   themselves (see [ROADMAP.md](ROADMAP.md));
 - the plugin's shortcuts can be rebound (**Customize shortcuts…** in Keypoint
   controls), saved as named layouts, and shared as `.toml` files (see below);
-- it requires `numpy>=2` (as FreeDLC does), `napari<0.9`, and Qt 6 (see below).
+- it requires `numpy>=2` (as FreeDLC does), napari 0.10, and Qt 6 (see below).
 
 Install it from a clone. It installs under the same package name,
 `napari-deeplabcut`, as version `0.4.0+freedlc`, which satisfies the
@@ -224,6 +224,8 @@ unsaved edits stay as they are. `Ctrl+Z` brings the frame back while napari is o
 after that it is gone. On other keypoint layers `Delete` deletes the selected points.
 
 - `Ctrl+Z` / `Ctrl+Shift+Z`: undo / redo
+- `Ctrl+C` / `Ctrl+V`: copy the selected markers / paste them onto the frame on screen,
+  leaving out keypoints the frame already has (into the same or another keypoint layer)
 - `Escape`: clear the selection
 
 - `Ctrl+A`: select all markers of the layer (`Shift+A`: add the frame's markers to the selection)
