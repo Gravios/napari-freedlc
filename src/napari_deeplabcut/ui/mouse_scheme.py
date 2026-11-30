@@ -1,7 +1,6 @@
 """The FreeDLC mouse scheme for keypoint layers: label, select, move and delete without modes.
 
-With the scheme on (the default; Keypoint controls' **FreeDLC mouse** checkbox), a
-keypoint layer is labeled in one state:
+A keypoint layer is labeled in one state:
 
 ==========================  ======================================================
 left click                  add the current keypoint (labeling mode applies)
@@ -17,8 +16,10 @@ scroll wheel                zoom
 
 Underneath, the layer is in napari's pan/zoom mode with mouse panning off (napari
 pans on any left drag in that mode, and zooms on a right drag) and wheel zooming on;
-one drag callback of the plugin does the rest. napari's own modes stay a key away:
-2 (add) and 3 (select) behave as napari's, and 4 brings the scheme back.
+one drag callback of the plugin does the rest. napari's other modes (add, select,
+transform) are not used: their buttons are hidden
+(``napari_compat.points_layer.apply_points_layer_ui_tweaks``), and a layer put in one -- by
+napari's keys 2, 3, 5 or from code -- is put back.
 
 The selection box, picking the marker under the cursor and moving markers use the
 helpers napari's own ``select`` binding uses (``Points._get_value_``,
@@ -42,12 +43,11 @@ from napari.layers.points._points_mouse_bindings import (
     _update_drag_vectors_from_event,
 )
 
-from napari_deeplabcut.config import settings
 from napari_deeplabcut.events import event_bus
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["SCHEME_MODE", "install_mouse_scheme", "apply_mouse_scheme", "in_scheme"]
+__all__ = ["SCHEME_MODE", "install_mouse_scheme"]
 
 #: the napari mode the scheme works in (its drag callback does nothing)
 SCHEME_MODE = "pan_zoom"
@@ -58,31 +58,19 @@ _PAN_MODIFIERS = frozenset({"Control", "Meta"})
 _installed: weakref.WeakSet = weakref.WeakSet()
 
 
-def in_scheme(layer: Points) -> bool:
-    """Whether ``layer`` is labeled with the scheme now: it is on, and the layer in its mode."""
-    return settings.get_mouse_scheme_enabled() and str(layer.mode) == SCHEME_MODE
+def _keep_scheme(layer: Points) -> None:
+    """Put ``layer`` (back) in the scheme's mode, with mouse panning off and the labeling cursor.
 
-
-def apply_mouse_scheme(layer: Points, *, enter: bool = False) -> None:
-    """Bring ``layer`` in line with the scheme setting.
-
-    With the scheme on, a layer in the scheme's mode gets mouse panning off (napari
-    turns it on with the mode) and the labeling cursor; ``enter`` first puts the layer
-    in that mode. With it off, napari's pan/zoom behaviour is restored.
+    napari turns mouse panning on, and sets its cursor, whenever the mode is set.
     """
-    if settings.get_mouse_scheme_enabled():
-        if enter and str(layer.mode) != SCHEME_MODE:
-            layer.mode = SCHEME_MODE
-        if str(layer.mode) == SCHEME_MODE:
-            layer.mouse_pan = False
-            layer.cursor = _CURSOR
-    elif str(layer.mode) == SCHEME_MODE:
-        layer.mouse_pan = True
-        layer.cursor = "standard"
+    if str(layer.mode) != SCHEME_MODE:
+        layer.mode = SCHEME_MODE
+    layer.mouse_pan = False
+    layer.cursor = _CURSOR
 
 
 def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
-    """Add the scheme's drag callback to ``layer`` (once) and enter the scheme if it is on.
+    """Label ``layer`` with the scheme (once): its drag callback, and the layer kept in its mode.
 
     ``store`` is the layer's :class:`~napari_deeplabcut.core.keypoints.KeypointStore`,
     whose current keypoint a middle click sets.
@@ -93,14 +81,13 @@ def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
     viewer_ref = weakref.ref(viewer)
     store_ref = weakref.ref(store) if store is not None else (lambda: None)
     layer.mouse_drag_callbacks.append(_drag_callback(viewer_ref, store_ref))
-    # napari turns mouse panning back on whenever the mode is set: turn it off again
-    event_bus(viewer).subscribe_layer(layer, ("mode",), lambda event: apply_mouse_scheme(event.layer), owner=layer)
-    apply_mouse_scheme(layer, enter=True)
+    event_bus(viewer).subscribe_layer(layer, ("mode",), lambda event: _keep_scheme(event.layer), owner=layer)
+    _keep_scheme(layer)
 
 
 def _drag_callback(viewer_ref: Callable, store_ref: Callable):
     def mouse_scheme(layer: Points, event):
-        if not in_scheme(layer):
+        if str(layer.mode) != SCHEME_MODE:
             return
         button, modifiers = event.button, set(event.modifiers)
         if button == 1 and modifiers & _PAN_MODIFIERS:

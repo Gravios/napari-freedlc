@@ -51,8 +51,8 @@ Differences from upstream:
 - keypoint layers are labeled with one mouse scheme instead of napari's modes:
   left click adds, left drag selects with a box, right drag moves, middle click
   deletes and makes that keypoint the one to place next, Ctrl + left drag pans
-  (`ui/mouse_scheme.py`; see *Tools and shortcuts*). The **FreeDLC mouse** checkbox
-  in Keypoint controls turns it off;
+  (`ui/mouse_scheme.py`; see *Tools and shortcuts*). napari's add, select and
+  transform modes are not used on keypoint layers;
 - events go through a per-viewer bus of typed events (`napari_deeplabcut/events`):
   one adapter listens to napari, and widgets subscribe with lifetimes tied to
   themselves (see [ROADMAP.md](ROADMAP.md));
@@ -178,8 +178,7 @@ You may then start annotating in the points layer that was created.
 
 ## Tools and shortcuts
 
-With **FreeDLC mouse** checked in Keypoint controls (the default), a keypoint layer
-is labeled without switching modes:
+A keypoint layer is labeled without switching modes:
 
 | Mouse | Does |
 |---|---|
@@ -191,13 +190,10 @@ is labeled without switching modes:
 | `Ctrl` + left drag | pan |
 | scroll wheel | zoom |
 
-Underneath, the layer is in napari's pan & zoom mode (`4`) with dragging taken over
-by the plugin. napari's own modes are still a key away: `2` (add) and `3` (select)
-behave as in napari, and `4` brings the scheme back. Unchecked, `4` is napari's plain
-pan & zoom again. On macOS either `Ctrl` or `Cmd` pans.
+On macOS either `Ctrl` or `Cmd` pans. napari's mode keys (`2`/`3`/`4`/`5`) and mode
+buttons do nothing on keypoint layers: the layer stays in this scheme.
 
-- `2` / `3`: switch to napari's labeling and selection modes when a Points layer is active
-- `4`: back to the mouse scheme above (napari's pan & zoom with it off)
+- `Ctrl+A`: select all markers of the layer (`Shift+A`: add the frame's markers to the selection)
 - `M`: cycle through sequential, quick, and cycle annotation modes
 - `E`: toggle edge coloring
 - `F`: toggle between individual and body-part coloring modes

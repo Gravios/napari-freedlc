@@ -358,6 +358,12 @@ def apply_points_layer_ui_tweaks(viewer, layer, *, dropdown_cls, plt_module) -> 
                 exc_info=True,
             )
 
+    # keypoint layers are labeled with the plugin's mouse scheme, which has no modes (ui/mouse_scheme.py)
+    for name in ("addition_button", "select_button", "panzoom_button", "transform_button"):
+        button = getattr(point_controls, name, None)
+        if button is not None and hasattr(button, "hide"):
+            button.hide()
+
     try:
         cmap_source = plt_module.colormaps
         if callable(cmap_source):

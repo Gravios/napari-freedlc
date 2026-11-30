@@ -125,7 +125,6 @@ from .ui.labels_and_dropdown import (
     KeypointsDropdownMenu,
 )
 from .ui.layer_stats import LayerStatusPanel
-from .ui.mouse_scheme import apply_mouse_scheme
 from .ui.plots.trajectory import TrajectoryMatplotlibCanvas
 from .ui.ui_dialogs.save import PointsLayerSaveWorkflow
 from .utils.debug import get_debug_recorder, install_debug_recorder, log_timing
@@ -250,21 +249,10 @@ class KeypointControls(ViewerSingletonWidget):
         self._show_traj_plot_cb.setEnabled(False)
         self._view_scheme_cb = QCheckBox("Show color scheme", parent=self)
 
-        self._mouse_scheme_cb = QCheckBox("FreeDLC mouse", parent=self)
-        self._mouse_scheme_cb.setToolTip(
-            "Label keypoint layers without switching modes: left click adds the current keypoint or "
-            "selects a marker, left drag selects with a box, right drag moves, middle click deletes a "
-            "marker and makes its keypoint the current one, Ctrl + left drag pans, the wheel zooms.\n"
-            "Off: napari's modes (2 add, 3 select, 4 pan/zoom)."
-        )
-        self._mouse_scheme_cb.setChecked(settings.get_mouse_scheme_enabled())
-        self._mouse_scheme_cb.toggled.connect(self._toggle_mouse_scheme)
-
         grid.addWidget(self._confirm_overwrite_cb, 0, 0)
         grid.addWidget(self._show_traj_plot_cb, 1, 0)
         grid.addWidget(self._trail_cb, 2, 0)
         grid.addWidget(self._view_scheme_cb, 3, 0)
-        grid.addWidget(self._mouse_scheme_cb, 4, 0)
 
         # UX / status panel (folder, progress, point size)
         self._layer_status_panel = LayerStatusPanel(self, viewer=self.viewer)
@@ -1307,13 +1295,6 @@ class KeypointControls(ViewerSingletonWidget):
 
     def _on_show_trails_toggled(self, state):
         self._trails_controller.toggle(Qt.CheckState(state) == Qt.CheckState.Checked)
-
-    def _toggle_mouse_scheme(self, enabled: bool) -> None:
-        """Turn the FreeDLC mouse scheme on or off for every keypoint layer (see ui/mouse_scheme.py)."""
-        settings.set_mouse_scheme_enabled(enabled)
-        for layer in self.layer_manager.managed_points_layers():
-            apply_mouse_scheme(layer, enter=enabled)
-        self.viewer.status = "FreeDLC mouse on" if enabled else "FreeDLC mouse off: napari's modes (2 add, 3 select)"
 
     def _toggle_overwrite_confirmation(self, state) -> None:
         enabled = Qt.CheckState(state) == Qt.CheckState.Checked

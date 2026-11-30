@@ -11,7 +11,6 @@ DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP = "Set3"
 # UI settings
 _OVERWRITE_CONFIRM_ENABLED_KEY = "napari_deeplabcut/overwrite/confirm_enabled"
 AUTO_OPEN_KEYPOINT_CONTROLS_KEY = "napari_deeplabcut/ui/auto_open_keypoint_controls"
-MOUSE_SCHEME_ENABLED_KEY = "napari_deeplabcut/ui/mouse_scheme_enabled"
 ## Shortcuts: see config/keybinds.py (the keys) and config/input_prefs.py (user changes)
 ## Trajectory plot
 _MIN_TRAJ_PLOT_WINDOW = 1
@@ -39,18 +38,6 @@ def set_overwrite_confirmation_enabled(enabled: bool) -> None:
     """Persist whether overwrite confirmation dialogs are enabled."""
     settings = QSettings()
     settings.setValue(_OVERWRITE_CONFIRM_ENABLED_KEY, bool(enabled))
-
-
-def get_mouse_scheme_enabled() -> bool:
-    """Whether keypoint layers use the FreeDLC mouse scheme (see ``ui/mouse_scheme.py``)."""
-    settings = QSettings()
-    return settings.value(MOUSE_SCHEME_ENABLED_KEY, True, type=bool)
-
-
-def set_mouse_scheme_enabled(enabled: bool) -> None:
-    """Persist whether keypoint layers use the FreeDLC mouse scheme."""
-    settings = QSettings()
-    settings.setValue(MOUSE_SCHEME_ENABLED_KEY, bool(enabled))
 
 
 def get_auto_open_keypoint_controls() -> bool:

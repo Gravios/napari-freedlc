@@ -60,13 +60,17 @@ def _position_of(layer, label):
     return np.array(layer.data[index], dtype=float), index  # a copy: moves change the data in place
 
 
-def test_a_keypoint_layer_is_labeled_in_the_scheme(labeled):
+def test_a_keypoint_layer_is_labeled_in_the_scheme_only(viewer, labeled):
     layer, _ = labeled
     assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and layer.mouse_zoom
     assert layer.cursor == "crosshair"
-    layer.mode = "add"  # napari's modes are a key away...
-    layer.mode = "pan_zoom"  # ...and coming back turns mouse panning off again
-    assert not layer.mouse_pan and layer.cursor == "crosshair"
+    for mode in ("add", "select", "transform", "pan_zoom"):  # napari's keys 2, 3, 5 and 4
+        layer.mode = mode
+        assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and layer.cursor == "crosshair"
+    controls = viewer.window._qt_viewer.controls.widgets[layer]
+    for name in ("addition_button", "select_button", "panzoom_button", "transform_button"):
+        assert getattr(controls, name).isHidden(), name
+    assert not controls.delete_button.isHidden()
 
 
 def test_left_click_adds_the_current_keypoint_or_selects_a_marker(viewer, labeled):
@@ -128,13 +132,3 @@ def test_ctrl_left_drag_pans_and_keeps_the_grabbed_point_under_the_cursor(viewer
     after = np.asarray(viewer.camera.center, dtype=float)
     assert len(layer.data) == 3 and not layer.selected_data  # neither added nor selected
     assert not np.allclose(before[-2:], after[-2:])
-
-
-def test_turned_off_the_layer_is_napari_s_again(viewer, keypoint_controls, labeled, mouse_scheme_setting):
-    layer, _ = labeled
-    keypoint_controls._mouse_scheme_cb.setChecked(False)
-    assert mouse_scheme_setting["enabled"] is False and layer.mouse_pan and layer.cursor == "standard"
-    _mouse(layer, LEFT, (0, 30.0, 40.0))
-    assert len(layer.data) == 3  # pan/zoom mode: a click does nothing
-    keypoint_controls._mouse_scheme_cb.setChecked(True)
-    assert not layer.mouse_pan and str(layer.mode) == "pan_zoom"

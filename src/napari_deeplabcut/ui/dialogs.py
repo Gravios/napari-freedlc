@@ -396,8 +396,8 @@ class Tutorial(QDialog):
             ),
             Tip(
                 "Corresponding layer controls can be found at the top left.\n"
-                "Switch between labeling and selection mode using the numeric keys 2 and 3,\n"
-                "or clicking on the + or -> icons.",
+                "Left click adds the current keypoint or selects a marker, left drag selects,\n"
+                "right drag moves, middle click deletes; Ctrl + left drag pans.",
                 (0.1, 0.2),
             ),
             Tip(
