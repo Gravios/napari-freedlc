@@ -489,9 +489,7 @@ def dropdown_skip_keys() -> set[int]:
             sequence = QKeySequence(key)
             if sequence.count() == 0:
                 continue
-            first = sequence[0]
-            code = first.key() if hasattr(first, "key") else int(first)  # Qt6 QKeyCombination / Qt5 int
-            codes.add(int(getattr(code, "value", code)))
+            codes.add(int(sequence[0].key().value))  # QKeyCombination -> Qt.Key
     return codes
 
 

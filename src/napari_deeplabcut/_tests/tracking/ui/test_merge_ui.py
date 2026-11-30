@@ -446,8 +446,8 @@ def test_workflow_success_path_applies_merge_and_updates_target(monkeypatch, fak
             self._source = source
             self._target = target
 
-        def exec_(self):
-            return merger_ui.QDialog.Accepted
+        def exec(self):
+            return merger_ui.QDialog.DialogCode.Accepted
 
         def selected_source_layer(self):
             return self._source
@@ -515,8 +515,8 @@ def test_workflow_requires_confirmation_for_overwrite_policy(monkeypatch, fake_p
             self._source = source
             self._target = target
 
-        def exec_(self):
-            return merger_ui.QDialog.Accepted
+        def exec(self):
+            return merger_ui.QDialog.DialogCode.Accepted
 
         def selected_source_layer(self):
             return self._source

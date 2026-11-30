@@ -28,18 +28,18 @@ classifiers = [
 version = "0.3.2+freedlc"
 dependencies = [
   "dask-image",
-  "matplotlib>=3.3",
+  "matplotlib>=3.5",  # backend_qtagg (Qt 6)
   "napari>=0.6.6,<0.9",
   "natsort",
   "numpy>=2",
   "opencv-python-headless",
   "pandas",
-  "pyside6>=6.4.2",
+  "pyside6>=6.5",  # Qt 6 only; 6.5 for single-key capture in the shortcut editor
   "pyyaml",
   "qtpy>=2.4",
   "scikit-image",
   "scipy",
-  "shiboken6>=6.4.2",
+  "shiboken6>=6.5",
   "tables",
   "tomli; python_version < '3.11'",
 ]

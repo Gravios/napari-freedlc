@@ -155,11 +155,11 @@ def test_listeners_hear_changes_and_do_not_keep_widgets_alive(input_prefs):
 
 
 def test_the_keypoint_dropdown_passes_on_the_plain_letter_shortcuts(input_prefs):
-    assert {Qt.Key_S, Qt.Key_W, Qt.Key_D} <= keybinds.dropdown_skip_keys()
-    assert Qt.Key_Right not in keybinds.dropdown_skip_keys()  # Shift+Right has a modifier
+    assert {Qt.Key.Key_S, Qt.Key.Key_W, Qt.Key.Key_D} <= keybinds.dropdown_skip_keys()
+    assert Qt.Key.Key_Right not in keybinds.dropdown_skip_keys()  # Shift+Right has a modifier
     input_prefs.set_bindings({"navigation.next_keypoint": ["Down", "K"]})
     skip = keybinds.dropdown_skip_keys()
-    assert Qt.Key_K in skip and Qt.Key_S not in skip
+    assert Qt.Key.Key_K in skip and Qt.Key.Key_S not in skip
 
 
 def test_shortcut_listing_and_tracking_tooltips_follow_the_preferences(input_prefs):

@@ -46,7 +46,7 @@ def test_an_edit_after_saving_is_unsaved_again(
         lambda selected=False: SimpleNamespace(saved=True, status_message=None),
     )
     keypoint_controls._save_layers_dialog(selected=True)
-    asked = _answer_close(monkeypatch, QMessageBox.No)
+    asked = _answer_close(monkeypatch, QMessageBox.StandardButton.No)
     event = _CloseEvent()
     keypoint_controls.on_close(event)
     assert not asked and event.accepted  # saved: no question
@@ -70,11 +70,11 @@ def test_a_cancelled_close_keeps_the_config_merge_question(
     _open(viewer, tmp_path_factory, fake_keypoints, "a")
     qtbot.wait(50)
     manager = keypoint_controls.layer_manager
-    _answer_close(monkeypatch, QMessageBox.No)
+    _answer_close(monkeypatch, QMessageBox.StandardButton.No)
     keypoint_controls.on_close(_CloseEvent())
     assert manager._placeholder_config_decision_provider is keypoint_controls
 
-    _answer_close(monkeypatch, QMessageBox.Yes)
+    _answer_close(monkeypatch, QMessageBox.StandardButton.Yes)
     keypoint_controls.on_close(_CloseEvent())
     assert manager._placeholder_config_decision_provider is None  # closing for real tears down
     manager.set_placeholder_config_decision_provider(keypoint_controls)

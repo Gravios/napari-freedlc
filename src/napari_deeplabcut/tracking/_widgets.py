@@ -85,14 +85,14 @@ class TrackingControls(ViewerSingletonWidget):
         self._set_ref_button = QPushButton()
         self._reference_spinbox = QSpinBox()
         self._reference_spinbox.setReadOnly(True)
-        self._reference_spinbox.setButtonSymbols(QSpinBox.NoButtons)
+        self._reference_spinbox.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
         self._updating_controls = False
         ### Backward
-        self._backward_slider = QSlider(Qt.Horizontal)
+        self._backward_slider = QSlider(Qt.Orientation.Horizontal)
         self._backward_spinbox_absolute = QSpinBox()
         self._backward_spinbox_relative = QSpinBox()
         ### Forward
-        self._forward_slider = QSlider(Qt.Horizontal)
+        self._forward_slider = QSlider(Qt.Orientation.Horizontal)
         self._forward_spinbox_absolute = QSpinBox()
         self._forward_spinbox_relative = QSpinBox()
         ## Tracking controls
@@ -483,15 +483,15 @@ class TrackingControls(ViewerSingletonWidget):
         self.worker = TrackingWorker()
 
         # Explicit queued connections for cross-thread delivery back to this QWidget
-        self.worker.trackingStarted.connect(self.tracking_started, Qt.QueuedConnection)
-        self.worker.started.connect(self._on_worker_started, Qt.QueuedConnection)
-        self.worker.finished.connect(self._on_worker_finished, Qt.QueuedConnection)
-        self.worker.progress.connect(self._on_worker_progress, Qt.QueuedConnection)
-        self.worker.trackingFinished.connect(self.tracking_finished, Qt.QueuedConnection)
-        self.worker.trackingStopped.connect(self.tracking_stopped, Qt.QueuedConnection)
+        self.worker.trackingStarted.connect(self.tracking_started, Qt.ConnectionType.QueuedConnection)
+        self.worker.started.connect(self._on_worker_started, Qt.ConnectionType.QueuedConnection)
+        self.worker.finished.connect(self._on_worker_finished, Qt.ConnectionType.QueuedConnection)
+        self.worker.progress.connect(self._on_worker_progress, Qt.ConnectionType.QueuedConnection)
+        self.worker.trackingFinished.connect(self.tracking_finished, Qt.ConnectionType.QueuedConnection)
+        self.worker.trackingStopped.connect(self.tracking_stopped, Qt.ConnectionType.QueuedConnection)
 
         # Main thread -> worker thread
-        self.trackingRequested.connect(self.worker.track, Qt.QueuedConnection)
+        self.trackingRequested.connect(self.worker.track, Qt.ConnectionType.QueuedConnection)
 
         # Main-thread button click, no UI work in worker
         self._tracking_stop_button.clicked.connect(self._request_worker_stop)
@@ -789,10 +789,10 @@ class TrackingControls(ViewerSingletonWidget):
             self,
             "Delete tracked points in future frames",
             message,
-            QMessageBox.Cancel | QMessageBox.Ok,
-            QMessageBox.Cancel,
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Ok,
+            QMessageBox.StandardButton.Cancel,
         )
-        if answer != QMessageBox.Ok:
+        if answer != QMessageBox.StandardButton.Ok:
             return
 
         try:
@@ -881,7 +881,7 @@ class TrackingControls(ViewerSingletonWidget):
         # self._backward_slider.setInvertedAppearance(True)
         range_controls_layout.addWidget(self._backward_slider, 0, 0, 1, 2)
         self._backward_spinbox_absolute.setRange(0, 100)
-        self._backward_spinbox_absolute.setAlignment(Qt.AlignCenter)
+        self._backward_spinbox_absolute.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._backward_spinbox_absolute.setStyleSheet(
             """
             QSpinBox {
@@ -892,7 +892,7 @@ class TrackingControls(ViewerSingletonWidget):
         range_controls_layout.addWidget(self._backward_spinbox_absolute, 1, 1)
         range_controls_layout.addWidget(QLabel("<< Abs"), 1, 0)
         self._backward_spinbox_relative.setRange(-100, 0)
-        self._backward_spinbox_relative.setAlignment(Qt.AlignCenter)
+        self._backward_spinbox_relative.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._backward_spinbox_relative.setStyleSheet(
             """
             QSpinBox {
@@ -904,7 +904,7 @@ class TrackingControls(ViewerSingletonWidget):
         range_controls_layout.addWidget(self._backward_spinbox_relative, 2, 1)
         _ref_label = QLabel("Current")
         self._reference_spinbox.setRange(0, 100)
-        self._reference_spinbox.setAlignment(Qt.AlignCenter)
+        self._reference_spinbox.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._reference_spinbox.setStyleSheet(
             """
             QSpinBox {
@@ -913,12 +913,12 @@ class TrackingControls(ViewerSingletonWidget):
         """
         )
         range_controls_layout.addWidget(self._reference_spinbox, 1, 2)
-        _ref_label.setAlignment(Qt.AlignCenter)
+        _ref_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         range_controls_layout.addWidget(_ref_label, 0, 2)
         self._forward_slider.setRange(0, 100)
         range_controls_layout.addWidget(self._forward_slider, 0, 3, 1, 2)
         self._forward_spinbox_absolute.setRange(0, 100)
-        self._forward_spinbox_absolute.setAlignment(Qt.AlignCenter)
+        self._forward_spinbox_absolute.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._forward_spinbox_absolute.setStyleSheet(
             """
             QSpinBox {
@@ -929,7 +929,7 @@ class TrackingControls(ViewerSingletonWidget):
         range_controls_layout.addWidget(QLabel("Abs >>"), 1, 4)
         range_controls_layout.addWidget(self._forward_spinbox_absolute, 1, 3)
         self._forward_spinbox_relative.setRange(0, 100)
-        self._forward_spinbox_relative.setAlignment(Qt.AlignCenter)
+        self._forward_spinbox_relative.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._forward_spinbox_relative.setStyleSheet(
             """
             QSpinBox {
@@ -959,21 +959,25 @@ class TrackingControls(ViewerSingletonWidget):
         # self._tracking_forward_button.setText("⇥")
         # self._tracking_forward_end_button.setText("⇥⇥")
         # self._tracking_bothway_button.setText("↹")
-        self._tracking_backward_button.setIcon(themed_icon("go-previous", QStyle.SP_ArrowLeft))
+        self._tracking_backward_button.setIcon(themed_icon("go-previous", QStyle.StandardPixmap.SP_ArrowLeft))
         tracking_controls_layout.addWidget(self._tracking_backward_button, 0, 0)
-        self._tracking_backward_end_button.setIcon(themed_icon("media-seek-backward", QStyle.SP_MediaSeekBackward))
+        self._tracking_backward_end_button.setIcon(
+            themed_icon("media-seek-backward", QStyle.StandardPixmap.SP_MediaSeekBackward)
+        )
         tracking_controls_layout.addWidget(self._tracking_backward_end_button, 1, 0)
 
-        self._tracking_stop_button.setIcon(themed_icon("media-playback-stop", QStyle.SP_MediaStop))
+        self._tracking_stop_button.setIcon(themed_icon("media-playback-stop", QStyle.StandardPixmap.SP_MediaStop))
         tracking_controls_layout.addWidget(self._tracking_stop_button, 0, 1)
 
-        self._tracking_forward_button.setIcon(themed_icon("go-next", QStyle.SP_ArrowRight))
+        self._tracking_forward_button.setIcon(themed_icon("go-next", QStyle.StandardPixmap.SP_ArrowRight))
         tracking_controls_layout.addWidget(self._tracking_forward_button, 0, 2)
-        self._tracking_forward_end_button.setIcon(themed_icon("media-seek-forward", QStyle.SP_MediaSeekForward))
+        self._tracking_forward_end_button.setIcon(
+            themed_icon("media-seek-forward", QStyle.StandardPixmap.SP_MediaSeekForward)
+        )
         tracking_controls_layout.addWidget(self._tracking_forward_end_button, 1, 2)
 
         # NOTE: Find a better icon ? Not really any standard icon for "both way"
-        self._tracking_bothway_button.setIcon(themed_icon("view-refresh", QStyle.SP_BrowserReload))
+        self._tracking_bothway_button.setIcon(themed_icon("view-refresh", QStyle.StandardPixmap.SP_BrowserReload))
         tracking_controls_layout.addWidget(self._tracking_bothway_button, 1, 1)
 
         self._tracking_progress_bar.setRange(0, 100)

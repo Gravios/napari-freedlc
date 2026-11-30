@@ -85,8 +85,8 @@ def _scope_label(scope: str) -> str:
 class KeycapLabel(QLabel):
     def __init__(self, text: str, parent=None):
         super().__init__(text, parent=parent)
-        self.setAlignment(Qt.AlignCenter)
-        self.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setStyleSheet(
             """
             QLabel {
@@ -134,7 +134,7 @@ class ShortcutRow(QFrame):
         super().__init__(parent=parent)
         self.spec = spec
 
-        self.setFrameShape(QFrame.NoFrame)
+        self.setFrameShape(QFrame.Shape.NoFrame)
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(2, 4, 2, 4)
@@ -142,16 +142,16 @@ class ShortcutRow(QFrame):
 
         self.keys_widget = ShortcutKeysWidget(spec.keys)
         self.keys_widget.setFixedWidth(self.KEY_COL_WIDTH)
-        self.keys_widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.keys_widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
 
         self.title_label = QLabel(spec.description)
         self.title_label.setStyleSheet("font-weight: 600;")
         self.title_label.setWordWrap(False)
-        self.title_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.title_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.title_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        self.title_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
-        layout.addWidget(self.keys_widget, 0, Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(self.title_label, 1, Qt.AlignLeft | Qt.AlignVCenter)
+        layout.addWidget(self.keys_widget, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.title_label, 1, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
         self._opacity_effect = QGraphicsOpacityEffect(self)
         self._opacity_effect.setOpacity(1.0)
@@ -179,7 +179,7 @@ class ShortcutRow(QFrame):
 class Shortcuts(QDialog):
     def __init__(self, parent=None, *, viewer=None):
         super().__init__(parent=parent)
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.viewer = viewer
         self._rows: list[ShortcutRow] = []
         self._active_event_emitter = None
@@ -197,7 +197,7 @@ class Shortcuts(QDialog):
         root.addWidget(intro)
 
         self.context_banner = QLabel("")
-        self.context_banner.setTextFormat(Qt.RichText)
+        self.context_banner.setTextFormat(Qt.TextFormat.RichText)
         self.context_banner.setWordWrap(True)
         self.context_banner.setStyleSheet(
             """
@@ -214,7 +214,7 @@ class Shortcuts(QDialog):
         # Scroll area for future scalability
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
         root.addWidget(scroll, 1)
 
         self._scroll_container = QWidget()
@@ -383,9 +383,9 @@ class Tutorial(QDialog):
         self.setParent(parent)
         self.setWindowTitle("💡Tutorial")
         self.setModal(True)
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowOpacity(0.96)
-        self.setWindowFlags(self.windowFlags() | Qt.WindowCloseButtonHint)
+        self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowCloseButtonHint)
 
         self._current_tip = -1
         self._tips = [
@@ -477,11 +477,11 @@ class Tutorial(QDialog):
         self.message = QLabel("Let's get started with a quick walkthrough!")
         self.message.setObjectName("messageLabel")
         self.message.setWordWrap(True)
-        self.message.setTextInteractionFlags(Qt.LinksAccessibleByMouse)
+        self.message.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
         self.message.setOpenExternalLinks(True)
         self.message.setMinimumWidth(360)
         self.message.setMaximumWidth(460)
-        self.message.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+        self.message.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         vlayout.addWidget(self.message)
 
         nav_layout = QHBoxLayout()
@@ -547,7 +547,7 @@ class Tutorial(QDialog):
 def _inverted_parent_bg_hex(widget: QWidget) -> str:
     """Return inverse of the parent widget background color as #RRGGBB."""
     ref = widget.parentWidget() or widget
-    bg = ref.palette().color(QPalette.Window)
+    bg = ref.palette().color(QPalette.ColorRole.Window)
     inv_r = 255 - bg.red()
     inv_g = 255 - bg.green()
     inv_b = 255 - bg.blue()
@@ -638,7 +638,7 @@ def prompt_for_project_config_for_save(
     - invalid/unreadable config files are warned about and the flow is cancelled
     """
     msg = QMessageBox(parent)
-    msg.setIcon(QMessageBox.Question)
+    msg.setIcon(QMessageBox.Icon.Question)
     msg.setWindowTitle(window_title)
     msg.setText(
         message
@@ -652,17 +652,17 @@ def prompt_for_project_config_for_save(
         )
     )
 
-    yes_btn = msg.addButton(choose_button_text, QMessageBox.YesRole)
-    no_btn = msg.addButton(skip_button_text, QMessageBox.NoRole)
-    msg.addButton(QMessageBox.Cancel)
+    yes_btn = msg.addButton(choose_button_text, QMessageBox.ButtonRole.YesRole)
+    no_btn = msg.addButton(skip_button_text, QMessageBox.ButtonRole.NoRole)
+    msg.addButton(QMessageBox.StandardButton.Cancel)
 
     msg.setDefaultButton(yes_btn)
-    result = msg.exec_()
+    result = msg.exec()
 
     clicked = msg.clickedButton()
 
     # Explicitly handle None or rejected dialog result
-    if clicked is None or result == QMessageBox.Rejected:
+    if clicked is None or result == QDialog.DialogCode.Rejected:
         return ProjectConfigPromptResult(ProjectConfigPromptAction.CANCEL)
 
     if clicked is no_btn:
@@ -754,9 +754,9 @@ def maybe_confirm_dataset_path_rewrite(
         parent,
         "Confirm DLC project association",
         text,
-        QMessageBox.Yes | QMessageBox.No,
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
     )
-    return choice == QMessageBox.Yes
+    return choice == QMessageBox.StandardButton.Yes
 
 
 def warn_existing_dataset_folder_conflict(
@@ -852,50 +852,50 @@ class OverwriteConflictsDialog(QDialog):
 
         summary_label = QLabel(summary)
         summary_label.setWordWrap(True)
-        summary_label.setTextFormat(Qt.RichText)
-        summary_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        summary_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        summary_label.setTextFormat(Qt.TextFormat.RichText)
+        summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        summary_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout.addWidget(summary_label)
 
         layer_label = QLabel(f"<b>Layer:</b> {layer_text}")
         layer_label.setWordWrap(True)
-        layer_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        layer_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        layer_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layer_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout.addWidget(layer_label)
 
         dest_label = QLabel(f"<b>Destination:</b> {dest_text}")
         dest_label.setWordWrap(True)
-        dest_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        dest_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         dest_label.setToolTip(dest_text)
-        dest_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        dest_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout.addWidget(dest_label)
 
         affected_label = QLabel(f"<b>Affected:</b> {affected_text}")
         affected_label.setWordWrap(True)
-        affected_label.setTextFormat(Qt.RichText)
-        affected_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        affected_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        affected_label.setTextFormat(Qt.TextFormat.RichText)
+        affected_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        affected_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout.addWidget(affected_label)
 
         details_label = QLabel(details_label_text)
         details_label.setWordWrap(True)
-        details_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        details_label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout.addWidget(details_label)
 
         separator = QFrame(self)
-        separator.setFrameShape(QFrame.NoFrame)
+        separator.setFrameShape(QFrame.Shape.NoFrame)
         separator.setFixedHeight(1)
-        separator.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        separator.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         separator.setStyleSheet(f"background-color: {_inverted_parent_bg_hex(self)}; border: none;")
         layout.addWidget(separator)
 
         text = QPlainTextEdit(self)
         text.setReadOnly(True)
         text.setPlainText(details)
-        text.setLineWrapMode(QPlainTextEdit.WidgetWidth)
-        text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        text.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        text.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        text.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        text.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        text.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        text.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         text.setCenterOnScroll(False)
         self.text = text
 
@@ -956,7 +956,7 @@ class OverwriteConflictsDialog(QDialog):
             confirm_button_text=confirm_button_text,
             dangerous_default_cancel=dangerous_default_cancel,
         )
-        return dlg.exec_() == QDialog.Accepted
+        return dlg.exec() == QDialog.DialogCode.Accepted
 
 
 def maybe_confirm_overwrite(

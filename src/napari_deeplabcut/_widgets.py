@@ -442,7 +442,7 @@ class KeypointControls(ViewerSingletonWidget):
             self,
             "A labeled data folder is already loaded!",
             f"{reason}\n\n",
-            QMessageBox.Ok,
+            QMessageBox.StandardButton.Ok,
         )
 
     def _show_debug_window(self) -> None:
@@ -505,13 +505,13 @@ class KeypointControls(ViewerSingletonWidget):
         )
 
         msg = QMessageBox(self)
-        msg.setIcon(QMessageBox.Question)
+        msg.setIcon(QMessageBox.Icon.Question)
         msg.setWindowTitle(title)
         msg.setText(intro + body)
 
-        apply_btn = msg.addButton("Apply to current", QMessageBox.AcceptRole)
-        keep_both_btn = msg.addButton("Keep both", QMessageBox.ActionRole)
-        msg.addButton("Cancel", QMessageBox.RejectRole)
+        apply_btn = msg.addButton("Apply to current", QMessageBox.ButtonRole.AcceptRole)
+        keep_both_btn = msg.addButton("Keep both", QMessageBox.ButtonRole.ActionRole)
+        msg.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
 
         msg.setDefaultButton(apply_btn)
         msg.exec()
@@ -1313,9 +1313,9 @@ class KeypointControls(ViewerSingletonWidget):
                 self,
                 "Warning",
                 "Data were not saved. Are you certain you want to leave?",
-                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
-            if choice == QMessageBox.Yes:
+            if choice == QMessageBox.StandardButton.Yes:
                 event.accept()
             else:
                 event.ignore()

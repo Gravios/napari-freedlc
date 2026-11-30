@@ -203,17 +203,17 @@ class TrackingMergeReviewDialog(QDialog):
 
         summary = QLabel(summary_text)
         summary.setWordWrap(True)
-        summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        summary.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        summary.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Maximum)
         layout.addWidget(summary)
 
         src_label = QLabel(f"<b>Source:</b> {escape(preview.source_layer_name)}")
-        src_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        src_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         src_label.setWordWrap(True)
         layout.addWidget(src_label)
 
         tgt_label = QLabel(f"<b>Target:</b> {escape(preview.target_layer_name)}")
-        tgt_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        tgt_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         tgt_label.setWordWrap(True)
         layout.addWidget(tgt_label)
 
@@ -225,7 +225,7 @@ class TrackingMergeReviewDialog(QDialog):
             affected_label = QLabel(
                 f"<b>Affected:</b> {affected_n} conflict{'' if affected_n == 1 else 's'} will be skipped."
             )
-        affected_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        affected_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         affected_label.setWordWrap(True)
         layout.addWidget(affected_label)
 
@@ -236,10 +236,10 @@ class TrackingMergeReviewDialog(QDialog):
         text = QPlainTextEdit(self)
         text.setReadOnly(True)
         text.setPlainText(_preview_details_text(preview))
-        text.setLineWrapMode(QPlainTextEdit.WidgetWidth)
-        text.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        text.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        text.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Expanding)
+        text.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        text.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        text.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        text.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         fm = text.fontMetrics()
         line_h = fm.lineSpacing()
         text.setMinimumHeight(line_h * 6 + 16)
@@ -275,12 +275,12 @@ class TrackingMergeReviewDialog(QDialog):
     @staticmethod
     def review(parent: QWidget | None, *, preview: TrackingMergePreview) -> None:
         dlg = TrackingMergeReviewDialog(parent, preview=preview, review_only=True)
-        dlg.exec_()
+        dlg.exec()
 
     @staticmethod
     def confirm(parent: QWidget | None, *, preview: TrackingMergePreview) -> bool:
         dlg = TrackingMergeReviewDialog(parent, preview=preview, review_only=False)
-        return dlg.exec_() == QDialog.Accepted
+        return dlg.exec() == QDialog.DialogCode.Accepted
 
 
 # -----------------------------------------------------------------------------#
@@ -340,7 +340,7 @@ class TrackingMergeDialog(QDialog):
         # Source row
         if fixed_source_layer is not None:
             self._source_label = QLabel(_layer_display_name(fixed_source_layer))
-            self._source_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            self._source_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self._source_label.setWordWrap(True)
             form.addRow("Source tracking layer", self._source_label)
             self._source_combo = None
@@ -371,7 +371,7 @@ class TrackingMergeDialog(QDialog):
 
         self._summary_label = QLabel("")
         self._summary_label.setWordWrap(True)
-        self._summary_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._summary_label.setStyleSheet(
             """
             QLabel {
@@ -566,7 +566,7 @@ class TrackingMergeWorkflow:
                 self.parent,
                 "No tracking result layer",
                 "No tracking result layer is currently available to merge.",
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return False
 
@@ -604,7 +604,7 @@ class TrackingMergeWorkflow:
                 self.parent,
                 "No DLC target layer",
                 "No Points layer is currently available as a merge target.",
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return False
 
@@ -620,7 +620,7 @@ class TrackingMergeWorkflow:
             fixed_source_layer=fixed_source_layer,
         )
 
-        if dialog.exec_() != QDialog.Accepted:
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return False
 
         preview = dialog.latest_preview
@@ -632,7 +632,7 @@ class TrackingMergeWorkflow:
                 self.parent,
                 "Cannot merge",
                 "The merge preview could not be completed.",
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return False
 
@@ -641,7 +641,7 @@ class TrackingMergeWorkflow:
                 self.parent,
                 "Cannot merge",
                 preview.invalid_reason or "This merge is not valid.",
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return False
 
@@ -675,7 +675,7 @@ class TrackingMergeWorkflow:
                 self.parent,
                 "Merge failed",
                 f"Could not merge tracked points:\n{e}",
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return False
 
@@ -690,7 +690,7 @@ class TrackingMergeWorkflow:
                 self.parent,
                 "Merge failed",
                 f"The merge was computed but could not be applied to the target layer:\n{e}",
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return False
 

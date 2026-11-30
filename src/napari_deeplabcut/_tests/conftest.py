@@ -26,7 +26,7 @@ os.environ["NAPARI_ASYNC"] = "0"  # avoid async teardown surprises in tests
 # os.environ["QT_OPENGL"] = "software"  # avoid some CI issues with OpenGL
 # pytest-qt must drive the Qt binding the plugin itself runs on, which is the one
 # qtpy picked (it honours QT_API). Left to itself pytest-qt prefers PySide6, so with
-# PySide6 and PyQt5 both installed the widgets were PyQt5 objects handed to a PySide6
+# PySide6 and PyQt6 both installed the widgets could be PyQt6 objects handed to a PySide6
 # qtbot ("Need to pass a QWidget to addWidget"). Read before pytest-qt configures.
 os.environ.setdefault("PYTEST_QT_API", qtpy.API_NAME.lower())
 logging.getLogger("napari_deeplabcut").propagate = True

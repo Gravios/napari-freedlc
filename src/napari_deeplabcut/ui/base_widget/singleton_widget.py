@@ -13,9 +13,9 @@ class ViewerSingletonWidget(QWidget, OwnedTimersMixin):
 
     Nothing here reads or writes an instance attribute before ``QWidget.__init__()``:
     PyQt (sip) raises ``RuntimeError: super-class __init__() ... was never called`` on
-    any such access, which PySide tolerates -- and qtpy picks PyQt5 whenever it is
-    installed. Objects still awaiting their first ``__init__`` are therefore tracked by
-    id, in :attr:`_awaiting_init`, rather than by a flag on the object.
+    any such access, which PySide tolerates -- and napari may run on PyQt6. Objects
+    still awaiting their first ``__init__`` are therefore tracked by id, in
+    :attr:`_awaiting_init`, rather than by a flag on the object.
     """
 
     _instances_by_cls: ClassVar[

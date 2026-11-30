@@ -39,12 +39,12 @@ class LayerStatusPanel(QGroupBox):
         self.viewer = viewer
 
         self._folder_value = QLabel("—")
-        self._folder_value.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._folder_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         self._progress_value = QLabel("No active keypoints layer")
         self._progress_value.setWordWrap(True)
-        self._progress_value.setCursor(Qt.WhatsThisCursor)
-        self._progress_value.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._progress_value.setCursor(Qt.CursorShape.WhatsThisCursor)
+        self._progress_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         # self._progress_info = QLabel("ℹ")
         self._progress_info = QToolButton(self)
@@ -55,9 +55,9 @@ class LayerStatusPanel(QGroupBox):
 
         self._progress_details_text = ""
 
-        self._progress_value.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._progress_value.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._progress_value.customContextMenuRequested.connect(self._show_progress_context_menu)
-        self._progress_info.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._progress_info.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._progress_info.customContextMenuRequested.connect(self._show_progress_context_menu)
 
         self._progress_container = QWidget(self)
@@ -65,9 +65,9 @@ class LayerStatusPanel(QGroupBox):
         progress_row.setContentsMargins(0, 0, 0, 0)
         progress_row.setSpacing(4)
         progress_row.addWidget(self._progress_value, stretch=1)
-        progress_row.addWidget(self._progress_info, stretch=0, alignment=Qt.AlignTop)
+        progress_row.addWidget(self._progress_info, stretch=0, alignment=Qt.AlignmentFlag.AlignTop)
 
-        self._size_slider = QSlider(Qt.Horizontal, self)
+        self._size_slider = QSlider(Qt.Orientation.Horizontal, self)
         self._size_slider.setRange(1, 100)
         self._size_slider.setSingleStep(1)
         self._size_slider.setPageStep(2)
@@ -77,7 +77,7 @@ class LayerStatusPanel(QGroupBox):
 
         self._size_value = QLabel("6")
         self._size_value.setMinimumWidth(28)
-        self._size_value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self._size_value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
 
         # Dedicated container for the whole size-control row
         self._size_controls = QWidget(self)
@@ -162,7 +162,7 @@ class LayerStatusPanel(QGroupBox):
 
         menu = QMenu(self)
         copy_action = menu.addAction("Copy progress details")
-        chosen = menu.exec_(self._progress_value.mapToGlobal(pos))
+        chosen = menu.exec(self._progress_value.mapToGlobal(pos))
         if chosen is copy_action:
             self._copy_progress_details_to_clipboard()
 

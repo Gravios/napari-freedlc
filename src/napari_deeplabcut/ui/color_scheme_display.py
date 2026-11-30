@@ -58,13 +58,13 @@ class ColorSchemeDisplay(QScrollArea):
         return out
 
     def _build(self) -> None:
-        self._container.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Maximum)
+        self._container.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Maximum)
         self._container.setLayout(self._layout)
         self._container.adjustSize()
 
         self.setWidget(self._container)
         self.setWidgetResizable(True)
-        self.setSizePolicy(QSizePolicy.MinimumExpanding, QSizePolicy.MinimumExpanding)
+        self.setSizePolicy(QSizePolicy.Policy.MinimumExpanding, QSizePolicy.Policy.MinimumExpanding)
         self.setBaseSize(100, 200)
 
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)

@@ -96,7 +96,7 @@ def test_debug_window_refresh_reloads_text(qtbot):
 
     assert window._text_edit.toPlainText() == "value:1"
 
-    qtbot.mouseClick(window._refresh_btn, Qt.LeftButton)
+    qtbot.mouseClick(window._refresh_btn, Qt.MouseButton.LeftButton)
     assert window._text_edit.toPlainText() == "value:2"
 
 
@@ -112,7 +112,7 @@ def test_debug_window_copy_to_clipboard(qtbot):
     qtbot.addWidget(window)
     window.show()
 
-    qtbot.mouseClick(window._copy_btn, Qt.LeftButton)
+    qtbot.mouseClick(window._copy_btn, Qt.MouseButton.LeftButton)
 
     assert QApplication.clipboard().text() == "copy me"
     assert "Copied to clipboard" in window._status_label.text()
@@ -153,6 +153,6 @@ def test_debug_window_copy_shortcut_works(qtbot):
     window.setFocus()
     qtbot.wait(50)
 
-    qtbot.keyClick(window, Qt.Key_C, modifier=Qt.ControlModifier)
+    qtbot.keyClick(window, Qt.Key.Key_C, modifier=Qt.KeyboardModifier.ControlModifier)
 
     assert QApplication.clipboard().text() == "shortcut copy"

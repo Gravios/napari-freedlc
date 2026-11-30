@@ -993,10 +993,10 @@ def run_extract_current_frame(
             panel,
             "Overwrite extracted frame?",
             f"The extracted frame already exists:\n\n{plan.output_path}\n\nDo you want to overwrite it?",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
         )
-        if answer != QMessageBox.Yes:
+        if answer != QMessageBox.StandardButton.Yes:
             return False, "Frame extraction cancelled."
 
     # 2) Labels overwrite preflight using the shared conflict dialog infrastructure

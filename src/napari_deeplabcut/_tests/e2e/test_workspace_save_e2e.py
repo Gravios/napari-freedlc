@@ -30,7 +30,9 @@ def test_workspace_layer_save_is_refused_with_fdlc_annotate_hint(
     _set_or_add_bodypart_xy(points, keypoint_controls.get_layer_store(points), "snout", x=11.0, y=22.0)
 
     warnings = []
-    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: warnings.append(args) or QMessageBox.Ok)
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args, **kwargs: warnings.append(args) or QMessageBox.StandardButton.Ok
+    )
     before = sorted(p for p in tmp_path.rglob("*") if p.is_file())
     viewer.layers.selection.select_only(points)
     keypoint_controls._save_layers_dialog(selected=True)

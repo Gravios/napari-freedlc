@@ -66,7 +66,7 @@ def test_shortcuts_dialog_without_viewer_renders_registry(dialog_parent, qtbot):
 
     assert dlg.parent() is dialog_parent
     assert dlg.windowTitle() == "Keyboard shortcuts"
-    assert dlg.testAttribute(Qt.WA_DeleteOnClose)
+    assert dlg.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
     scroll_areas = dlg.findChildren(QScrollArea)
     assert len(scroll_areas) == 1
@@ -162,14 +162,14 @@ def test_tutorial_initial_state(dialog_parent, qtbot):
     assert dlg.next_button.isEnabled()
 
     assert dlg.message.openExternalLinks()
-    assert dlg.message.textInteractionFlags() & Qt.LinksAccessibleByMouse
+    assert dlg.message.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByMouse
 
 
 def test_tutorial_next_advances_to_first_tip_and_updates_position(dialog_parent, qtbot):
     dlg = Tutorial(dialog_parent)
     qtbot.addWidget(dlg)
 
-    qtbot.mouseClick(dlg.next_button, Qt.LeftButton)
+    qtbot.mouseClick(dlg.next_button, Qt.MouseButton.LeftButton)
 
     assert dlg._current_tip == 0
 
@@ -190,14 +190,14 @@ def test_tutorial_navigation_enables_and_disables_buttons(dialog_parent, qtbot):
     dlg = Tutorial(dialog_parent)
     qtbot.addWidget(dlg)
 
-    qtbot.mouseClick(dlg.next_button, Qt.LeftButton)  # tip 1
-    qtbot.mouseClick(dlg.next_button, Qt.LeftButton)  # tip 2
+    qtbot.mouseClick(dlg.next_button, Qt.MouseButton.LeftButton)  # tip 1
+    qtbot.mouseClick(dlg.next_button, Qt.MouseButton.LeftButton)  # tip 2
 
     assert dlg._current_tip == 1
     assert dlg.prev_button.isEnabled()
     assert dlg.next_button.isEnabled()
 
-    qtbot.mouseClick(dlg.prev_button, Qt.LeftButton)
+    qtbot.mouseClick(dlg.prev_button, Qt.MouseButton.LeftButton)
     assert dlg._current_tip == 0
     assert not dlg.prev_button.isEnabled()
     assert dlg.next_button.isEnabled()
@@ -208,7 +208,7 @@ def test_tutorial_last_tip_has_no_emoji_prefix_and_disables_next(dialog_parent, 
     qtbot.addWidget(dlg)
 
     for _ in range(len(dlg._tips)):
-        qtbot.mouseClick(dlg.next_button, Qt.LeftButton)
+        qtbot.mouseClick(dlg.next_button, Qt.MouseButton.LeftButton)
 
     assert dlg._current_tip == len(dlg._tips) - 1
     assert dlg.prev_button.isEnabled()
@@ -268,9 +268,9 @@ def test_overwrite_conflicts_dialog_cancel_button_rejects(dialog_parent, qtbot):
     qtbot.addWidget(dlg)
 
     dlg.show()
-    qtbot.mouseClick(dlg.cancel_btn, Qt.LeftButton)
+    qtbot.mouseClick(dlg.cancel_btn, Qt.MouseButton.LeftButton)
 
-    assert dlg.result() == QDialog.Rejected
+    assert dlg.result() == QDialog.DialogCode.Rejected
 
 
 def test_overwrite_conflicts_dialog_overwrite_button_accepts(dialog_parent, qtbot):
@@ -286,17 +286,17 @@ def test_overwrite_conflicts_dialog_overwrite_button_accepts(dialog_parent, qtbo
     qtbot.addWidget(dlg)
 
     dlg.show()
-    qtbot.mouseClick(dlg.overwrite_btn, Qt.LeftButton)
+    qtbot.mouseClick(dlg.overwrite_btn, Qt.MouseButton.LeftButton)
 
-    assert dlg.result() == QDialog.Accepted
+    assert dlg.result() == QDialog.DialogCode.Accepted
 
 
 #  Confirm
 def test_overwrite_conflicts_dialog_confirm_returns_true_on_accept(monkeypatch, dialog_parent):
     def fake_exec(self):
-        return QDialog.Accepted
+        return QDialog.DialogCode.Accepted
 
-    monkeypatch.setattr(OverwriteConflictsDialog, "exec_", fake_exec)
+    monkeypatch.setattr(OverwriteConflictsDialog, "exec", fake_exec)
 
     result = OverwriteConflictsDialog.confirm(
         dialog_parent,
@@ -313,9 +313,9 @@ def test_overwrite_conflicts_dialog_confirm_returns_true_on_accept(monkeypatch, 
 
 def test_overwrite_conflicts_dialog_confirm_returns_false_on_reject(monkeypatch, dialog_parent):
     def fake_exec(self):
-        return QDialog.Rejected
+        return QDialog.DialogCode.Rejected
 
-    monkeypatch.setattr(OverwriteConflictsDialog, "exec_", fake_exec)
+    monkeypatch.setattr(OverwriteConflictsDialog, "exec", fake_exec)
 
     result = OverwriteConflictsDialog.confirm(
         dialog_parent,
@@ -454,11 +454,19 @@ class _FakeButton:
 
 
 class _FakeMessageBox:
-    Question = object()
-    YesRole = object()
-    NoRole = object()
-    Cancel = object()
-    Rejected = 0
+    # the Qt 6 scoped enum names the code under test uses
+    class Icon:
+        Question = object()
+
+    class ButtonRole:
+        YesRole = object()
+        NoRole = object()
+
+    class StandardButton:
+        Cancel = object()
+
+    class DialogCode:
+        Rejected = 0
 
     planned_click = "yes"  # "yes" | "no" | "cancel"
     warnings = []
@@ -494,16 +502,16 @@ class _FakeMessageBox:
     def setDefaultButton(self, btn):
         self.default_button = btn
 
-    def exec_(self):
+    def exec(self):
         if self.planned_click == "cancel":
             self._clicked = None
-            return self.Rejected
+            return self.DialogCode.Rejected
 
         if self.planned_click == "no":
-            self._clicked = next((b for b in self._buttons if b.role is self.NoRole), None)
+            self._clicked = next((b for b in self._buttons if b.role is self.ButtonRole.NoRole), None)
             return 1
 
-        self._clicked = next((b for b in self._buttons if b.role is self.YesRole), None)
+        self._clicked = next((b for b in self._buttons if b.role is self.ButtonRole.YesRole), None)
         return 1
 
     def clickedButton(self):

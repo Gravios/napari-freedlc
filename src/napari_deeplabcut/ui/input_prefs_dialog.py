@@ -79,7 +79,7 @@ def qt_to_napari(sequence: QKeySequence) -> str:
     """
     if sequence.isEmpty():
         return ""
-    text = QKeySequence(sequence[0]).toString(QKeySequence.PortableText)
+    text = QKeySequence(sequence[0]).toString(QKeySequence.SequenceFormat.PortableText)
     *modifiers, key = text.split("+") if text != "+" else ["+"]
     return canonical_key("+".join([*modifiers, _QT_TO_NAPARI.get(key, key)]))
 
@@ -89,21 +89,6 @@ def napari_to_qt(key: str) -> QKeySequence:
         return QKeySequence()
     *modifiers, name = key.split("+")
     return QKeySequence("+".join([*modifiers, _NAPARI_TO_QT.get(name, name)]))
-
-
-class _KeyEdit(QKeySequenceEdit):
-    """A key field that reports a captured key at once.
-
-    Qt 5 waits about a second for further combinations before it emits
-    ``keySequenceChanged``; one combination is all a field takes, so report on press.
-    """
-
-    captured = Signal()
-
-    def keyPressEvent(self, event):
-        super().keyPressEvent(event)
-        if not self.keySequence().isEmpty():
-            self.captured.emit()
 
 
 class KeySlot(QWidget):
@@ -116,12 +101,11 @@ class KeySlot(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(1)
-        self.edit = _KeyEdit(self)
+        self.edit = QKeySequenceEdit(self)
         self.edit.setFixedWidth(120)
-        if hasattr(self.edit, "setMaximumSequenceLength"):  # Qt >= 6.5
-            self.edit.setMaximumSequenceLength(1)
+        # one combination per field; with that, Qt reports the key as soon as it is pressed
+        self.edit.setMaximumSequenceLength(1)
         self.edit.keySequenceChanged.connect(self._on_changed)
-        self.edit.captured.connect(lambda: self._on_changed(self.edit.keySequence()))
         self.clear_button = QToolButton(self)
         self.clear_button.setText("✕")
         self.clear_button.setToolTip("Clear this key")
@@ -146,10 +130,6 @@ class KeySlot(QWidget):
         self.edit.setToolTip(tooltip)
 
     def _on_changed(self, sequence: QKeySequence) -> None:
-        if sequence.count() > 1:  # one combination per field (Qt < 6.5 records up to four)
-            self.edit.blockSignals(True)
-            self.edit.setKeySequence(QKeySequence(sequence[0]))
-            self.edit.blockSignals(False)
         self.changed.emit()
 
 
@@ -182,7 +162,7 @@ class InputPreferencesDialog(QDialog):
 
     def __init__(self, parent=None, *, prefs: InputPreferences | None = None):
         super().__init__(parent)
-        self.setAttribute(Qt.WA_DeleteOnClose)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowTitle("Keyboard shortcuts — preferences")
         self.resize(760, 640)
         self.prefs = prefs if prefs is not None else input_preferences()
@@ -201,8 +181,8 @@ class InputPreferencesDialog(QDialog):
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # labels wrap instead
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # labels wrap instead
         body = QWidget(scroll)
         self._body_layout = QVBoxLayout(body)
         self._body_layout.setContentsMargins(2, 2, 2, 2)
@@ -211,15 +191,20 @@ class InputPreferencesDialog(QDialog):
         self._build_rows()
 
         self.buttons = QDialogButtonBox(
-            QDialogButtonBox.Ok | QDialogButtonBox.Apply | QDialogButtonBox.Cancel | QDialogButtonBox.RestoreDefaults,
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Apply
+            | QDialogButtonBox.StandardButton.Cancel
+            | QDialogButtonBox.StandardButton.RestoreDefaults,
             parent=self,
         )
-        self.buttons.button(QDialogButtonBox.RestoreDefaults).setToolTip("Fill every field with the shipped keys")
-        self.buttons.button(QDialogButtonBox.Apply).setEnabled(False)
+        self.buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).setToolTip(
+            "Fill every field with the shipped keys"
+        )
+        self.buttons.button(QDialogButtonBox.StandardButton.Apply).setEnabled(False)
         self.buttons.accepted.connect(self._ok)
         self.buttons.rejected.connect(self.reject)
-        self.buttons.button(QDialogButtonBox.Apply).clicked.connect(self.apply)
-        self.buttons.button(QDialogButtonBox.RestoreDefaults).clicked.connect(self.restore_defaults)
+        self.buttons.button(QDialogButtonBox.StandardButton.Apply).clicked.connect(self.apply)
+        self.buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(self.restore_defaults)
         root.addWidget(self.buttons)
 
         self.load_current()
@@ -303,7 +288,7 @@ class InputPreferencesDialog(QDialog):
 
     def load_current(self) -> None:
         self.set_bindings(self.prefs.effective_bindings())
-        self.buttons.button(QDialogButtonBox.Apply).setEnabled(False)
+        self.buttons.button(QDialogButtonBox.StandardButton.Apply).setEnabled(False)
 
     def restore_defaults(self) -> None:
         self.set_bindings({})
@@ -321,7 +306,7 @@ class InputPreferencesDialog(QDialog):
         self._on_edit()
 
     def _on_edit(self) -> None:
-        self.buttons.button(QDialogButtonBox.Apply).setEnabled(
+        self.buttons.button(QDialogButtonBox.StandardButton.Apply).setEnabled(
             self.prefs.diff_from_defaults(self.bindings()) != self.prefs.overrides()
         )
         self._refresh_marks()
@@ -373,7 +358,9 @@ class InputPreferencesDialog(QDialog):
         for name, layout in sorted(self.prefs.layouts().items()):
             self.layout_combo.addItem(name, name)
             if layout.description:
-                self.layout_combo.setItemData(self.layout_combo.count() - 1, layout.description, Qt.ToolTipRole)
+                self.layout_combo.setItemData(
+                    self.layout_combo.count() - 1, layout.description, Qt.ItemDataRole.ToolTipRole
+                )
         if select is not None:
             index = self.layout_combo.findData(select)
             self.layout_combo.setCurrentIndex(max(index, 0))
@@ -454,4 +441,4 @@ class InputPreferencesDialog(QDialog):
             QMessageBox.warning(self, "Export layout", str(err))
 
     def _confirm(self, question: str) -> bool:
-        return QMessageBox.question(self, self.windowTitle(), question) == QMessageBox.Yes
+        return QMessageBox.question(self, self.windowTitle(), question) == QMessageBox.StandardButton.Yes

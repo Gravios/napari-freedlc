@@ -82,15 +82,15 @@ class DebugTextWindow(QDialog):
         layout = QVBoxLayout(self)
 
         self._hint_label = QLabel(initial_hint, self)
-        self._hint_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._hint_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self._hint_label)
 
         self._text_edit = QPlainTextEdit(self)
         self._text_edit.setReadOnly(True)
-        self._text_edit.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self._text_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
 
         # Use a fixed-width system font for logs / reports
-        font = QFontDatabase.systemFont(QFontDatabase.FixedFont)
+        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         self._text_edit.setFont(font)
 
         layout.addWidget(self._text_edit, stretch=1)
@@ -98,7 +98,7 @@ class DebugTextWindow(QDialog):
         button_row = QHBoxLayout()
 
         self._status_label = QLabel("", self)
-        self._status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self._status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         button_row.addWidget(self._status_label, stretch=1)
 
         self._refresh_btn = QPushButton("Refresh", self)
@@ -117,7 +117,7 @@ class DebugTextWindow(QDialog):
 
         # Optional keyboard shortcut
         copy_action = QAction(self)
-        copy_action.setShortcut(QKeySequence.Copy)
+        copy_action.setShortcut(QKeySequence.StandardKey.Copy)
         copy_action.triggered.connect(self.copy_to_clipboard)
         self.addAction(copy_action)
 

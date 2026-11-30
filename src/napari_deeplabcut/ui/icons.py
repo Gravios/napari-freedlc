@@ -75,6 +75,6 @@ def apply_help_info_icon(
     icon_path = _assets_traversable() / _help_info_icon_name(theme)
     button.setIcon(QIcon(str(icon_path)))
     button.setIconSize(button.iconSize() * scale)
-    button.setCursor(Qt.WhatsThisCursor)
+    button.setCursor(Qt.CursorShape.WhatsThisCursor)
     button.setAutoRaise(True)
     button.setToolTip(tooltip)

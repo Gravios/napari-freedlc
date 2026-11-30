@@ -14,7 +14,7 @@ from napari_deeplabcut.ui.input_prefs_dialog import InputPreferencesDialog, napa
 @pytest.fixture
 def dialog(qtbot, input_prefs):
     dlg = InputPreferencesDialog(prefs=input_prefs)
-    dlg.setAttribute(Qt.WA_DeleteOnClose, False)
+    dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, False)
     qtbot.addWidget(dlg)
     return dlg
 
@@ -24,7 +24,7 @@ def _row(dialog, command_id):
 
 
 def _apply_enabled(dialog) -> bool:
-    return dialog.buttons.button(QDialogButtonBox.Apply).isEnabled()
+    return dialog.buttons.button(QDialogButtonBox.StandardButton.Apply).isEnabled()
 
 
 @pytest.mark.parametrize(
@@ -45,7 +45,7 @@ def test_the_fields_show_the_current_keys_and_a_pressed_key_is_captured(dialog, 
     row = _row(dialog, "navigation.next_frame")
     assert row.keys() == ("D",) and not _apply_enabled(dialog)
     row.slots[1].edit.setFocus()
-    qtbot.keyClick(row.slots[1].edit, Qt.Key_Right)
+    qtbot.keyClick(row.slots[1].edit, Qt.Key.Key_Right)
     assert row.keys() == ("D", "Right") and _apply_enabled(dialog)
     dialog.apply()
     assert input_prefs.overrides() == {"navigation.next_frame": ("D", "Right")} and not _apply_enabled(dialog)
@@ -75,14 +75,14 @@ def test_restore_defaults_and_cancel_leave_the_preferences_alone(dialog, input_p
     input_prefs.set_bindings({"navigation.next_frame": ["F"]})
     dialog.load_current()
     assert _row(dialog, "navigation.next_frame").keys() == ("F",)
-    dialog.buttons.button(QDialogButtonBox.RestoreDefaults).click()
+    dialog.buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).click()
     assert _row(dialog, "navigation.next_frame").keys() == ("D",) and _apply_enabled(dialog)
     dialog.reject()
     assert input_prefs.overrides() == {"navigation.next_frame": ("F",)}
 
 
 def test_layouts_save_load_rename_delete_and_travel_as_files(dialog, input_prefs, monkeypatch, tmp_path):
-    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     _row(dialog, "navigation.next_frame").slots[0].set_key("F", notify=True)
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Lefty", True))
     dialog.save_as_layout()

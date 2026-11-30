@@ -39,10 +39,12 @@ class DropdownMenu(QComboBox):
         self.view().installEventFilter(self)
 
     def _do_skip_key(self, event) -> bool:
-        if event.type() != QEvent.KeyPress:
+        if event.type() != QEvent.Type.KeyPress:
             return False
 
-        if event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
+        if event.modifiers() & (
+            Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier | Qt.KeyboardModifier.MetaModifier
+        ):
             return False
 
         return event.key() in dropdown_skip_keys()  # the plugin's plain-letter shortcuts
@@ -223,7 +225,7 @@ class ClickableLabel(QLabel):
 
     def enterEvent(self, event):  # type: ignore[override]
         self._hovered = True
-        self.setCursor(QCursor(Qt.PointingHandCursor))
+        self.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
         self._pre_hover_style = self.styleSheet()
         self._apply_hover_style()
         super().enterEvent(event)
@@ -265,7 +267,7 @@ class LabelPair(QWidget):
 
     @staticmethod
     def _format_label(label: QLabel, height: int | None = None, width: int | None = None) -> None:
-        label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        label.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         if height is not None:
             label.setMaximumHeight(height)
         if width is not None:

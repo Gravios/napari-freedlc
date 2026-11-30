@@ -285,7 +285,7 @@ def test_forward_button_click_emits_request(tracking_env, qtbot):
     tc._forward_spinbox_absolute.setValue(3)
 
     with qtbot.waitSignal(tc.trackingRequested, timeout=1500) as req:
-        qtbot.mouseClick(tc._tracking_forward_button, Qt.LeftButton)
+        qtbot.mouseClick(tc._tracking_forward_button, Qt.MouseButton.LeftButton)
 
     twd = req.args[0]
     assert isinstance(twd, TrackingWorkerData)
@@ -308,7 +308,7 @@ def test_bothway_track_emits_forward_then_backward(tracking_env, qtbot):
 
     captured = _capture_tracking_requests(tc)
 
-    qtbot.mouseClick(tc._tracking_bothway_button, Qt.LeftButton)
+    qtbot.mouseClick(tc._tracking_bothway_button, Qt.MouseButton.LeftButton)
     tc.trackedKeypointsAdded.emit()
     qtbot.waitUntil(lambda: len(captured) == 2, timeout=1500)
 

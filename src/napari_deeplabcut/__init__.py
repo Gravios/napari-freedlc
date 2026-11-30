@@ -3,6 +3,16 @@ from __future__ import annotations
 import logging
 import warnings
 
+# ---- Qt 6 only -----------------------------------------------------------------
+import qtpy as _qtpy
+
+if not _qtpy.QT6:
+    raise ImportError(
+        f"napari-freedlc needs Qt 6 (PySide6 or PyQt6), but napari is running on "
+        f"{_qtpy.API_NAME} {_qtpy.QT_VERSION}. Start napari with QT_API=pyside6, or "
+        f"remove the Qt 5 binding (pip uninstall {_qtpy.API_NAME.lower()})."
+    )
+
 # ---- Package exports ---------------------------------------------------------
 
 # Re-export selected symbols so linters recognize them as used.

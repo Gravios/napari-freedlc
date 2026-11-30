@@ -42,7 +42,7 @@ Differences from upstream:
   themselves (see [ROADMAP.md](ROADMAP.md) for the modules still to move);
 - the plugin's shortcuts can be rebound (**Customize shortcuts…** in Keypoint
   controls), saved as named layouts, and shared as `.toml` files (see below);
-- it requires `numpy>=2` (as FreeDLC does) and `napari<0.9`.
+- it requires `numpy>=2` (as FreeDLC does), `napari<0.9`, and Qt 6 (see below).
 
 Install it from a clone. It installs under the same package name,
 `napari-deeplabcut`, as version `0.3.2+freedlc`, which satisfies the
@@ -57,7 +57,23 @@ pip install -e ./napari-freedlc
 Only an upgrade (`pip install -U ...`) would replace it with the newer PyPI
 release (0.4.0); run the last line again if that happens.
 
-With both PySide6 and PyQt5 installed, the tests run on the binding `qtpy` picks
+**Qt 6 only.** The plugin runs on PySide6 (installed with it) or PyQt6, version
+6.5 or later. If napari starts on a Qt 5 binding (PyQt5 is still the default of
+`napari[all]`), the plugin does not load and says so: start napari with
+`QT_API=pyside6` (FreeDLC's `fdlc annotate` does), or remove PyQt5:
+
+```bash
+pip uninstall pyqt5 pyqt5-qt5 pyqt5-sip
+```
+
+On Linux with X11, Qt 6.5+ needs the `xcb-cursor` system library; without it Qt
+aborts with *Could not load the Qt platform plugin "xcb"*:
+
+```bash
+sudo apt install libxcb-cursor0
+```
+
+With both PySide6 and PyQt6 installed, the tests run on the binding `qtpy` picks
 (set `QT_API` to choose).
 
 The upstream instructions below install the PyPI release instead.

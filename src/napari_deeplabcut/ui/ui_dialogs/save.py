@@ -166,7 +166,7 @@ class PointsLayerSaveWorkflow:
             msg = "Please select a Points layer to save."
 
         if msg:
-            QMessageBox.warning(self.parent, "Nothing to save", msg, QMessageBox.Ok)
+            QMessageBox.warning(self.parent, "Nothing to save", msg, QMessageBox.StandardButton.Ok)
             return SaveOutcome(saved=False)
 
         if len(selected_layers) == 1 and isinstance(selected_layers[0], Points):
@@ -218,7 +218,7 @@ class PointsLayerSaveWorkflow:
                 "to a DeepLabCut project (.h5 / .csv).\n\n"
                 "Please use 'Merge tracked points' first, then save the merged DLC layer."
             ),
-            QMessageBox.Ok,
+            QMessageBox.StandardButton.Ok,
         )
 
     # ------------------------------------------------------------------ #
@@ -253,7 +253,7 @@ class PointsLayerSaveWorkflow:
                     self.parent,
                     "Cannot save into a FreeDLC workspace",
                     WORKSPACE_SAVE_MESSAGE.format(root=workspace),
-                    QMessageBox.Ok,
+                    QMessageBox.StandardButton.Ok,
                 )
                 return SaveOutcome(saved=False)
 
@@ -282,7 +282,7 @@ class PointsLayerSaveWorkflow:
                 self.parent,
                 "Cannot save keypoints",
                 self._format_missing_provenance_save_message(layer, save_metadata),
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return SaveOutcome(saved=False)
 
@@ -295,7 +295,7 @@ class PointsLayerSaveWorkflow:
                 self.parent,
                 "Cannot save keypoints",
                 f"Something went wrong while preparing this layer for saving:\n{e}",
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return SaveOutcome(saved=False)
 
@@ -472,9 +472,9 @@ class PointsLayerSaveWorkflow:
         config_html = escape(str(config_path) if config_path is not None else "not found")
 
         msg = QMessageBox(self.parent)
-        msg.setIcon(QMessageBox.Warning)
+        msg.setIcon(QMessageBox.Icon.Warning)
         msg.setWindowTitle("Cannot save labels from video directly")
-        msg.setTextFormat(Qt.RichText)
+        msg.setTextFormat(Qt.TextFormat.RichText)
         msg.setText(
             "<p>"
             "The currently loaded image layer looks like it is a video, and the keypoints layer "
@@ -498,7 +498,7 @@ class PointsLayerSaveWorkflow:
             "<li>Start annotating in the created Points layer and save it</li>"
             "</ul>"
         )
-        msg.setStandardButtons(QMessageBox.Ok)
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
         msg.exec()
 
     def _format_missing_provenance_save_message(self, layer: Points, metadata: dict) -> str:
@@ -646,9 +646,9 @@ class PointsLayerSaveWorkflow:
                                 "You entered a generic scorer name starting with 'human_'.\n\n"
                                 "We strongly recommend using a real name or stable identifier.\n"
                                 "Do you want to keep this generic scorer anyway?",
-                                QMessageBox.Yes | QMessageBox.No,
+                                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                             )
-                            if choice == QMessageBox.No:
+                            if choice == QMessageBox.StandardButton.No:
                                 suggested = s
                                 continue
                         scorer = s
@@ -786,7 +786,7 @@ class PointsLayerSaveWorkflow:
                     f"{unresolved_preview}"
                     f"{more}"
                 ),
-                QMessageBox.Ok,
+                QMessageBox.StandardButton.Ok,
             )
             return None, True
 
