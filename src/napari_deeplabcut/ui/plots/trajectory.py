@@ -18,7 +18,6 @@ import numpy as np
 import pandas as pd
 from matplotlib.backends.backend_qtagg import FigureCanvas, NavigationToolbar2QT
 from napari.layers import Points
-from napari.utils.events import Event
 from qtpy.QtCore import QSize, Qt
 from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QSlider, QVBoxLayout, QWidget
@@ -35,6 +34,16 @@ from napari_deeplabcut.core.layer_lifecycle import LayerLifecycleManager, get_or
 from napari_deeplabcut.core.layers import (
     get_first_image_layer,
     get_first_video_image_layer,
+)
+from napari_deeplabcut.events import (
+    ActiveLayerChanged,
+    FrameChanged,
+    FrameRangeChanged,
+    KeypointLayersMerged,
+    LayerInsertHandled,
+    LayerRemoveHandled,
+    ThemeChanged,
+    event_bus,
 )
 from napari_deeplabcut.ui.base_widget import OwnedTimersMixin
 from napari_deeplabcut.utils.deprecations import deprecated
@@ -161,28 +170,12 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         self._plot_layer: Points | None = None
         self.setMinimumSize(280, 350)
 
-        self.viewer.dims.events.current_step.connect(self.update_plot_range)
         self._n = 0
-        self.update_plot_range(
-            Event(type_name="", value=[self.viewer.dims.current_step[0]]),
-            force=True,
-        )
+        self.show_frame(self.viewer.dims.current_step[0], force=True)
         self._apply_axis_theme()
-
-        self.viewer.layers.events.inserted.connect(
-            lambda event=None: self.refresh_from_viewer_layers(allow_fallback=False)
-        )
-        self.viewer.layers.events.removed.connect(
-            lambda event=None: self.refresh_from_viewer_layers(allow_fallback=False)
-        )
-        self.viewer.layers.selection.events.active.connect(
-            lambda event=None: self.refresh_from_viewer_layers(allow_fallback=False)
-        )
-        self.viewer.dims.events.range.connect(self._update_slider_max)
         self._lines: dict[tuple[str, str], list] = {}
-
         self._apply_napari_theme()
-        self._connect_theme_events()
+        self._subscribe_to_events()
         # If layers already existed before this widget was created
         # (e.g. drag-and-drop load before opening the plugin), populate
         # the plot from the current viewer state on the next event-loop turn.
@@ -725,19 +718,16 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
     def set_window(self, value: int) -> None:
         self._window = value
         self.slider_value.setText(str(value))
-        self.update_plot_range(Event(type_name="", value=[self._n]))
+        self.show_frame(self._n)
 
-    def update_plot_range(self, event, force: bool = False) -> None:
+    def show_frame(self, frame: int, *, force: bool = False) -> None:
+        """Centre the plot on ``frame`` (skipped while hidden, unless ``force``)."""
         if not self.isVisible() and not force:
             return
-
-        value = event.value[0]
-        self._n = value
-
+        self._n = int(frame)
         if self._plot_state is None:
             return
-
-        self._refresh_canvas(value)
+        self._refresh_canvas(self._n)
 
     def _update_slider_max(self, event=None) -> None:
         """
@@ -1105,13 +1095,24 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         self._apply_label_styles()
         self.canvas.draw_idle()
 
-    def _connect_theme_events(self) -> None:
-        """
-        Re-apply theme when the viewer theme changes, if the event exists.
+    def _subscribe_to_events(self) -> None:
+        """What the plot follows, on the viewer's bus and owned by the plot.
 
-        Safe across versions: if the event is absent, this becomes a no-op.
+        Layer changes are taken once the lifecycle manager has handled them, so a new
+        keypoint layer is plotted with its metadata in place.
         """
-        viewer_events = getattr(self.viewer, "events", None)
-        theme_emitter = getattr(viewer_events, "theme", None)
-        if theme_emitter is not None:
-            theme_emitter.connect(lambda event=None: self._apply_napari_theme())
+        bus = event_bus(self.viewer)
+        bus.subscribe(FrameChanged, self._on_frame_changed, owner=self)
+        bus.subscribe(FrameRangeChanged, self._update_slider_max, owner=self)
+        bus.subscribe(ThemeChanged, self._on_theme_changed, owner=self)
+        for event_type in (LayerInsertHandled, LayerRemoveHandled, KeypointLayersMerged, ActiveLayerChanged):
+            bus.subscribe(event_type, self._on_layers_changed, owner=self)
+
+    def _on_frame_changed(self, event: FrameChanged) -> None:
+        self.show_frame(event.frame)
+
+    def _on_layers_changed(self, event=None) -> None:
+        self.refresh_from_viewer_layers(allow_fallback=False)
+
+    def _on_theme_changed(self, event=None) -> None:
+        self._apply_napari_theme()

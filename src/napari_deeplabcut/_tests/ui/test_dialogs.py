@@ -127,20 +127,24 @@ def test_shortcuts_dialog_updates_when_active_layer_changes_and_escapes_layer_na
     assert "No active Points layer." not in row.toolTip()
 
 
-def test_shortcuts_dialog_disconnects_from_viewer_on_close(dialog_parent, qtbot):
-    viewer = _DummyViewer(active=_image_layer("raw image"))
-    emitter = viewer.layers.selection.events.active
+def test_shortcuts_dialog_stops_following_the_viewer_and_the_keys_on_close(dialog_parent, qtbot):
+    from napari_deeplabcut.events import app_bus, event_bus
 
+    viewer = _DummyViewer(active=_image_layer("raw image"))
     dlg = Shortcuts(dialog_parent, viewer=viewer)
     qtbot.addWidget(dlg)
 
-    assert len(emitter._callbacks) == 1
+    def owned(bus):
+        return [s for s in bus.subscriptions() if s.owner_ref is not None and s.owner_ref() is dlg]
+
+    assert len(owned(event_bus(viewer))) == 1 and len(owned(app_bus())) == 1
 
     dlg.show()
     dlg.close()
     qtbot.wait(0)
 
-    assert emitter._callbacks == []
+    assert owned(event_bus(viewer)) == [] and owned(app_bus()) == []
+    viewer.layers.selection.events.active.emit()  # reaches no dialog
 
 
 # -----------------------------------------------------------------------------

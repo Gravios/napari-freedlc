@@ -1,12 +1,15 @@
 """The events of the plugin: what happened, as plain frozen dataclasses.
 
-Two families:
+Three families:
 
 - **Viewer facts**, published by :class:`~napari_deeplabcut.events.adapter.NapariEventAdapter`,
-  the one place that listens to napari's own emitters: frame, active layer, layers
-  inserted or removed, and edits of the layers it watches.
+  the one place that listens to napari's own emitters: frame and frame range, theme,
+  active layer, layers inserted, removed or reordered, and changes of the layers it
+  watches.
 - **Session facts**, published by the layer lifecycle manager: a keypoint layer was
   set up, merged or removed, an image layer was adopted, the video context changed.
+- **Application facts**, which belong to no viewer and go on the process-wide
+  :func:`~napari_deeplabcut.events.bus.app_bus`: the keyboard shortcuts changed.
 
 Events state facts, not requests: the manager publishes ``ImageLayerAdopted``, and
 the widget that keeps image layers at the bottom decides to move it. A new consumer
@@ -21,6 +24,8 @@ from typing import Any
 __all__ = [
     "Event",
     "FrameChanged",
+    "FrameRangeChanged",
+    "ThemeChanged",
     "ActiveLayerChanged",
     "LayerInserted",
     "LayerRemoved",
@@ -38,6 +43,7 @@ __all__ = [
     "LayerInsertHandled",
     "LayerRemoveHandled",
     "SessionConflict",
+    "KeybindingsChanged",
 ]
 
 
@@ -56,6 +62,23 @@ class FrameChanged(Event):
     @property
     def frame(self) -> int:
         return int(self.step[0]) if self.step else 0
+
+
+@dataclass(frozen=True)
+class FrameRangeChanged(Event):
+    """The viewer's dims range changed (a video or layer of another length came or went).
+
+    ``ranges`` holds ``(start, stop, step)`` per axis; axis 0 is the frame axis.
+    """
+
+    ranges: tuple[tuple[float, float, float], ...]
+
+
+@dataclass(frozen=True)
+class ThemeChanged(Event):
+    """The viewer switched to another napari theme ("dark", "light", ...)."""
+
+    theme: str
 
 
 @dataclass(frozen=True)
@@ -90,7 +113,11 @@ class LayersReordered(Event):
 
 @dataclass(frozen=True)
 class LayerEdited(Event):
-    """A watched layer changed: ``kind`` is "data", "properties" or "size".
+    """A watched layer changed; ``kind`` says what.
+
+    The kinds are those of :data:`~napari_deeplabcut.events.adapter.LAYER_KINDS`:
+    "data", "properties" and "size" are watched by default, and "selection" (the
+    selected points), "current_properties", "visible", "shown" and "mode" on request.
 
     napari announces data edits in pairs ("adding" then "added", and "changing" on
     every step of a drag); ``finished`` is False for the first half, so a handler that
@@ -189,3 +216,9 @@ class SessionConflict(Event):
     """A dataset from another project was opened on top of the current one, and refused."""
 
     reason: str
+
+
+# ---------------------------------------------------------------------- application facts
+@dataclass(frozen=True)
+class KeybindingsChanged(Event):
+    """The keyboard shortcuts were rebound (published on :func:`~napari_deeplabcut.events.bus.app_bus`)."""

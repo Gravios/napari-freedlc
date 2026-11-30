@@ -38,7 +38,6 @@ from types import SimpleNamespace
 import matplotlib.pyplot as plt
 import numpy as np
 from napari.layers import Image, Points
-from napari.utils.events import Event
 from qtpy.QtCore import QSettings, QSignalBlocker, Qt
 from qtpy.QtGui import QAction
 from qtpy.QtWidgets import (
@@ -87,6 +86,7 @@ from .core.metadata import (
 )
 from .core.trails import TrailsController
 from .events import (
+    DEFAULT_LAYER_KINDS,
     ActiveLayerChanged,
     FrameChanged,
     ImageLayerAdopted,
@@ -783,10 +783,7 @@ class KeypointControls(ViewerSingletonWidget):
             if self._mpl_docked:
                 self._traj_mpl_canvas.refresh_from_viewer_layers(allow_fallback=True)
                 self._traj_mpl_canvas._apply_napari_theme()
-                self._traj_mpl_canvas.update_plot_range(
-                    Event(type_name="", value=[self.viewer.dims.current_step[0]]),
-                    force=True,
-                )
+                self._traj_mpl_canvas.show_frame(self.viewer.dims.current_step[0], force=True)
                 self._traj_mpl_canvas.sync_visible_lines_to_points_selection()
                 self._traj_mpl_canvas.show()
         else:
@@ -1064,10 +1061,14 @@ class KeypointControls(ViewerSingletonWidget):
         bus.subscribe(ActiveLayerChanged, lambda e: me.on_active_layer_change(e), owner=me)
         bus.subscribe(ActiveLayerChanged, lambda e: me._refresh_video_panel_context(), owner=me)
         bus.subscribe(FrameChanged, lambda e: me._refresh_video_panel_context(), owner=me)
-        # edits of keypoint layers (the manager has the adapter watch each one):
-        # moved, added, deleted (data) or relabeled (properties) points need saving again
+        # edits of keypoint layers (the manager has the adapter watch each one): moved, added,
+        # deleted (data) or relabeled (properties) points need saving again. Other widgets have
+        # other layers and kinds watched too (the legend, the selection), so check both.
         bus.subscribe(
-            LayerEdited, lambda e: me._mark_unsaved(e), owner=me, where=lambda e: e.kind in ("data", "properties")
+            LayerEdited,
+            lambda e: me._mark_unsaved(e),
+            owner=me,
+            where=lambda e: e.kind in ("data", "properties") and me.layer_manager.is_managed(e.layer),
         )
         # adding one point reports data, properties and size, and a drag reports data on every
         # step, while each refresh walks the whole layer: refresh once the edit settles, and
@@ -1076,7 +1077,9 @@ class KeypointControls(ViewerSingletonWidget):
             LayerEdited,
             lambda e: me._refresh_layer_status_panel(),
             owner=me,
-            where=lambda e: e.finished and e.layer is unwrap(me.viewer.layers.selection.active),
+            where=lambda e: (
+                e.finished and e.kind in DEFAULT_LAYER_KINDS and e.layer is unwrap(me.viewer.layers.selection.active)
+            ),
             debounce_ms=self.STATUS_REFRESH_MS,
         )
 

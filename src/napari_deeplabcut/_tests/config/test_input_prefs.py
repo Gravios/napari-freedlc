@@ -136,22 +136,23 @@ def test_a_key_napari_had_bound_is_given_back_when_the_plugin_lets_go():
     assert Provider.class_keymap[coerce_keybinding("Y")] is plugin
 
 
-def test_listeners_hear_changes_and_do_not_keep_widgets_alive(input_prefs):
+def test_changes_are_published_and_subscribers_are_not_kept_alive(input_prefs, qapp):
+    from napari_deeplabcut.events import KeybindingsChanged, app_bus
+
     heard = []
 
     class Widget:
-        def refresh(self):
-            heard.append(1)
+        def refresh(self, event):
+            heard.append(type(event))
 
     widget = Widget()
-    input_prefs.add_listener(widget.refresh)
-    input_prefs.add_listener(widget.refresh)  # once only
+    subscription = app_bus().subscribe(KeybindingsChanged, widget.refresh, owner=widget)
     input_prefs.set_bindings({"navigation.next_frame": ["F"]})
-    assert heard == [1]
+    assert heard == [KeybindingsChanged]
     del widget
     gc.collect()
     input_prefs.set_bindings({})
-    assert heard == [1] and input_prefs._listeners == []
+    assert heard == [KeybindingsChanged] and not subscription.active
 
 
 def test_the_keypoint_dropdown_passes_on_the_plain_letter_shortcuts(input_prefs):

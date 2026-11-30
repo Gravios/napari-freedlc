@@ -15,11 +15,15 @@ from napari_deeplabcut.events import (
     Event,
     EventBus,
     FrameChanged,
+    FrameRangeChanged,
+    KeybindingsChanged,
     LayerEdited,
     LayerInserted,
     LayerRemoved,
     SessionConflict,
+    ThemeChanged,
     VideoContextChanged,
+    app_bus,
     event_bus,
     unwrap,
 )
@@ -178,3 +182,79 @@ def test_watched_layers_report_edits_until_they_are_removed(viewer, qtbot):
     edits.clear()
     layer.data = np.zeros((1, 3))
     assert edits == []
+
+
+def test_a_handler_that_is_its_owners_method_does_not_keep_it_alive(bus):
+    class Owner:
+        def __init__(self):
+            self.seen = []
+
+        def on_frame(self, event):
+            self.seen.append(event.frame)
+
+    owner = Owner()
+    subscription = bus.subscribe(FrameChanged, owner.on_frame, owner=owner)
+    bus.publish(FrameChanged(step=(1,)))
+    assert owner.seen == [1]
+    del owner
+    gc.collect()
+    assert subscription.handler is None and not subscription.active
+    bus.publish(FrameChanged(step=(2,)))
+    assert subscription not in bus.subscriptions()
+
+
+def test_the_app_bus_is_one_bus_for_the_process(qapp):
+    seen = []
+    owner = QObject()
+    app_bus().subscribe(KeybindingsChanged, seen.append, owner=owner)
+    assert app_bus() is app_bus()
+    app_bus().publish(KeybindingsChanged())
+    assert len(seen) == 1
+    app_bus().cancel_owned(owner)
+
+
+def test_the_adapter_publishes_frame_range_and_theme(viewer, qtbot):
+    bus = event_bus(viewer)
+    seen = []
+    bus.subscribe(Event, seen.append)
+    viewer.add_image(np.zeros((7, 8, 8)), name="frames")
+    ranges = [e for e in seen if isinstance(e, FrameRangeChanged)]
+    assert ranges and ranges[-1].ranges[0][1] == 6  # frames 0..6
+    viewer.theme = "light" if viewer.theme != "light" else "dark"
+    assert [e.theme for e in seen if isinstance(e, ThemeChanged)] == [viewer.theme]
+
+
+def test_watching_more_kinds_adds_to_what_a_layer_reports(make_napari_viewer_proxy, qtbot):
+    viewer = make_napari_viewer_proxy()  # no Keypoint controls: nothing else watches the layer
+    bus = event_bus(viewer)
+    edits = []
+    bus.subscribe(LayerEdited, edits.append)
+    layer = viewer.add_points(np.zeros((3, 3)), name="pts")
+    bus.adapter.watch_layer(layer, kinds=("selection",))
+    assert bus.adapter.is_watching(layer, "selection") and not bus.adapter.is_watching(layer, "data")
+    bus.adapter.watch_layer(layer, kinds=("data", "selection"))  # selection once only
+    assert bus.adapter.is_watching(layer, "data")
+
+    layer.selected_data = {0, 1}
+    layer.selected_data = set()  # clearing reports too
+    assert [e.kind for e in edits] == ["selection", "selection"] and all(e.finished for e in edits)
+    with pytest.raises(ValueError, match="unknown"):
+        bus.adapter.watch_layer(layer, kinds=("colour",))
+
+
+def test_subscribe_layer_follows_one_layer_only(viewer, qtbot):
+    bus = event_bus(viewer)
+    seen = []
+    mine = viewer.add_points(np.zeros((2, 3)), name="mine")
+    other = viewer.add_points(np.zeros((2, 3)), name="other")
+    subscription = bus.subscribe_layer(mine, ("selection",), seen.append)
+    assert bus.adapter.is_watching(mine, "selection")
+    bus.adapter.watch_layer(other, kinds=("selection",))
+    other.selected_data = {0}
+    mine.selected_data = {1}
+    mine.data = np.zeros((3, 3))  # a kind it did not ask for
+    assert [(e.kind, e.layer.name) for e in seen] == [("selection", "mine")]
+    subscription.cancel()
+
+    with pytest.raises(RuntimeError, match="adapter"):
+        EventBus().subscribe_layer(other, ("data",), seen.append)  # not a viewer's bus

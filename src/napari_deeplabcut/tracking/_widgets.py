@@ -38,6 +38,15 @@ from napari_deeplabcut.config.settings import TRACKING_SHORTCUTS_ENABLED
 from napari_deeplabcut.core.keypoints import KeypointStore
 from napari_deeplabcut.core.layer_lifecycle import get_or_create_layer_manager
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
+from napari_deeplabcut.events import (
+    FrameChanged,
+    KeybindingsChanged,
+    LayerInserted,
+    LayerRemoved,
+    LayersReordered,
+    app_bus,
+    event_bus,
+)
 from napari_deeplabcut.ui.base_widget.singleton_widget import ViewerSingletonWidget
 from napari_deeplabcut.ui.icons import apply_help_info_icon
 
@@ -134,9 +143,8 @@ class TrackingControls(ViewerSingletonWidget):
             partial(self._backward_update, from_absolute=True, from_slider=False)
         )
 
-        # when the range of viewer dims changes (e.g. on opening a new video), update the reference spinbox max
-        self._viewer.dims.events.current_step.connect(self._on_current_step_changed)
-        self._viewer.dims.events.current_step.connect(self._set_frame_controls_range)
+        # the reference frame follows the viewer, and the frame controls follow the reference
+        event_bus(self._viewer).subscribe(FrameChanged, self._on_current_step_changed, owner=self)
         self._reference_spinbox.valueChanged.connect(self._set_frame_controls_range)
 
         # Worker
@@ -162,7 +170,7 @@ class TrackingControls(ViewerSingletonWidget):
         else:
             self._model_info_button.setToolTip("")
 
-    def _set_tooltips(self):
+    def _set_tooltips(self, event=None):
         self._tracking_forward_button.setToolTip(TRACK_FORWARD.get_display())
         self._tracking_forward_end_button.setToolTip(TRACK_FORWARD_END.get_display())
         self._tracking_backward_button.setToolTip(TRACK_BACKWARD.get_display())
@@ -190,12 +198,16 @@ class TrackingControls(ViewerSingletonWidget):
         except Exception:
             logger.debug("Failed to sync tracking controls from viewer dims", exc_info=True)
 
-    @Slot(object)
-    def _on_current_step_changed(self, event):
+    def _on_current_step_changed(self, event: FrameChanged) -> None:
         try:
-            self._reference_spinbox.setValue(int(event.value[0]))
+            self._reference_spinbox.setValue(event.frame)
         except Exception:
             logger.debug("Failed to update reference frame from dims", exc_info=True)
+        self._set_frame_controls_range()  # the video may have changed with the frame
+
+    def _reset_layer_choices(self, event=None) -> None:
+        self._keypoint_layer_combo.reset_choices()
+        self._video_layer_combo.reset_choices()
 
     def _tracking_shortcuts_active(self) -> bool:
         if not TRACKING_SHORTCUTS_ENABLED:
@@ -256,7 +268,7 @@ class TrackingControls(ViewerSingletonWidget):
             (MOVE_BACKWARD_FRAME, move_backward_frame),
         ):
             prefs.bind(Points, config.command_id, callback)
-        prefs.add_listener(self._set_tooltips)
+        app_bus().subscribe(KeybindingsChanged, self._set_tooltips, owner=self)
 
         self._set_tooltips()
 
@@ -854,17 +866,14 @@ class TrackingControls(ViewerSingletonWidget):
         self._tracking_method_combo.currentTextChanged.connect(self._set_model_info_tooltip)
         self._set_model_info_tooltip(self._tracking_method_combo.currentText())
         ## Layer selection
+        ### Keypoint and video layer: both lists follow the viewer's layers
+        for event_type in (LayerInserted, LayerRemoved, LayersReordered):
+            event_bus(self._viewer).subscribe(event_type, self._reset_layer_choices, owner=self)
         ### Keypoint layer
-        self._viewer.layers.events.inserted.connect(self._keypoint_layer_combo.reset_choices)
-        self._viewer.layers.events.removed.connect(self._keypoint_layer_combo.reset_choices)
-        self._viewer.layers.events.reordered.connect(self._keypoint_layer_combo.reset_choices)
         _keypoint_layer_method_layout = QHBoxLayout()
         _keypoint_layer_method_layout.addWidget(QLabel("Keypoints"))
         _keypoint_layer_method_layout.addWidget(self._keypoint_layer_combo.native)
         ### Video layer
-        self._viewer.layers.events.inserted.connect(self._video_layer_combo.reset_choices)
-        self._viewer.layers.events.removed.connect(self._video_layer_combo.reset_choices)
-        self._viewer.layers.events.reordered.connect(self._video_layer_combo.reset_choices)
         _video_layer_method_layout = QHBoxLayout()
         _video_layer_method_layout.addWidget(QLabel("Video"))
         _video_layer_method_layout.addWidget(self._video_layer_combo.native)

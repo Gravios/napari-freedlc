@@ -224,3 +224,32 @@ def test_selected_line_keys_uses_strict_layer_resolution(viewer, qtbot, monkeypa
 
     assert canvas._selected_line_keys_from_points_layer() is None
     assert calls == [False]
+
+
+@pytest.mark.usefixtures("qtbot")
+def test_the_plot_follows_the_viewer_through_the_bus_until_it_is_deleted(viewer, qtbot, monkeypatch):
+    from qtpy.QtCore import QEvent
+    from qtpy.QtWidgets import QApplication
+
+    from napari_deeplabcut.events import FrameChanged, event_bus
+
+    canvas = TrajectoryMatplotlibCanvas(viewer)  # not handed to qtbot: the test deletes it
+    canvas._cancel_scheduled("initial_trajectory_refresh")
+    refreshed, themed = [], []
+    monkeypatch.setattr(canvas, "refresh_from_viewer_layers", lambda **kw: refreshed.append(kw))
+    monkeypatch.setattr(canvas, "_apply_napari_theme", lambda: themed.append(viewer.theme))
+    canvas.show()
+
+    viewer.add_image(np.zeros((6, 8, 8)), name="frames")  # inserted, then handled by the manager
+    assert refreshed and all(kw == {"allow_fallback": False} for kw in refreshed)
+    assert canvas.slider.maximum() == 5  # the dims range: frames 0..5
+    viewer.dims.set_current_step(0, 4)
+    assert canvas._n == 4
+    viewer.theme = "light" if viewer.theme != "light" else "dark"
+    assert themed == [viewer.theme]
+
+    bus = event_bus(viewer)
+    canvas.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)  # processEvents() leaves these
+    bus.publish(FrameChanged(step=(2,)))  # delivered to nobody: the plot is gone
+    assert not [s for s in bus.subscriptions() if s.owner_ref is not None and s.owner_ref() is canvas]

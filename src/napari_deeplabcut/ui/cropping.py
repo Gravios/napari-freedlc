@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import weakref
 from math import ceil, floor
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from napari_deeplabcut.core.project_paths import (
     infer_dlc_project,
     infer_dlc_project_from_image_layer,
 )
+from napari_deeplabcut.events import event_bus
 from napari_deeplabcut.ui.dialogs import maybe_confirm_overwrite
 
 DLC_CROP_LAYER_NAME = "DLC crop"
@@ -261,21 +263,11 @@ def _schedule_crop_refresh(panel, refresh_callback) -> None:
 
 
 def _detach_crop_autorefresh(panel) -> None:
-    prev_layer = getattr(panel, "_dlc_crop_refresh_layer", None)
-    prev_handler = getattr(panel, "_dlc_crop_refresh_handler", None)
-
-    if prev_layer is not None and prev_handler is not None:
-        try:
-            prev_layer.events.data.disconnect(prev_handler)
-        except Exception:
-            pass
-        try:
-            prev_layer.events.selected_data.disconnect(prev_handler)
-        except Exception:
-            pass
-
+    subscription = getattr(panel, "_dlc_crop_refresh_subscription", None)
+    if subscription is not None:
+        subscription.cancel()
     panel._dlc_crop_refresh_layer = None
-    panel._dlc_crop_refresh_handler = None
+    panel._dlc_crop_refresh_subscription = None
 
     timer = getattr(panel, "_dlc_crop_refresh_timer", None)
     if timer is not None:
@@ -287,42 +279,41 @@ def _detach_crop_autorefresh(panel) -> None:
 
 def sync_crop_layer_autorefresh(viewer, panel, refresh_callback) -> None:
     """
-    Keep a debounced data-change listener attached only to the dedicated DLC crop layer.
+    Keep a debounced refresh following the data of the dedicated DLC crop layer only.
 
     This is intentionally a no-op in all other contexts:
-    - no dedicated crop layer -> nothing connected
-    - same layer already connected -> nothing changes
-    - crop layer removed/replaced -> disconnect old, connect new
+    - no dedicated crop layer -> nothing subscribed
+    - same layer already followed -> nothing changes
+    - crop layer removed/replaced -> the old subscription ends, a new one starts
+
+    The edits come from the viewer's event bus (the adapter watches the layer's data);
+    the subscription is owned by the panel and ends with it.
     """
     current_layer = get_dlc_crop_layer(viewer)
     prev_layer = getattr(panel, "_dlc_crop_refresh_layer", None)
-    prev_handler = getattr(panel, "_dlc_crop_refresh_handler", None)
+    prev_subscription = getattr(panel, "_dlc_crop_refresh_subscription", None)
 
-    # Fast no-op path: already synced to the current dedicated crop layer
-    if current_layer is not None and prev_layer is current_layer and prev_handler is not None:
+    # Fast no-op path: already following the current dedicated crop layer
+    following = prev_subscription is not None and prev_subscription.active
+    if current_layer is not None and prev_layer is current_layer and following:
         return
 
-    # Disconnect previous listener if present
     _detach_crop_autorefresh(panel)
 
     if current_layer is None:
         return
 
-    def _on_crop_layer_change(event=None):
-        _schedule_crop_refresh(panel, refresh_callback)
+    panel_ref = weakref.ref(panel)
 
-    try:
-        current_layer.events.data.connect(_on_crop_layer_change)
-    except Exception:
-        return
+    def _on_crop_layer_change(_event) -> None:
+        live_panel = panel_ref()
+        if live_panel is not None:
+            _schedule_crop_refresh(live_panel, refresh_callback)
 
-    try:
-        current_layer.events.selected_data.connect(_on_crop_layer_change)
-    except Exception:
-        pass
-
+    panel._dlc_crop_refresh_subscription = event_bus(viewer).subscribe_layer(
+        current_layer, ("data",), _on_crop_layer_change, owner=panel
+    )
     panel._dlc_crop_refresh_layer = current_layer
-    panel._dlc_crop_refresh_handler = _on_crop_layer_change
 
 
 def _resolve_video_key(image_layer: Image, project_path: str, fallback_video_name: str | None = None) -> str | None:

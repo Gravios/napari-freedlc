@@ -25,6 +25,14 @@ from napari_deeplabcut.config.settings import DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CM
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.keypoints import build_color_cycles
 from napari_deeplabcut.core.project_paths import infer_dlc_project
+from napari_deeplabcut.events import (
+    ActiveLayerChanged,
+    FrameChanged,
+    LayerEdited,
+    LayerInserted,
+    LayerRemoved,
+    event_bus,
+)
 from napari_deeplabcut.ui.labels_and_dropdown import LabelPair
 
 logger = logging.getLogger(__name__)
@@ -438,6 +446,14 @@ class ColorSchemeResolver:
         return scheme
 
 
+#: what in a Points layer changes the legend
+_LEGEND_LAYER_KINDS = ("visible", "shown", "data", "properties", "current_properties")
+
+
+def _changes_the_legend(event: LayerEdited) -> bool:
+    return event.kind in _LEGEND_LAYER_KINDS
+
+
 class ColorSchemePanel(QWidget):
     """
     Dockable panel containing:
@@ -456,8 +472,6 @@ class ColorSchemePanel(QWidget):
         self.viewer = viewer
         self._last_scheme: dict[str, str] | None = None
         self._disposed = False
-        self._wired_layers: set[int] = set()
-        self._connections: list[tuple[object, object]] = []
 
         self._resolver = ColorSchemeResolver(
             viewer=viewer,
@@ -487,9 +501,8 @@ class ColorSchemePanel(QWidget):
         self._update_timer.timeout.connect(self._on_update_timeout)
 
         self._toggle.toggled.connect(self.schedule_update)
-        self.destroyed.connect(self._on_destroyed)
 
-        self._connect_viewer_events()
+        self._subscribe_to_events()
         self.schedule_update()
 
     @property
@@ -531,127 +544,50 @@ class ColorSchemePanel(QWidget):
         # Refresh once when shown again.
         self.schedule_update()
 
-    def _connect(self, emitter, callback) -> None:
-        """Connect and remember emitter/callback so we can disconnect later."""
-        try:
-            emitter.connect(callback)
-            self._connections.append((emitter, callback))
-        except Exception:
-            logger.debug("Failed to connect emitter=%r callback=%r", emitter, callback, exc_info=True)
-
-    def _disconnect_all(self) -> None:
-        """Best-effort disconnect of all remembered external emitters."""
-        while self._connections:
-            emitter, callback = self._connections.pop()
-            try:
-                emitter.disconnect(callback)
-            except Exception:
-                # Already disconnected / emitter gone / teardown race
-                pass
-
-    def _on_destroyed(self, *args) -> None:
-        """Mark disposed and disconnect from external emitters."""
-        self._disposed = True
-        try:
-            self._update_timer.stop()
-        except Exception:
-            pass
-        self._disconnect_all()
-        self._wired_layers.clear()
-
     def closeEvent(self, event):  # type: ignore[override]
         self._disposed = True
         try:
             self._update_timer.stop()
-        except Exception:
+        except RuntimeError:
             pass
-        self._disconnect_all()
+        event_bus(self.viewer).cancel_owned(self)
         super().closeEvent(event)
 
-    def _connect_viewer_events(self) -> None:
-        self._connect(self.viewer.layers.selection.events.active, self.schedule_update)
-        self._connect(self.viewer.layers.events.inserted, self._on_layers_changed)
-        self._connect(self.viewer.layers.events.removed, self._on_layers_removed)
-        self._connect(self.viewer.dims.events.current_step, self._on_current_step)
+    def _subscribe_to_events(self) -> None:
+        """What the legend follows, on the viewer's bus and owned by the panel.
 
+        The legend reads every Points layer (the active one, or the topmost with
+        categories), so the adapter watches each of them, not only managed keypoints.
+        """
+        bus = event_bus(self.viewer)
+        bus.subscribe(ActiveLayerChanged, self.schedule_update, owner=self)
+        bus.subscribe(LayerInserted, self._on_layer_inserted, owner=self)
+        bus.subscribe(LayerRemoved, self.schedule_update, owner=self)
+        bus.subscribe(FrameChanged, self._on_frame_changed, owner=self)
+        bus.subscribe(LayerEdited, self.schedule_update, owner=self, where=_changes_the_legend)
         for layer in list(self.viewer.layers):
-            self._maybe_wire_layer(layer)
+            self._watch(layer)
 
-    def _on_layers_changed(self, event=None) -> None:
+    def _watch(self, layer) -> None:
+        if isinstance(layer, Points):
+            event_bus(self.viewer).adapter.watch_layer(layer, kinds=_LEGEND_LAYER_KINDS)
+
+    def _on_layer_inserted(self, event: LayerInserted) -> None:
         if self._disposed:
             return
-
-        layer = None
-
-        try:
-            layer = event.value if event is not None else None
-        except Exception:
-            layer = None
-
-        if layer is None:
-            try:
-                layer = event.source[-1]
-            except Exception:
-                layer = None
-
-        self._maybe_wire_layer(layer)
+        self._watch(event.layer)
         self.schedule_update()
 
-    def _on_layers_removed(self, event=None) -> None:
-        if self._disposed:
-            return
-        # We don't try to disconnect per-layer emitters defensively here; just refresh.
-        self.schedule_update()
-
-    def _on_current_step(self, event=None) -> None:
+    def _on_frame_changed(self, event=None) -> None:
         """
         Frame-step updates only matter in ACTIVE mode.
 
         In CONFIG mode the legend reflects configured categories, not currently
         visible categories, so current_step should be a no-op.
         """
-        if self._disposed:
+        if self._disposed or not self._is_effectively_visible() or self.show_config_keypoints:
             return
-
-        if not self._is_effectively_visible():
-            return
-
-        if self.show_config_keypoints:
-            return
-
         self.schedule_update()
-
-    def _maybe_wire_layer(self, layer) -> None:
-        if self._disposed or not isinstance(layer, Points):
-            return
-
-        lid = id(layer)
-        if lid in self._wired_layers:
-            return
-
-        self._wired_layers.add(lid)
-
-        for event_name in ("visible", "data", "properties", "shown", "current_properties"):
-            try:
-                emitter = getattr(layer.events, event_name)
-            except AttributeError:
-                # Optional event depending on napari version; not a problem.
-                logger.debug(
-                    "Skipping unavailable Points event '%s' for layer=%r",
-                    event_name,
-                    getattr(layer, "name", layer),
-                )
-                continue
-            except Exception:
-                logger.debug(
-                    "Could not access Points event '%s' for layer=%r",
-                    event_name,
-                    getattr(layer, "name", layer),
-                    exc_info=True,
-                )
-                continue
-
-            self._connect(emitter, self.schedule_update)
 
     def schedule_update(self, event=None) -> None:
         """Debounced update to avoid refresh storms."""

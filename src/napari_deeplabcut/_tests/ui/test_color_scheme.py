@@ -391,3 +391,25 @@ def test_color_scheme_panel_delete_later_does_not_crash_on_pending_update(qtbot,
     qtbot.addWidget(panel)
     panel.schedule_update()
     qtbot.wait(50)
+
+
+def test_the_panel_follows_points_layers_added_after_it_opened(viewer, qtbot, monkeypatch):
+    from napari_deeplabcut.events import event_bus
+
+    updates = []
+    # patched on the class before the panel subscribes its methods
+    monkeypatch.setattr(
+        ColorSchemePanel, "schedule_update", lambda self, event=None: updates.append(type(event).__name__)
+    )
+    panel = ColorSchemePanel(viewer=viewer, get_color_mode=lambda: "bodypart", get_header_model=lambda md: None)
+    qtbot.addWidget(panel)
+    layer = viewer.add_points(np.zeros((2, 3)), name="late")
+    assert event_bus(viewer).adapter.is_watching(layer, "visible")
+    updates.clear()
+    layer.visible = False
+    assert updates == ["LayerEdited"]
+
+    panel.close()  # ends its subscriptions
+    updates.clear()
+    layer.visible = True
+    assert updates == []

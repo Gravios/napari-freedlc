@@ -844,3 +844,23 @@ def test_update_video_panel_context_no_image_layer(monkeypatch):
 
     cropping_mod.update_video_panel_context(viewer, panel)
     assert panel.text == "No active video/image layer."
+
+
+def test_the_crop_panel_refreshes_when_the_crop_layer_changes_and_lets_go_of_it(viewer, qtbot):
+    from qtpy.QtWidgets import QWidget
+
+    panel = QWidget()
+    qtbot.addWidget(panel)
+    refreshed = []
+    crop = cropping_mod.ensure_dlc_crop_layer(viewer)
+    cropping_mod.sync_crop_layer_autorefresh(viewer, panel, lambda: refreshed.append(1))
+    subscription = panel._dlc_crop_refresh_subscription
+    cropping_mod.sync_crop_layer_autorefresh(viewer, panel, lambda: refreshed.append(2))  # already following
+    assert panel._dlc_crop_refresh_subscription is subscription
+
+    crop.add_rectangles(np.array([[0, 0], [4, 4]]))
+    qtbot.waitUntil(lambda: refreshed == [1], timeout=1000)  # one debounced refresh for the burst
+
+    viewer.layers.remove(crop)
+    cropping_mod.sync_crop_layer_autorefresh(viewer, panel, lambda: refreshed.append(3))
+    assert not subscription.active and panel._dlc_crop_refresh_subscription is None

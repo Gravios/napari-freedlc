@@ -13,6 +13,15 @@ from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel
 from napari_deeplabcut.core.keypoints import build_color_cycles
+from napari_deeplabcut.events import (
+    ActiveLayerChanged,
+    LayerEdited,
+    LayerInserted,
+    LayerRemoved,
+    LayersReordered,
+    event_bus,
+    unwrap,
+)
 from napari_deeplabcut.utils.deprecations import deprecated
 
 T = TypeVar("T")
@@ -724,18 +733,6 @@ class PointsInteractionEvent:
     reasons: frozenset[str]
 
 
-def _iter_event_emitters(event_group: Any, names: tuple[str, ...]):
-    """
-    Yield (name, emitter) pairs for names that exist on an event group.
-    """
-    if event_group is None:
-        return
-    for name in names:
-        emitter = getattr(event_group, name, None)
-        if emitter is not None:
-            yield name, emitter
-
-
 def capture_points_state(
     layer: Points,
     *,
@@ -780,20 +777,15 @@ class PointsInteractionObserver:
     """
     Observe the active napari Points layer and emit coalesced interaction events.
 
-    Public / stable anchors used
-    ----------------------------
-    - viewer.layers.selection.events.active
-    - layer.selected_data.events.changed / active
-    - layer.selected_data.events.items_changed (if present; useful in practice)
-    - viewer.layers.events.inserted / removed / reordered (if present)
-
-    Notes
-    -----
-    This is intentionally conservative:
-    - it avoids private napari APIs
-    - it tolerates event-name differences by connecting only to emitters that exist
-    - it coalesces bursts of events into one callback using a QTimer
+    It follows the viewer's event bus: the active layer, layers inserted, removed or
+    reordered, and the selected points of the active Points layer (with
+    ``watch_content``, also its data, properties, current properties and mode), which
+    the bus's adapter watches on its behalf. Bursts of these are coalesced into one
+    callback with a QTimer; the callback's ``reasons`` say what happened.
     """
+
+    #: the layer changes reported as "content" when ``watch_content`` is set
+    CONTENT_KINDS = ("data", "properties", "current_properties", "mode")
 
     def __init__(
         self,
@@ -809,8 +801,7 @@ class PointsInteractionObserver:
         self.watch_content = watch_content
 
         self._active_layer: Points | None = None
-        self._viewer_connections: list[tuple[Any, Callable]] = []
-        self._layer_connections: list[tuple[Any, Callable]] = []
+        self._subscriptions: list[Any] = []
         self._pending_reasons: set[str] = set()
 
         self._timer = QTimer()
@@ -823,71 +814,48 @@ class PointsInteractionObserver:
 
     def install(self) -> None:
         """
-        Install the observer onto the viewer.
+        Start following the viewer.
         """
-        self._connect_viewer_events()
+        if self._subscriptions:
+            return
+        bus = event_bus(self.viewer)
+        self._subscriptions = [
+            bus.subscribe(ActiveLayerChanged, self._on_active_layer_changed, owner=self),
+            *(
+                bus.subscribe(event_type, self._on_layers_changed, owner=self)
+                for event_type in (LayerInserted, LayerRemoved, LayersReordered)
+            ),
+            bus.subscribe(LayerEdited, self._on_layer_edited, owner=self),
+        ]
         self._rebind_active_points_layer()
         self._schedule("install")
 
     def close(self) -> None:
         """
-        Disconnect all emitters and stop the timer.
+        Stop following the viewer and stop the timer.
         """
         self._timer.stop()
-        self._disconnect_all(self._layer_connections)
-        self._disconnect_all(self._viewer_connections)
+        for subscription in self._subscriptions:
+            subscription.cancel()
+        self._subscriptions = []
         self._active_layer = None
         self._pending_reasons.clear()
 
     # ------------------------------------------------------------------
-    # Internal connection helpers
+    # Following the active layer
     # ------------------------------------------------------------------
 
-    def _connect(self, emitter: Any, callback: Callable, bucket: list[tuple[Any, Callable]]) -> None:
-        emitter.connect(callback)
-        bucket.append((emitter, callback))
-
-    def _disconnect_all(self, bucket: list[tuple[Any, Callable]]) -> None:
-        while bucket:
-            emitter, callback = bucket.pop()
-            try:
-                emitter.disconnect(callback)
-            except Exception:
-                pass
-
-    def _connect_viewer_events(self) -> None:
-        # Active layer changes are the most important public hook.
-        active_emitter = getattr(self.viewer.layers.selection.events, "active", None)
-        if active_emitter is not None:
-            self._connect(active_emitter, self._on_active_layer_changed, self._viewer_connections)
-
-        layer_events = getattr(self.viewer.layers, "events", None)
-        for _name, emitter in _iter_event_emitters(layer_events, ("inserted", "removed", "reordered")):
-            self._connect(emitter, self._on_layers_changed, self._viewer_connections)
-
     def _rebind_active_points_layer(self) -> None:
-        self._disconnect_all(self._layer_connections)
-
         active = getattr(self.viewer.layers.selection, "active", None)
         if not isinstance(active, Points):
             self._active_layer = None
             return
 
         self._active_layer = active
-
-        # Primary selection hooks: Selection model events
-        selection = getattr(active, "selected_data", None)
-        selection_events = getattr(selection, "events", None)
-
-        for _name, emitter in _iter_event_emitters(selection_events, ("changed", "active", "items_changed")):
-            self._connect(emitter, self._on_selection_changed, self._layer_connections)
-
-        # Optional content hooks, useful for future history/versioning use cases.
-        if self.watch_content:
-            layer_events = getattr(active, "events", None)
-            for event_name in ("data", "properties", "current_properties", "mode"):
-                for _name, emitter in _iter_event_emitters(layer_events, (event_name,)):
-                    self._connect(emitter, self._on_content_changed, self._layer_connections)
+        kinds = ("selection", *self.CONTENT_KINDS) if self.watch_content else ("selection",)
+        adapter = event_bus(self.viewer).adapter
+        if adapter is not None:
+            adapter.watch_layer(active, kinds=kinds)
 
     # ------------------------------------------------------------------
     # Event handlers
@@ -902,11 +870,13 @@ class PointsInteractionObserver:
         self._rebind_active_points_layer()
         self._schedule("layers")
 
-    def _on_selection_changed(self, event=None) -> None:
-        self._schedule("selection")
-
-    def _on_content_changed(self, event=None) -> None:
-        self._schedule("content")
+    def _on_layer_edited(self, event: LayerEdited) -> None:
+        if self._active_layer is None or event.layer is not unwrap(self._active_layer):
+            return  # only the active layer's changes matter
+        if event.kind == "selection":
+            self._schedule("selection")
+        elif self.watch_content and event.kind in self.CONTENT_KINDS:
+            self._schedule("content")
 
     # ------------------------------------------------------------------
     # Coalescing

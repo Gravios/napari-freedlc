@@ -133,7 +133,6 @@ class InputPreferences:
         self._overrides: dict[str, tuple[str, ...]] = {}
         self._layouts: dict[str, Layout] = {}
         self._bindings: list[_Binding] = []
-        self._listeners: list[Callable[[], Callable[[], None] | None]] = []  # weak refs
         self._load()
 
     # ------------------------------------------------------------------ commands
@@ -267,33 +266,20 @@ class InputPreferences:
         self._bindings.append(record)
 
     def rebind_all(self) -> None:
-        """Re-bind every recorded binding to the current keys, then tell the listeners."""
+        """Re-bind every recorded binding to the current keys, then publish :class:`KeybindingsChanged`.
+
+        The event goes on the process-wide :func:`~napari_deeplabcut.events.app_bus`; dialogs
+        and tooltips that list keys subscribe to it.
+        """
+        # imported here: the events need Qt, which this module keeps out of its import (as napari)
+        from napari_deeplabcut.events import KeybindingsChanged, app_bus
+
         self._bindings = [record for record in self._bindings if record.provider() is not None]
         for record in reversed(self._bindings):  # release last-bound first, so restores unwind
             self._release(record)
         for record in self._bindings:
             self._attach(record)
-        self._listeners = [ref for ref in self._listeners if ref() is not None]
-        for ref in list(self._listeners):
-            listener = ref()
-            if listener is None:
-                continue
-            try:
-                listener()
-            except Exception:  # e.g. a widget already deleted on the Qt side
-                logger.debug("An input-preferences listener failed", exc_info=True)
-
-    def add_listener(self, listener: Callable[[], None]) -> None:
-        """Call ``listener`` after the keys change (dialogs, tooltips).
-
-        A bound method is held weakly, so a closed widget is not kept alive by it.
-        """
-        ref = weakref.WeakMethod(listener) if hasattr(listener, "__self__") else (lambda: listener)
-        if all(existing() != listener for existing in self._listeners):
-            self._listeners.append(ref)
-
-    def remove_listener(self, listener: Callable[[], None]) -> None:
-        self._listeners = [ref for ref in self._listeners if ref() is not None and ref() != listener]
+        app_bus().publish(KeybindingsChanged())
 
     def _attach(self, record: _Binding) -> None:
         provider = record.provider()

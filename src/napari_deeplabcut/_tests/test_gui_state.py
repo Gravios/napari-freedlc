@@ -194,8 +194,10 @@ def test_a_removed_layers_menu_stops_hearing_frame_changes_at_once(
     qtbot.wait(50)
     menu_a = controls._menus[controls._layer_to_menu[a]]
     menu_b = controls._menus[controls._layer_to_menu[b]]
+    # the menu hears frames (from Keypoint controls) and its layer's chosen keypoint (its own)
     owned = [s for s in controls.bus.subscriptions() if s.owner_ref and s.owner_ref() is menu_a]
-    assert [s.event_type for s in owned] == [FrameChanged]
+    assert sorted(s.event_type.__name__ for s in owned) == ["FrameChanged", "LayerEdited"]
+    owned = [s for s in owned if s.event_type is FrameChanged]
 
     resets.clear()
     viewer.dims.set_current_step(0, 1)
@@ -205,3 +207,20 @@ def test_a_removed_layers_menu_stops_hearing_frame_changes_at_once(
     resets.clear()
     viewer.dims.set_current_step(0, 2)
     assert menu_a not in resets and menu_b in resets and not owned[0].active
+
+
+def test_only_edits_of_managed_keypoint_layers_need_saving(
+    viewer, keypoint_controls, qtbot, tmp_path_factory, fake_keypoints
+):
+    controls = keypoint_controls
+    keypoint_layer = _open(viewer, tmp_path_factory, fake_keypoints, "a")
+    plain = viewer.add_points(np.zeros((2, 3)), name="plain")  # watched by the legend, not managed
+    controls._is_saved = True
+    plain.data = plain.data + 1.0
+    plain.selected_data = {0}
+    viewer.layers.selection.active = keypoint_layer
+    keypoint_layer.selected_data = {0}  # a selection is not an edit
+    assert controls._is_saved
+
+    keypoint_layer.data = keypoint_layer.data + 1.0
+    assert not controls._is_saved

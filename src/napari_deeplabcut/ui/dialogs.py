@@ -33,10 +33,10 @@ from qtpy.QtWidgets import (
 )
 
 import napari_deeplabcut.core.io as io
-from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.config.keybinds import iter_shortcuts
 from napari_deeplabcut.config.models import OverwriteConflictReport
 from napari_deeplabcut.config.settings import get_overwrite_confirmation_enabled
+from napari_deeplabcut.events import ActiveLayerChanged, KeybindingsChanged, app_bus, event_bus
 from napari_deeplabcut.ui.input_prefs_dialog import InputPreferencesDialog
 
 # from napari_deeplabcut.core.dataframes import summarize_keypoint_conflicts
@@ -182,7 +182,6 @@ class Shortcuts(QDialog):
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.viewer = viewer
         self._rows: list[ShortcutRow] = []
-        self._active_event_emitter = None
 
         self.setWindowTitle("Keyboard shortcuts")
         self.resize(720, 560)
@@ -234,17 +233,16 @@ class Shortcuts(QDialog):
         footer.addStretch(1)
         footer.addWidget(customize)
         root.addLayout(footer)
-        input_preferences().add_listener(self._rebuild_rows)
 
-        # Live updates as the active layer changes
+        # live updates: the keys change in the preferences, the active layer in the viewer
+        app_bus().subscribe(KeybindingsChanged, self._rebuild_rows, owner=self)
         if self.viewer is not None:
-            self._active_event_emitter = self.viewer.layers.selection.events.active
-            self._active_event_emitter.connect(self._refresh_availability)
+            event_bus(self.viewer).subscribe(ActiveLayerChanged, self._refresh_availability, owner=self)
 
     def _open_preferences(self) -> None:
         InputPreferencesDialog(self).show()
 
-    def _rebuild_rows(self) -> None:
+    def _rebuild_rows(self, event=None) -> None:
         """The keys changed in the preferences: list the new ones."""
         while self._content_layout.count():
             item = self._content_layout.takeAt(0)
@@ -255,15 +253,9 @@ class Shortcuts(QDialog):
         self._refresh_availability()
 
     def closeEvent(self, event):
-        input_preferences().remove_listener(self._rebuild_rows)
-        emitter = getattr(self, "_active_event_emitter", None)
-        if emitter is not None:
-            try:
-                emitter.disconnect(self._refresh_availability)
-            except (TypeError, RuntimeError, ValueError):
-                pass
-            self._active_event_emitter = None
-
+        app_bus().cancel_owned(self)
+        if self.viewer is not None:
+            event_bus(self.viewer).cancel_owned(self)
         super().closeEvent(event)
 
     def _find_tracking_dock(self):

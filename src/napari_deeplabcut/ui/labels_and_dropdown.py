@@ -26,6 +26,7 @@ from qtpy.QtWidgets import (
 
 from napari_deeplabcut.config.keybinds import dropdown_skip_keys
 from napari_deeplabcut.core import keypoints
+from napari_deeplabcut.events import event_bus
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +99,8 @@ class KeypointsDropdownMenu(QWidget):
     ):
         super().__init__(parent)
         self.store = store
-        self.store.layer.events.current_properties.connect(self.update_menus)
+        # the menus follow the keypoint chosen on the layer (current_properties)
+        event_bus(store.viewer).subscribe_layer(store.layer, ("current_properties",), self.update_menus, owner=self)
         self._locked = False
 
         self.id2label: dict[str, list[str]] = defaultdict(list)

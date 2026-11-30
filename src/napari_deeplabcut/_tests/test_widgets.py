@@ -29,7 +29,11 @@ def test_guess_continuous():
     import numpy as np
     from napari.layers.utils import color_manager
 
-    # Patch is applied during KeypointControls init (or import-time depending on your setup)
+    from napari_deeplabcut.napari_compat import patch_color_manager_guess_continuous
+
+    # KeypointControls applies the patch when it opens; apply it here so the test does not
+    # depend on another test having opened them first
+    patch_color_manager_guess_continuous()
     # Expect float -> continuous
     assert color_manager.guess_continuous(np.array([0.0]))
     # Expect object/categorical -> NOT continuous
@@ -182,12 +186,10 @@ def test_keypoints_dropdown_menu_updates_from_store_current_properties(store, qt
     id_menu = widget.menus.get("id")
     label_menu = widget.menus["label"]
 
-    # Pick a valid keypoint (label/id pair) and set it as current
+    # Pick a valid keypoint (label/id pair) and set it as current: the layer's
+    # current_properties change reaches the menus through the bus
     target = store._keypoints[min(2, len(store._keypoints) - 1)]
     store.current_keypoint = target
-
-    # Simulate event callback
-    widget.update_menus(event=None)
 
     if id_menu:
         assert id_menu.currentText() == target.id

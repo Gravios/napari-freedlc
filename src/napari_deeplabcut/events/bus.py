@@ -1,6 +1,7 @@
 """The event bus: publish typed events, subscribe by type, with owner-scoped lifetimes.
 
-One bus per viewer (:func:`event_bus`). It is a QObject with a single ``published``
+One bus per viewer (:func:`event_bus`), and one for the process (:func:`app_bus`) for
+facts that belong to no viewer. A bus is a QObject with a single ``published``
 signal, and every subscription is a small QObject connected to it. Qt then gives
 **ordering and threading**: delivery is synchronous, in subscription order, when an
 event is published on the GUI thread, and queued onto the GUI thread when a worker
@@ -12,8 +13,10 @@ gone: a plain Python object (a layer) once it is garbage collected, a Qt object
 drops the subscription then, in ordinary code. Subscriptions are deliberately *not*
 Qt children of their owner: that would run Python from inside Qt destructors,
 which happen during Python's garbage collection when the owner is collected, and
-PyQt6 crashes there. :meth:`EventBus.cancel_owned` ends an owner's subscriptions at
-once (a widget about to be deleted).
+PyQt6 crashes there. A handler that is a bound method of its owner is held weakly
+too, so subscribing ``owner.refresh`` does not keep the owner alive.
+:meth:`EventBus.cancel_owned` ends an owner's subscriptions at once (a widget about
+to be deleted).
 
 Options per subscription:
 
@@ -35,11 +38,11 @@ from typing import Any, TypeVar
 
 from qtpy.QtCore import QObject, QTimer, Signal
 
-from .types import Event
+from .types import Event, LayerEdited
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["EventBus", "Subscription", "event_bus", "unwrap"]
+__all__ = ["EventBus", "Subscription", "app_bus", "event_bus", "unwrap"]
 
 E = TypeVar("E", bound=Event)
 
@@ -70,7 +73,10 @@ class Subscription(QObject):
     ) -> None:
         super().__init__(None)  # no Qt parent: the bus keeps it, the owner is watched weakly
         self.event_type = event_type
-        self.handler = handler
+        if owner is not None and getattr(handler, "__self__", None) is owner:
+            self._handler = weakref.WeakMethod(handler)  # owner.method: do not keep the owner alive
+        else:
+            self._handler = lambda: handler
         self.where = where
         self.debounce_ms = debounce_ms
         self._bus_ref = weakref.ref(bus)
@@ -84,6 +90,11 @@ class Subscription(QObject):
             self._timer.setSingleShot(True)
             self._timer.timeout.connect(self._flush)
         bus.published.connect(self._deliver)
+
+    @property
+    def handler(self) -> Callable[[Any], Any] | None:
+        """The handler, or None once it was a method of an owner that is gone."""
+        return self._handler()
 
     @property
     def active(self) -> bool:
@@ -145,8 +156,12 @@ class Subscription(QObject):
         self._call(event)
 
     def _call(self, event: Event) -> None:
+        handler = self.handler
+        if handler is None:
+            self.cancel()
+            return
         try:
-            self.handler(event)
+            handler(event)
         except Exception:
             self._report(event, "handler")
 
@@ -168,6 +183,7 @@ class EventBus(QObject):
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._subscriptions: dict[int, Subscription] = {}  # keeps subscriptions without a Qt parent alive
+        self.adapter = None  # a viewer's bus gets its NapariEventAdapter here (see event_bus)
 
     def publish(self, event: Event) -> None:
         if not isinstance(event, Event):
@@ -191,6 +207,32 @@ class EventBus(QObject):
         subscription = Subscription(self, event_type, handler, owner=owner, where=where, debounce_ms=debounce_ms)
         self._subscriptions[id(subscription)] = subscription
         return subscription
+
+    def subscribe_layer(
+        self,
+        layer: Any,
+        kinds: tuple[str, ...],
+        handler: Callable[[LayerEdited], Any],
+        *,
+        owner: Any = None,
+        where: Callable[[LayerEdited], bool] | None = None,
+        debounce_ms: int | None = None,
+    ) -> Subscription:
+        """Call ``handler`` for these ``kinds`` of :class:`LayerEdited` of one ``layer``.
+
+        The adapter is asked to watch those kinds. The layer is held weakly: following a
+        layer does not keep it alive, and once it is gone nothing more is delivered.
+        """
+        if self.adapter is None:
+            raise RuntimeError("this bus has no napari adapter: subscribe_layer needs a viewer's bus")
+        self.adapter.watch_layer(layer, kinds=tuple(kinds))
+        layer_ref = weakref.ref(unwrap(layer))
+        wanted = frozenset(kinds)
+
+        def accept(event: LayerEdited) -> bool:
+            return event.kind in wanted and event.layer is layer_ref() and (where is None or where(event))
+
+        return self.subscribe(LayerEdited, handler, owner=owner, where=accept, debounce_ms=debounce_ms)
 
     def subscriptions(self) -> list[Subscription]:
         """The live subscriptions; ones whose owner is gone are dropped here."""
@@ -226,6 +268,15 @@ def _weak_or_none(obj: Any):
 
 # ----------------------------------------------------------------------------- per viewer
 _buses: dict[int, EventBus] = {}
+_app_bus: EventBus | None = None
+
+
+def app_bus() -> EventBus:
+    """The process-wide bus, for facts that belong to no viewer (the keyboard shortcuts)."""
+    global _app_bus
+    if _app_bus is None:
+        _app_bus = EventBus()
+    return _app_bus
 
 
 def event_bus(viewer: Any) -> EventBus:
