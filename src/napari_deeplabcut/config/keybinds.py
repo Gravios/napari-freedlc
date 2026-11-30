@@ -500,7 +500,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         overwrite=True,
     ),
     ShortcutSpec(
-        keys=("A",),
+        keys=("A", "Ctrl+Space"),
         id="navigation.prev_frame",
         action=ShortcutAction.PREV_FRAME,
         get_callback=_prev_frame,
@@ -510,7 +510,7 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         overwrite=True,
     ),
     ShortcutSpec(
-        keys=("D",),
+        keys=("D", "Space"),
         id="navigation.next_frame",
         action=ShortcutAction.NEXT_FRAME,
         get_callback=_next_frame,

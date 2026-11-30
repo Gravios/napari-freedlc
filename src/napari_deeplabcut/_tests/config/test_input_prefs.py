@@ -35,11 +35,11 @@ def test_keys_are_spelled_the_napari_way():
 
 def test_only_changes_from_the_defaults_are_stored_and_they_persist(input_prefs):
     prefs = input_prefs
-    assert prefs.effective_keys("navigation.next_frame") == ("D",)
+    assert prefs.effective_keys("navigation.next_frame") == ("D", "Space")
     prefs.set_bindings(
         {
             "navigation.next_frame": ["Right", "l"],  # rebound
-            "navigation.prev_frame": ["A"],  # its default: not an override
+            "navigation.prev_frame": ["A", "Ctrl+Space"],  # its default: not an override
             "navigation.next_keypoint": [],  # unbound
             "display.cycle_color_mode": ["G", "H", "J"],  # only two keys are kept
             "no.such.command": ["X"],  # dropped
@@ -52,12 +52,12 @@ def test_only_changes_from_the_defaults_are_stored_and_they_persist(input_prefs)
         "display.cycle_color_mode": ("G", "H"),
         "annotation.cycle_label_mode": (),
     }
-    assert prefs.effective_keys("navigation.prev_frame") == ("A",)
+    assert prefs.effective_keys("navigation.prev_frame") == ("A", "Ctrl+Space")
 
     again = InputPreferences(keybinds.all_commands(), store=prefs._store)  # a new session
     assert again.overrides() == prefs.overrides()
     again.reset_all()
-    assert again.overrides() == {} and again.effective_keys("navigation.next_frame") == ("D",)
+    assert again.overrides() == {} and again.effective_keys("navigation.next_frame") == ("D", "Space")
 
 
 def test_unreadable_stored_preferences_fall_back_to_the_defaults():
@@ -70,7 +70,9 @@ def test_unreadable_stored_preferences_fall_back_to_the_defaults():
 
 def test_layouts_are_saved_renamed_deleted_and_shared_as_files(input_prefs, tmp_path):
     prefs = input_prefs
-    prefs.save_layout(Layout("Left hand", {"navigation.next_frame": ["F"], "navigation.prev_frame": ["A"]}, "WASD"))
+    prefs.save_layout(
+        Layout("Left hand", {"navigation.next_frame": ["F"], "navigation.prev_frame": ["A", "Ctrl+Space"]}, "WASD")
+    )
     assert prefs.layouts()["Left hand"].bindings == {"navigation.next_frame": ("F",)}  # the diff only
     prefs.rename_layout("Left hand", "Lefty")
     assert list(prefs.layouts()) == ["Lefty"]
@@ -165,7 +167,7 @@ def test_the_keypoint_dropdown_passes_on_the_plain_letter_shortcuts(input_prefs)
 
 def test_shortcut_listing_and_tracking_tooltips_follow_the_preferences(input_prefs):
     listed = {spec.id: spec.keys for spec in keybinds.iter_shortcuts()}
-    assert listed["navigation.next_frame"] == ("D",)
+    assert listed["navigation.next_frame"] == ("D", "Space")
     input_prefs.set_bindings({"navigation.next_frame": ["Right"], "tracking.forward": []})
     listed = {spec.id: spec.keys for spec in keybinds.iter_shortcuts()}
     assert listed["navigation.next_frame"] == ("Right",)

@@ -371,3 +371,22 @@ def test_clicking_stacked_markers_again_selects_the_next_one_under_the_cursor(vi
         picked.append(selected)
     assert set(picked[:3]) == stacked and picked[3] == picked[0]  # each in turn, then round again
     assert picked[0] == max(stacked)  # the top one first
+
+
+def test_space_steps_a_frame_forward_and_ctrl_space_back(viewer, labeled):
+    from napari.utils.key_bindings import coerce_keybinding
+
+    def press(key):
+        binding = coerce_keybinding(key)
+        callback = next(cb for kb, cb in unwrap(viewer).keymap.items() if coerce_keybinding(kb) == binding)
+        result = callback(unwrap(viewer))
+        if hasattr(result, "__next__"):  # held: one step, then released
+            for _ in result:
+                pass
+
+    viewer.dims.set_current_step(0, 2)
+    press("Space")
+    assert viewer.dims.current_step[0] == 3
+    press("Ctrl+Space")
+    press("Ctrl+Space")
+    assert viewer.dims.current_step[0] == 1

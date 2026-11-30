@@ -198,7 +198,7 @@ A keypoint layer is labeled without switching modes. The shipped mouse bindings
 | middle click on a marker | delete it and make its keypoint the current one: the next `Alt` + click places it again |
 | `Ctrl` + left drag | pan |
 | scroll wheel | the keypoint to label next: down for the next, up for the previous |
-| `Ctrl` + scroll wheel | zoom, about the cursor (napari scrolls frames with it on other layers; `A`/`D` step frames here) |
+| `Ctrl` + scroll wheel | zoom, about the cursor (napari scrolls frames with it on other layers; `D` or `Space` / `A` or `Ctrl` + `Space` step frames here) |
 
 The marker under the cursor is highlighted, so it is clear which one a click, drag
 or middle click will take. A trackpad pinch zooms as in napari, and so does a wheel

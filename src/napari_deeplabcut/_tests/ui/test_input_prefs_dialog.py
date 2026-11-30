@@ -43,7 +43,7 @@ def test_napari_cannot_bind_plus(qapp):
 
 def test_the_fields_show_the_current_keys_and_a_pressed_key_is_captured(dialog, qtbot, input_prefs):
     row = _row(dialog, "navigation.next_frame")
-    assert row.keys() == ("D",) and not _apply_enabled(dialog)
+    assert row.keys() == ("D", "Space") and not _apply_enabled(dialog)
     row.slots[1].edit.setFocus()
     qtbot.keyClick(row.slots[1].edit, Qt.Key.Key_Right)
     assert row.keys() == ("D", "Right") and _apply_enabled(dialog)
@@ -68,7 +68,7 @@ def test_reset_restores_the_shipped_keys_and_then_unbinds(dialog):
     row.reset_button.click()
     assert row.keys() == () and row.reset_button.text() == "Reset"
     row.reset_button.click()
-    assert row.keys() == ("A",) and row.reset_button.text() == "Unbind"
+    assert row.keys() == ("A", "Ctrl+Space") and row.reset_button.text() == "Unbind"
 
 
 def test_restore_defaults_and_cancel_leave_the_preferences_alone(dialog, input_prefs):
@@ -76,7 +76,7 @@ def test_restore_defaults_and_cancel_leave_the_preferences_alone(dialog, input_p
     dialog.load_current()
     assert _row(dialog, "navigation.next_frame").keys() == ("F",)
     dialog.buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).click()
-    assert _row(dialog, "navigation.next_frame").keys() == ("D",) and _apply_enabled(dialog)
+    assert _row(dialog, "navigation.next_frame").keys() == ("D", "Space") and _apply_enabled(dialog)
     dialog.reject()
     assert input_prefs.overrides() == {"navigation.next_frame": ("F",)}
 
@@ -86,12 +86,12 @@ def test_layouts_save_load_rename_delete_and_travel_as_files(dialog, input_prefs
     _row(dialog, "navigation.next_frame").slots[0].set_key("F", notify=True)
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("Lefty", True))
     dialog.save_as_layout()
-    assert input_prefs.layouts()["Lefty"].bindings == {"navigation.next_frame": ("F",)}
+    assert input_prefs.layouts()["Lefty"].bindings == {"navigation.next_frame": ("F", "Space")}
     assert dialog.layout_combo.currentText() == "Lefty" and dialog.rename_button.isEnabled()
 
     dialog.restore_defaults()
     dialog.load_selected_layout()
-    assert _row(dialog, "navigation.next_frame").keys() == ("F",)
+    assert _row(dialog, "navigation.next_frame").keys() == ("F", "Space")
 
     path = tmp_path / "lefty.toml"
     dialog.export_layout_file(str(path))
@@ -103,7 +103,7 @@ def test_layouts_save_load_rename_delete_and_travel_as_files(dialog, input_prefs
     assert not dialog.rename_button.isEnabled()
 
     dialog.import_layout_file(str(path))
-    assert input_prefs.layouts()["Lefty"].bindings == {"navigation.next_frame": ("F",)}
+    assert input_prefs.layouts()["Lefty"].bindings == {"navigation.next_frame": ("F", "Space")}
 
 
 def test_importing_keys_for_unknown_commands_says_so(dialog, input_prefs, monkeypatch, tmp_path):
