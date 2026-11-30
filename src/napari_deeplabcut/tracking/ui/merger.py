@@ -21,6 +21,7 @@ from qtpy.QtWidgets import (
 )
 
 from ...core.layer_versioning import mark_layer_presentation_changed
+from ...core.layers import apply_bodypart_sizes
 from ...tracking.core.merge import (
     TrackingMergePolicy,
     TrackingMergePreview,
@@ -682,6 +683,7 @@ class TrackingMergeWorkflow:
         try:
             target.data = new_data
             target.features = new_features
+            apply_bodypart_sizes(target)  # napari resized the per-point sizes from the end
             self.viewer.layers.selection.active = target
             mark_layer_presentation_changed(target)
         except Exception as e:

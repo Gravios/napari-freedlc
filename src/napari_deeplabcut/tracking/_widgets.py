@@ -38,6 +38,7 @@ from napari_deeplabcut.config.settings import TRACKING_SHORTCUTS_ENABLED
 from napari_deeplabcut.core.keypoints import KeypointStore
 from napari_deeplabcut.core.layer_lifecycle import get_or_create_layer_manager
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
+from napari_deeplabcut.core.layers import apply_bodypart_sizes
 from napari_deeplabcut.events import (
     FrameChanged,
     KeybindingsChanged,
@@ -820,6 +821,7 @@ class TrackingControls(ViewerSingletonWidget):
         try:
             active.data = new_data
             active.features = new_features
+            apply_bodypart_sizes(active)  # napari resized the per-point sizes from the end
             self._viewer.layers.selection.active = active
             mark_layer_presentation_changed(active)
         except Exception as e:

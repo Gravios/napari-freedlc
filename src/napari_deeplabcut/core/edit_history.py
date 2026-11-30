@@ -41,7 +41,7 @@ from napari_deeplabcut.events import event_bus
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Action", "EditHistory", "MAX_BYTES", "MAX_STEPS", "history_of", "install_edit_history"]
+__all__ = ["Action", "EditHistory", "MAX_BYTES", "MAX_STEPS", "history_of", "install_edit_history", "not_an_edit"]
 
 MAX_STEPS = 200
 MAX_BYTES = 512 * 1024**2
@@ -103,6 +103,21 @@ def history_of(layer) -> EditHistory | None:
         return _by_layer.get(layer)
     except TypeError:  # not weak-referenceable
         return None
+
+
+@contextmanager
+def not_an_edit(layer):
+    """Changes to ``layer`` made inside are not edits (the plugin remapping its frames, say).
+
+    The history takes the result as the layer's starting point, so undoing never goes
+    back past it.
+    """
+    history = history_of(layer)
+    if history is None:
+        yield
+        return
+    with history.paused():
+        yield
 
 
 def install_edit_history(layer: Points, *, viewer) -> EditHistory:
@@ -301,8 +316,11 @@ class EditHistory:
 
 
 def _restore(layer: Points, state: _State) -> None:
+    from napari_deeplabcut.core.layers import apply_bodypart_sizes
+
     layer.selected_data = set()
     layer.data = state.data.copy()
-    # after the data: napari resets the features when the data is set
+    # after the data: napari resizes the features (and sizes, colors) from the end
     layer.features = state.features.copy()
     layer.refresh_colors(update_color_mapping=False)
+    apply_bodypart_sizes(layer)  # the sizes follow the rows' bodyparts again (no-op without any)

@@ -28,6 +28,7 @@ from qtpy.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QWidget
 
 from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
+from napari_deeplabcut.core.layers import apply_bodypart_sizes
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
@@ -95,6 +96,7 @@ def show_frame_proposals(viewer, annotation: WorkspaceAnnotation, names) -> Poin
     existing.data = data
     existing.features = features
     existing.refresh_colors(update_color_mapping=False)
+    apply_bodypart_sizes(existing)  # napari resized the per-point sizes from the end
     mark_layer_presentation_changed(existing)
     return existing
 

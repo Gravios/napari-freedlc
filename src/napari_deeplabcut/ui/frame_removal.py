@@ -80,12 +80,34 @@ class _File:
             self.path.write_bytes(self.data)
 
 
+#: per-point arrays napari resizes from the end when a layer's data changes length
+_STYLES = ("size", "border_width", "symbol", "shown")
+
+
+def _styles(layer: Points) -> dict[str, np.ndarray]:
+    n = len(layer.data)
+    out = {}
+    for name in _STYLES:
+        values = np.asarray(getattr(layer, name, None))
+        if values.ndim >= 1 and len(values) == n:
+            out[name] = values.copy()
+    return out
+
+
+def _set_styles(layer: Points, styles: dict[str, np.ndarray]) -> None:
+    for name, values in styles.items():
+        if len(values) == len(layer.data):
+            setattr(layer, name, values)
+
+
 @dataclass(frozen=True)
 class _PointsBefore:
     layer: weakref.ref
     data: np.ndarray
     features: pd.DataFrame
     paths: list
+    keep: np.ndarray  # the rows that stayed
+    removed_styles: dict  # the per-point styles of the rows that went
 
 
 class FrameRemoval:
@@ -102,6 +124,8 @@ class FrameRemoval:
         self._rows: dict[Path, pd.DataFrame] = {}  # table file -> the rows removed from it
         self._image: tuple[weakref.ref, object, list] | None = None  # layer, data, paths before
         self._points: list[_PointsBefore] = []
+        self._index: int | None = None  # the frame's position in the open layers
+        self._entry: str | None = None  # its entry in their ``paths`` metadata
 
     def __repr__(self) -> str:
         return f"FrameRemoval({self.annotation.video_id}, {self.name})"
@@ -170,6 +194,7 @@ class FrameRemoval:
         index = frame_index(anchor, self.name) if anchor is not None else None
         if index is None:
             return None
+        self._index, self._entry = index, str((anchor.metadata.get("paths") or [])[index])
 
         self._image = None
         if image is not None:
@@ -177,8 +202,9 @@ class FrameRemoval:
             self._image = (weakref.ref(image), image.data, paths)
             data = image.data
             join = np.concatenate if isinstance(data, np.ndarray) else _dask_concatenate
-            image.data = join([data[:index], data[index + 1 :]], axis=0)
+            # the paths first: listeners to the data count the frames by them
             image.metadata["paths"] = paths[:index] + paths[index + 1 :]
+            image.data = join([data[:index], data[index + 1 :]], axis=0)
             if self._on_frames_changed is not None:
                 self._on_frames_changed(image)
 
@@ -186,16 +212,27 @@ class FrameRemoval:
         for layer in layers:
             paths = list(layer.metadata.get("paths") or [])
             data, features = np.asarray(layer.data), layer.features
-            self._points.append(_PointsBefore(weakref.ref(layer), data.copy(), features.copy(), paths))
             frames = data[:, 0].astype(int) if len(data) else np.zeros(0, int)
             keep = frames != index
+            styles = _styles(layer)
+            self._points.append(
+                _PointsBefore(
+                    weakref.ref(layer),
+                    data.copy(),
+                    features.copy(),
+                    paths,
+                    keep,
+                    {name: values[~keep] for name, values in styles.items()},
+                )
+            )
             shifted = data[keep].copy()
             shifted[:, 0] -= (frames[keep] > index).astype(shifted.dtype)
             kept_features = features[keep].reset_index(drop=True)  # read before the data is set
             layer.selected_data = set()
+            layer.metadata["paths"] = paths[:index] + paths[index + 1 :]
             layer.data = shifted
             layer.features = kept_features
-            layer.metadata["paths"] = paths[:index] + paths[index + 1 :]
+            _set_styles(layer, {name: values[keep] for name, values in styles.items()})
             layer.refresh_colors(update_color_mapping=False)
             mark_layer_presentation_changed(layer)
 
@@ -209,18 +246,54 @@ class FrameRemoval:
             ref, data, paths = self._image
             image = ref()
             if image is not None:
-                image.data = data
                 image.metadata["paths"] = list(paths)
+                image.data = data
                 if self._on_frames_changed is not None:
                     self._on_frames_changed(image)
         for before in self._points:
             layer = before.layer()
             if layer is None:
                 continue
+            kept = _styles(layer)  # the rows that stayed, as they are now (a size changed since stays)
             layer.selected_data = set()
+            layer.metadata["paths"] = list(before.paths)
             layer.data = before.data.copy()
             layer.features = before.features.copy()
-            layer.metadata["paths"] = list(before.paths)
+            styles = {}
+            for name, removed in before.removed_styles.items():
+                now = kept.get(name)
+                if now is None or len(now) != int(before.keep.sum()):
+                    continue
+                full = np.empty(len(before.keep), dtype=np.result_type(now, removed))
+                full[before.keep], full[~before.keep] = now, removed
+                styles[name] = full
+            _set_styles(layer, styles)
+            layer.refresh_colors(update_color_mapping=False)
+            mark_layer_presentation_changed(layer)
+        self._make_room_in_later_layers()
+
+    def _make_room_in_later_layers(self) -> None:
+        """Give the frame back its place in the video's layers opened after the removal.
+
+        A proposals layer added since (Label frame with fdlc) was read without the
+        frame: its later frames move down one and its ``paths`` get the frame again.
+        """
+        viewer = self._viewer()
+        if viewer is None or self._index is None:
+            return
+        restored = {id(before.layer()) for before in self._points}
+        for file_name in (LABELS_FILE, PROPOSALS_FILE):
+            layer = points_layer_of(viewer, self.annotation, file_name)
+            if layer is None or id(layer) in restored or frame_index(layer, self.name) is not None:
+                continue
+            paths = list(layer.metadata.get("paths") or [])
+            data = np.array(layer.data, copy=True)
+            if len(data):
+                data[:, 0] += (data[:, 0] >= self._index).astype(data.dtype)
+            features = layer.features.copy()  # read before the data is set
+            layer.metadata["paths"] = paths[: self._index] + [self._entry] + paths[self._index :]
+            layer.data = data
+            layer.features = features
             layer.refresh_colors(update_color_mapping=False)
             mark_layer_presentation_changed(layer)
 

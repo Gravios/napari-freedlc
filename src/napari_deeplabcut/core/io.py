@@ -643,7 +643,7 @@ def write_hdf(path: str, data, attributes: dict) -> list[str]:
         guarantee_multiindex_rows(df_out)
     except Exception:
         pass
-    df_out.sort_index(inplace=True)
+    df_out = df_out.sort_index()
 
     # Restore canonical on-disk DLC header shape from the header.
     is_ma_project = _resolve_multianimalproject_for_write(

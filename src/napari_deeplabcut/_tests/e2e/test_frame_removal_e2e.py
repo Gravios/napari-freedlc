@@ -53,6 +53,25 @@ def _rows(path):
     return pd.read_parquet(path) if path.is_file() else pd.DataFrame(columns=["image"])
 
 
+def test_opening_the_video_leaves_nothing_to_undo(video):
+    from napari_deeplabcut.core.edit_history import history_of
+
+    _, _, labels, *_ = video
+    assert not history_of(labels).can_undo  # remapping the layers to the frames is not an edit
+
+
+def test_markers_keep_their_own_sizes_through_a_removal_and_its_undo(viewer, video):
+    folder, image, labels, *_ = video
+    labels.size = np.arange(1.0, len(labels.data) + 1)  # a size of its own for every marker
+    before = np.asarray(labels.size).copy()
+    viewer.dims.set_current_step(0, 0)  # img0002: the first rows
+    _press(labels, "Delete")
+    np.testing.assert_array_equal(np.asarray(labels.size), before[3:])  # not the first rows' sizes
+    labels.size = np.asarray(labels.size) * 2  # changed since: kept on undo
+    _press(labels, "Ctrl+Z")
+    np.testing.assert_array_equal(np.asarray(labels.size), [*before[:3], *(before[3:] * 2)])
+
+
 def test_delete_removes_the_frame_files_rows_and_layer_frame(viewer, keypoint_controls, video):
     folder, image, labels, proposals, asked, _ = video
     original_bytes = (folder / "frames" / "original" / GONE).read_bytes()
@@ -146,3 +165,21 @@ def test_saving_after_a_removal_keeps_each_label_on_its_image(viewer, keypoint_c
     saved = placed(folder / "labels.parquet")[["x", "y"]]
     pd.testing.assert_frame_equal(saved, expected, check_dtype=False)
     assert GONE not in set(pd.read_parquet(folder / "labels.parquet")["image"])
+
+
+def test_undo_makes_room_in_a_proposals_layer_opened_after_the_removal(viewer, video):
+    from napari.layers import Layer
+
+    from napari_deeplabcut.core.workspace_annotations import find_workspace_annotation
+    from napari_deeplabcut.core.workspace_reader import read_proposals_layer
+
+    folder, image, labels, proposals, *_ = video
+    _press(labels, "Delete")  # img0007 goes
+    viewer.layers.remove(proposals)
+    later = unwrap(viewer.add_layer(Layer.create(*read_proposals_layer(find_workspace_annotation(folder)))))
+    assert _names(later) == [n for n in FRAMES if n != GONE]  # as the manager remaps it
+    np.testing.assert_array_equal(np.unique(later.data[:, 0]), [1])  # img0012
+
+    _press(labels, "Ctrl+Z")
+    assert _names(later) == FRAMES
+    np.testing.assert_array_equal(np.unique(later.data[:, 0]), [2])  # img0012, in its place again

@@ -122,3 +122,15 @@ def test_the_history_forgets_its_oldest_steps(qtbot, monkeypatch, labeled):
     while history.undo():
         pass
     np.testing.assert_allclose(_position_of(layer, "paw")[0], (0, 15.0, 22.0))  # two of four moves undone
+
+
+def test_undo_gives_each_marker_its_bodyparts_size_again(qtbot, labeled):
+    from napari_deeplabcut.core.layers import apply_bodypart_sizes
+
+    layer, _ = labeled
+    sizes = {"snout": 20.0, "paw": 5.0, "tail": 11.0}
+    layer.metadata["bodypart_sizes"] = sizes
+    apply_bodypart_sizes(layer)
+    _edit(qtbot, lambda: _mouse(layer, MIDDLE, _position_of(layer, "snout")[0]))  # the first row goes
+    _press(layer, "Ctrl+Z")  # napari would give the rows the sizes of the rows before them
+    np.testing.assert_array_equal(np.asarray(layer.size), [sizes[str(b)] for b in layer.properties["label"]])

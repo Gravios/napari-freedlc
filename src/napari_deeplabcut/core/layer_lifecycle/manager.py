@@ -16,7 +16,7 @@ from qtpy.QtCore import QObject
 from ...config.keybinds import install_points_layer_keybindings, install_viewer_keybindings
 from ...config.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
 from ...core import keypoints
-from ...core.edit_history import install_edit_history
+from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
 from ...core.layer_versioning import mark_layer_presentation_changed
 from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes
@@ -944,7 +944,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             )
 
             if res.applied and res.data is not None:
-                layer.data = res.data
+                with not_an_edit(layer):  # fitting the layer to the frames, not the user's edit
+                    layer.data = res.data
 
             if res.accept_paths_update:
                 layer.metadata["paths"] = list(new_paths)
