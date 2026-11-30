@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 
 import napari_deeplabcut.core.conflicts as conflicts_mod
-from napari_deeplabcut.config.models import AnnotationKind, DLCProjectContext
 from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
+from napari_deeplabcut.core.models import AnnotationKind, DLCProjectContext
 
 
 class _HeaderStub:

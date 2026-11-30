@@ -14,6 +14,8 @@ from napari.utils.history import get_save_history
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
+from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY
+
 from ...core.conflicts import compute_overwrite_report_for_points_save
 from ...core.errors import MissingProvenanceError
 from ...core.io import is_video
@@ -58,8 +60,8 @@ from ..dialogs import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from ...config.models import ImageMetadata
     from ...core.layer_lifecycle.manager import LayerLifecycleManager
+    from ...core.models import ImageMetadata
     from ...core.trails import TrailsController
 
 
@@ -545,7 +547,7 @@ class PointsLayerSaveWorkflow:
         if not getattr(layer, "metadata", None):
             layer.metadata = {}
 
-        from ...config.models import PointsMetadata  # local import to avoid unnecessary module load in import path
+        from ...core.models import PointsMetadata  # local import to avoid unnecessary module load in import path
 
         if not safe_folder_anchor_from_points_layer(layer):
             # Preserve old fast path for non-machine layers
@@ -666,7 +668,7 @@ class PointsLayerSaveWorkflow:
             pts,
             anchor=anchor,
             scorer=scorer,
-            dataset_key="df_with_missing",
+            dataset_key=DLC_CANONICAL_H5_KEY,
         )
 
         out = write_points_meta(
@@ -693,7 +695,7 @@ class PointsLayerSaveWorkflow:
         """Optionally prepare save-time metadata by associating a project-less labeled
         folder with an explicit DLC project chosen via config.yaml.
         """
-        from ...config.models import PointsMetadata  # local import to avoid unnecessary module load in import path
+        from ...core.models import PointsMetadata  # local import to avoid unnecessary module load in import path
 
         res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
         if hasattr(res, "errors"):

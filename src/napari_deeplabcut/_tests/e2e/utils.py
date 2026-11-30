@@ -10,12 +10,12 @@ import numpy as np
 import pandas as pd
 from napari.layers import Points
 
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.config.settings import (
     DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP,
     DEFAULT_SINGLE_ANIMAL_CMAP,
 )
 from napari_deeplabcut.core.keypoints import build_color_cycles
+from napari_deeplabcut.core.models import DLCHeaderModel
 from napari_deeplabcut.ui.color_scheme_display import _to_hex
 
 

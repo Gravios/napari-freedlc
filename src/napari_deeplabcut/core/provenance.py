@@ -7,9 +7,9 @@ from pathlib import Path, PurePosixPath
 
 from pydantic import ValidationError
 
-from napari_deeplabcut.config.models import AnnotationKind, IOProvenance, PointsMetadata
 from napari_deeplabcut.core.errors import MissingProvenanceError, UnresolvablePathError
 from napari_deeplabcut.core.metadata import parse_points_metadata
+from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY, AnnotationKind, IOProvenance, PointsMetadata
 from napari_deeplabcut.core.project_paths import (
     infer_dlc_project_from_points_meta,
     is_windows_absolute_path,
@@ -51,7 +51,7 @@ def build_gt_save_target(
     anchor: str,
     scorer: str,
     *,
-    dataset_key: str = "df_with_missing",
+    dataset_key: str = DLC_CANONICAL_H5_KEY,
 ) -> IOProvenance:
     """
     Build a GT save_target pointing to CollectedData_<scorer>.h5 under a folder anchor.
@@ -72,7 +72,7 @@ def apply_gt_save_target(
     *,
     anchor: str,
     scorer: str,
-    dataset_key: str = "df_with_missing",
+    dataset_key: str = DLC_CANONICAL_H5_KEY,
 ) -> PointsMetadata:
     """
     Return an updated PointsMetadata with a GT promotion save_target attached.

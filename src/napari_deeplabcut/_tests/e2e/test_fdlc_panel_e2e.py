@@ -10,7 +10,7 @@ import pytest
 from napari.layers import Points
 from qtpy.QtWidgets import QMessageBox
 
-from napari_deeplabcut.config.models import AnnotationKind
+from napari_deeplabcut.core.models import AnnotationKind
 from napari_deeplabcut.events import unwrap
 from napari_deeplabcut.ui import fdlc_panel
 

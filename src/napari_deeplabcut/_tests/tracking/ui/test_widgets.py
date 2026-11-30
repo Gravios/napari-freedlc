@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -7,6 +8,7 @@ import pandas as pd
 import pytest
 from qtpy.QtCore import Qt
 
+from napari_deeplabcut.events import unwrap
 from napari_deeplabcut.tracking._widgets import TrackingControls
 from napari_deeplabcut.tracking.core.data import TrackingWorkerData
 from napari_deeplabcut.tracking.core.models import AVAILABLE_TRACKERS
@@ -303,9 +305,6 @@ def test_bothway_track_emits_forward_then_backward(tracking_env, qtbot):
     tc._forward_spinbox_absolute.setValue(6)
     tc._backward_spinbox_absolute.setValue(0)
 
-    # Ensure backward path doesn't fail due to missing keypoint_widget.
-    tc.keypoint_widget = object()
-
     captured = _capture_tracking_requests(tc)
 
     qtbot.mouseClick(tc._tracking_bothway_button, Qt.MouseButton.LeftButton)
@@ -340,7 +339,6 @@ def test_bothway_backward_is_connected_single_shot(tracking_env, qtbot):
     tc._backward_spinbox_absolute.setValue(0)
 
     captured = _capture_tracking_requests(tc)
-    tc.keypoint_widget = object()
 
     tc.track_bothway()
     assert len(captured) == 1
@@ -581,3 +579,153 @@ def test_merging_offers_the_active_tracking_layer_as_the_source(tracked, monkeyp
     tc._open_merge_workflow()
     assert runs[0] is not None and runs[0].name == layer.name
     assert runs[1] is None
+
+
+def test_frame_controls_sync_with_a_video_open_before_the_panel(viewer, qtbot):
+    """The reference frame and the ranges follow the viewer, for layers that were there first."""
+    video = viewer.add_image(np.zeros((40, 4, 4), dtype=np.uint8), name="video")
+    viewer.dims.set_current_step(0, 10)
+    tc = _get_tracking_controls(viewer)
+    qtbot.addWidget(tc)
+    qtbot.wait(20)
+    assert unwrap(tc._video_layer_combo.value) is unwrap(video) and tc._reference_spinbox.value() == 10
+    assert (tc._forward_slider.maximum(), tc._backward_slider.minimum()) == (29, -10)
+
+    viewer.dims.set_current_step(0, 30)
+    assert tc._reference_spinbox.value() == 30
+    assert (tc._forward_slider.maximum(), tc._backward_slider.minimum()) == (9, -30)
+
+    tc._forward_slider.setValue(5)  # the slider moves both spin boxes
+    assert (tc._forward_spinbox_relative.value(), tc._forward_spinbox_absolute.value()) == (5, 35)
+    tc._backward_spinbox_absolute.setValue(20)  # and an absolute frame moves the others
+    assert (tc._backward_spinbox_relative.value(), tc._backward_slider.value()) == (-10, -10)
+
+    short = viewer.add_image(np.zeros((10, 4, 4), dtype=np.uint8), name="short")
+    tc._video_layer_combo.value = short  # a shorter video clamps the frames to it
+    assert tc._reference_spinbox.value() == 9 and tc._forward_spinbox_absolute.maximum() == 9
+
+
+# -----------------------------------------------------------------------------
+# Tracking shortcuts, runs to the ends, the worker's reports
+# -----------------------------------------------------------------------------
+def _press_points_key(layer, key):
+    """Press ``key`` on a Points layer, through the bindings napari would look up (instance, then class)."""
+    from napari.utils.key_bindings import coerce_keybinding
+
+    binding = coerce_keybinding(key)
+    keymaps = (unwrap(layer).keymap, type(unwrap(layer)).class_keymap)
+    callback = next(cb for keymap in keymaps for kb, cb in keymap.items() if coerce_keybinding(kb) == binding)
+    callback(unwrap(layer))
+
+
+class _ShownDock:
+    def isVisible(self):
+        return True
+
+
+def test_tracking_keys_act_only_while_the_panel_is_shown(tracking_env, monkeypatch):
+    from napari_deeplabcut.config.keybinds import MOVE_FORWARD_FRAME, TRACK_FORWARD
+
+    viewer, tc, _video, points = tracking_env
+    _stub_worker_start(tc)
+    _put_all_points_on_frame(points, 2)
+    _set_current_tracking_frame(tc, viewer, 2)
+    tc._forward_spinbox_absolute.setValue(5)
+    captured = _capture_tracking_requests(tc)
+
+    _press_points_key(points, TRACK_FORWARD.default_key)  # the test window is never shown
+    _press_points_key(points, MOVE_FORWARD_FRAME.default_key)
+    assert captured == [] and viewer.dims.current_step[0] == 2
+
+    monkeypatch.setattr(tc, "_dock_widget", lambda: _ShownDock())
+    _press_points_key(points, TRACK_FORWARD.default_key)
+    assert captured[0].keypoint_range == (2, 6)
+    _press_points_key(points, MOVE_FORWARD_FRAME.default_key)
+    assert viewer.dims.current_step[0] == 3
+
+
+@pytest.mark.parametrize(
+    ("method", "ref", "expected_range", "backward"),
+    [
+        ("track_forward_end", 3, (3, _DUMMY_VIDEO_N_FRAMES), False),
+        ("track_backward_end", 3, (0, 4), True),
+        ("track_forward_end", _DUMMY_VIDEO_N_FRAMES - 1, None, None),  # nothing after the last frame
+        ("track_backward_end", 0, None, None),  # nor before the first
+    ],
+)
+def test_tracking_to_the_ends_of_the_video(tracking_env, method, ref, expected_range, backward):
+    viewer, tc, _video, points = tracking_env
+    _stub_worker_start(tc)
+    _put_all_points_on_frame(points, ref)
+    _set_current_tracking_frame(tc, viewer, ref)
+    captured = _capture_tracking_requests(tc)
+    getattr(tc, method)()
+    if expected_range is None:
+        assert captured == []
+    else:
+        assert captured[0].keypoint_range == expected_range and captured[0].backward_tracking is backward
+
+
+def test_a_reference_frame_without_points_warns_and_tracks_nothing(tracking_env, monkeypatch):
+    from napari_deeplabcut.tracking import _widgets as widgets_mod
+
+    viewer, tc, _video, points = tracking_env
+    _stub_worker_start(tc)
+    _put_all_points_on_frame(points, 4)
+    _set_current_tracking_frame(tc, viewer, 1)
+    tc._forward_spinbox_absolute.setValue(3)
+    warnings = []
+    monkeypatch.setattr(widgets_mod.napari.utils.notifications, "show_warning", warnings.append)
+    captured = _capture_tracking_requests(tc)
+    tc.track_forward()
+    assert captured == [] and warnings
+
+
+def test_the_progress_bar_follows_the_worker(tracking_env):
+    _viewer, tc, _video, _points = tracking_env
+    bar = tc._tracking_progress_bar
+    tc._on_worker_started()
+    tc.tracking_started()
+    assert tc.worker_started and tc.is_tracking and bar.maximum() == 0  # busy until the first report
+    tc._on_worker_progress(3, 8)
+    assert (bar.value(), bar.maximum()) == (3, 8)
+    tc.tracking_stopped()
+    assert not tc.is_tracking and bar.value() == 8 and bar.format() == "%p% Stopped"
+    tc._on_worker_finished()
+    assert not tc.worker_started
+
+
+def test_stop_asks_the_worker_to_stop(tracking_env):
+    _viewer, tc, _video, _points = tracking_env
+    asked = []
+    tc.worker = SimpleNamespace(request_stop=lambda: asked.append(1))
+    tc._request_worker_stop()
+    tc.worker = None
+    tc._request_worker_stop()  # no worker yet: nothing to stop
+    assert asked == [1]
+
+
+def test_future_deletion_reports_ambiguous_rows_and_failures(tracked, monkeypatch):
+    from napari_deeplabcut.tracking import _widgets as widgets_mod
+
+    viewer, tc, layer, shown = tracked
+    viewer.dims.set_current_step(0, 0)
+    layer.selected_data = {0}
+
+    ambiguous = SimpleNamespace(
+        is_valid=False,
+        invalid_reason="Some rows match more than one keypoint.",
+        ambiguous_slot_frames=[(f, "", "snout") for f in range(1, 10)] + [(2, "mouse1", "paw")],
+    )
+    monkeypatch.setattr(widgets_mod, "preview_delete_tracking_points_in_future", lambda *a, **k: ambiguous)
+    tc._delete_selected_in_future_frames()
+    message = shown["warnings"][-1]
+    assert "frame 1: snout" in message and "… and 2 more" in message and shown["answer"] is None
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("bad table")
+
+    monkeypatch.setattr(widgets_mod, "preview_delete_tracking_points_in_future", broken)
+    tc._delete_selected_in_future_frames()
+    assert "Could not prepare future deletion" in shown["warnings"][-1]
+    assert len(layer.data) == 10

@@ -474,7 +474,7 @@ def test_widget_map_keypoints_writes_to_config(keypoint_controls, qtbot, points,
 
     import pandas as pd
 
-    from napari_deeplabcut.config.models import DLCHeaderModel
+    from napari_deeplabcut.core.models import DLCHeaderModel
 
     cols = pd.MultiIndex.from_product(
         [["S"], [""], ["bp1", "bp2"], ["x", "y"]],

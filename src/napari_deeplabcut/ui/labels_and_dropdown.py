@@ -65,7 +65,7 @@ class DropdownMenu(QComboBox):
         return super().eventFilter(watched, event)
 
     def update_to(self, text: str):
-        index = self.findText(text)
+        index = self.findText(str(text))
         if index >= 0:
             self.setCurrentIndex(index)
 
@@ -89,34 +89,81 @@ def create_dropdown_menu(store: keypoints.KeypointStore, items: Sequence[str], a
     return menu
 
 
+class _Binding:
+    """Owns a menu's subscriptions for one store: dropping it ends them (see ``bind``)."""
+
+
 class KeypointsDropdownMenu(QWidget):
-    """Keypoint selection UI bound to a KeypointStore."""
+    """Keypoint selection for one keypoint layer at a time: ``bind`` it to that layer's store.
+
+    The controls keep one menu and bind it to the active layer's store; the store
+    remembers each layer's chosen keypoint, so switching layers loses nothing.
+    """
 
     def __init__(
         self,
-        store: keypoints.KeypointStore,
+        store: keypoints.KeypointStore | None = None,
         parent: QWidget | None = None,
     ):
         super().__init__(parent)
-        self.store = store
-        # the menus follow the keypoint chosen on the layer (current_properties)
-        event_bus(store.viewer).subscribe_layer(store.layer, ("current_properties",), self.update_menus, owner=self)
+        self.store: keypoints.KeypointStore | None = None
+        self._binding: _Binding | None = None
         self._locked = False
 
         self.id2label: dict[str, list[str]] = defaultdict(list)
         self.menus: dict[str, DropdownMenu] = {}
-        self._map_individuals_to_bodyparts()
-        self._populate_menus()
 
         layout1 = QVBoxLayout()
         layout1.addStretch(1)
         group_box = QGroupBox("Keypoint selection")
-        layout2 = QVBoxLayout()
-        for menu in self.menus.values():
-            layout2.addWidget(menu)
-        group_box.setLayout(layout2)
+        self._menus_layout = QVBoxLayout()
+        group_box.setLayout(self._menus_layout)
         layout1.addWidget(group_box)
         self.setLayout(layout1)
+        self.bind(store)
+
+    def bind(self, store: keypoints.KeypointStore | None) -> None:
+        """Show (and edit) ``store``'s keypoint; None leaves the menu empty."""
+        if store is self.store:
+            return
+        if self._binding is not None and self.store is not None:
+            event_bus(self.store.viewer).cancel_owned(self._binding)
+        self._binding = None
+        for menu in self.menus.values():
+            self._menus_layout.removeWidget(menu)
+            menu.deleteLater()
+        self.menus.clear()
+        self.id2label.clear()
+        self.store = store
+        if store is None:
+            return
+        # the menus follow the keypoint chosen on the layer (current_properties)
+        self._binding = _Binding()
+        event_bus(store.viewer).subscribe_layer(
+            store.layer, ("current_properties",), self.update_menus, owner=self._binding
+        )
+        self._map_individuals_to_bodyparts()
+        self._populate_menus()
+        for menu in self.menus.values():
+            self._menus_layout.addWidget(menu)
+        self._show_current_keypoint()
+
+    def _show_current_keypoint(self) -> None:
+        """Set the menus to the store's keypoint without writing it back to the store."""
+        keypoint = self.store.current_keypoint
+        if keypoint is None:
+            return
+        id_menu, label_menu = self.menus.get("id"), self.menus["label"]
+        for menu in self.menus.values():
+            menu.blockSignals(True)
+        try:
+            if id_menu is not None:
+                id_menu.update_to(str(keypoint.id))
+                label_menu.update_items(self.id2label.get(keypoint.id, []) or self.id2label[self._get_ids()[0]])
+            label_menu.update_to(str(keypoint.label))
+        finally:
+            for menu in self.menus.values():
+                menu.blockSignals(False)
 
     def _get_ids(self) -> list[str]:
         ids = self.store.ids
@@ -124,6 +171,8 @@ class KeypointsDropdownMenu(QWidget):
 
     def _map_individuals_to_bodyparts(self) -> None:
         self.id2label.clear()  # preserve config order
+        if self.store is None:
+            return
         for keypoint in self.store._keypoints:
             label = keypoint.label
             id_ = keypoint.id
@@ -142,6 +191,8 @@ class KeypointsDropdownMenu(QWidget):
         self.menus["label"] = create_dropdown_menu(self.store, self.id2label[id_], "label")
 
     def _update_items(self) -> None:
+        if self.store is None:
+            return
         ids = self._get_ids()
         if not ids:
             return
@@ -151,6 +202,8 @@ class KeypointsDropdownMenu(QWidget):
         self.menus["label"].update_items(self.id2label[id_])
 
     def update_menus(self, event=None) -> None:
+        if self.store is None:
+            return
         keypoint = self.store.current_keypoint
         for attr, menu in self.menus.items():
             val = getattr(keypoint, attr)
@@ -166,7 +219,7 @@ class KeypointsDropdownMenu(QWidget):
 
     def smart_reset(self, event=None) -> None:
         """Set current keypoint to the first unlabeled one."""
-        if self._locked:
+        if self._locked or self.store is None:
             return
 
         # Skip work for explicitly hidden/inactive menus, but do not require the

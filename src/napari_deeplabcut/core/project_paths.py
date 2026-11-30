@@ -23,7 +23,7 @@ from collections.abc import Iterable
 from enum import Enum
 from pathlib import Path, PureWindowsPath
 
-from napari_deeplabcut.config.models import DLCProjectContext, PointsMetadata
+from napari_deeplabcut.core.models import DLCProjectContext, PointsMetadata
 from napari_deeplabcut.core.workspace_config import is_workspace_manifest
 
 logger = logging.getLogger(__name__)
@@ -46,7 +46,7 @@ def canonicalize_path(p: str | Path, n: int = 3) -> str:
     Return canonical POSIX path built from the last n path components.
 
     This implementation is intentionally identical to the legacy behavior
-    in misc.canonicalize_path to preserve remapping semantics.
+    in canonicalize_path to preserve remapping semantics.
 
     Parameters
     ----------
@@ -710,9 +710,9 @@ def infer_dlc_project_from_video_path(
     ----------
     A directly opened video should count as a DLC session video only if it can
     be confidently associated with a DLC project context (typically via a nearby
-    config.yaml).
-    TODO @C-Achard 2026-04-22: Ensure that adding a config.yaml later properly
-    updates the inferred context and associated session image layers.
+    config.yaml). A video opened before its project's config.yaml joins the session
+    when a keypoint layer of that project is opened (see the lifecycle manager's
+    ``_adopt_videos_now_in_a_project``).
 
     Returns
     -------
@@ -759,3 +759,26 @@ def session_key_from_project_context(ctx: DLCProjectContext | None) -> str | Non
         return str(key.expanduser().resolve())
     except Exception:
         return str(key)
+
+
+def dlc_layer_meta(
+    *,
+    session_role: str | None,
+    project_context: DLCProjectContext | None,
+) -> dict:
+    """The ``dlc`` metadata of an image or video layer: its session role and project.
+
+    With no role or no project, the layer is a plain image/video the lifecycle leaves alone.
+    """
+    if session_role is None or project_context is None:
+        return {
+            "session_role": None,
+            "project_context": None,
+            "session_key": None,
+        }
+
+    return {
+        "session_role": session_role,
+        "project_context": project_context.model_dump(mode="python", exclude_none=True),
+        "session_key": session_key_from_project_context(project_context),
+    }

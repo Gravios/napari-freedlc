@@ -14,7 +14,6 @@ from napari.utils.history import update_save_history
 from qtpy.QtCore import QObject
 
 from ...config.keybinds import install_points_layer_keybindings, install_viewer_keybindings
-from ...config.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
 from ...core import keypoints
 from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
@@ -28,7 +27,8 @@ from ...core.metadata import (
     sync_points_from_image,
     write_points_meta,
 )
-from ...core.project_paths import PathMatchPolicy
+from ...core.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
+from ...core.project_paths import PathMatchPolicy, dlc_layer_meta, infer_dlc_project_from_video_path
 from ...core.remap import remap_layer_data_by_paths
 from ...events import (
     ExistingLayersAdopted,
@@ -1451,22 +1451,29 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             outcome = self._setup_points_layer(layer, allow_merge=True)
             should_remap = outcome is PointsInsertResult.ADDED
             emit_insert_processed = outcome is PointsInsertResult.ADDED
+            if outcome in (PointsInsertResult.ADDED, PointsInsertResult.CONFIG_PLACEHOLDER_MERGED):
+                should_remap = self._adopt_videos_now_in_a_project() or should_remap
 
             if outcome is PointsInsertResult.CONFIG_PLACEHOLDER_MERGED:
+                if should_remap:
+                    self._remap_all_but_images()
                 self.bus.publish(VideoContextChanged())
                 self.bus.publish(LabelProgressChanged())
                 return
 
         if should_remap:
-            for layer_ in self.viewer.layers:
-                if not isinstance(layer_, Image):
-                    self._remap_frame_indices(layer_)
+            self._remap_all_but_images()
 
         self.bus.publish(VideoContextChanged())
         self.bus.publish(LabelProgressChanged())
 
         if emit_insert_processed:
             self.bus.publish(LayerInsertHandled(layer=layer))
+
+    def _remap_all_but_images(self) -> None:
+        for layer_ in self.viewer.layers:
+            if not isinstance(layer_, Image):
+                self._remap_frame_indices(layer_)
 
     def on_remove(self, event: Any) -> None:
         layer = getattr(event, "value", None)
@@ -1507,6 +1514,34 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         self._setup_image_layer(layer, index, reorder=True)
         return True
 
+    def _adopt_videos_now_in_a_project(self) -> bool:
+        """Bring a video opened before its project was known into the session.
+
+        A video opened with no config.yaml near it is a plain layer. When a keypoint
+        layer arrives later (its config.yaml opened, say, or the file created since),
+        the plugin's plain video layers are looked at again, and the first one that now
+        has a project becomes the session video. Nothing happens while there is one.
+        Returns whether a video joined.
+        """
+        if self.active_dlc_image_layer() is not None:
+            return False
+        for layer in list(self.viewer.layers):
+            if not isinstance(layer, Image) or self.is_dlc_session_image_layer(layer):
+                continue
+            if self._dlc_meta_for_layer(layer) is None:
+                continue  # not opened by the plugin's video reader
+            path = getattr(getattr(layer, "source", None), "path", None)
+            if not path or not is_video(str(path)):
+                continue
+            context = infer_dlc_project_from_video_path(path)
+            if context is None:
+                continue
+            layer.metadata["dlc"] = dlc_layer_meta(session_role="video", project_context=context)
+            if self._maybe_accept_and_setup_image_layer(layer, list(self.viewer.layers).index(layer)):
+                logger.info("Video %r joined the session of project %s", layer.name, context.project_root)
+                return True
+        return False
+
     def _adopt_layer(self, layer: Any, index: int) -> None:
         logger.debug(
             "Lifecycle manager adopt layer=%r type=%s index=%s",
@@ -1520,6 +1555,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         elif isinstance(layer, Points):
             if not self.registry.is_managed(layer):
                 self._setup_points_layer(layer, allow_merge=False)
+            self._adopt_videos_now_in_a_project()
 
         if not isinstance(layer, Image):
             self._remap_frame_indices(layer)

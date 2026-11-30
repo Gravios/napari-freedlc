@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from napari.layers import Points
 
-from napari_deeplabcut.config.models import DLCHeaderModel
+from napari_deeplabcut.core.models import DLCHeaderModel
 from napari_deeplabcut.widget_factory import get_existing_keypoint_controls
 
 from .utils import _cycles_from_policy, _make_minimal_dlc_project, _scheme_from_policy

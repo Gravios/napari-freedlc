@@ -291,3 +291,55 @@ def test_the_frame_axis_comes_from_the_layer_then_the_index_then_row_positions(v
     np.testing.assert_array_equal(canvas._frame_values_from_layer_data(layer, named), [0.0, 1.0, 2.0])
 
     assert canvas._frame_values_from_layer_data(None, two_rows).size == 0
+
+
+# -----------------------------------------------------------------------------
+# The frames on screen, and showing/hiding the lines
+# -----------------------------------------------------------------------------
+def _with_frames(canvas, frame_min, frame_max, window):
+    from types import SimpleNamespace
+
+    canvas._plot_state = SimpleNamespace(frame_min=frame_min, frame_max=frame_max)
+    canvas._window = window
+
+
+@pytest.mark.parametrize(
+    ("frames", "window", "frame", "expected"),
+    [
+        ((0, 100), 20, 50, (40, 60)),  # centred on the frame
+        ((0, 100), 20, 3, (0, 20)),  # kept inside the data at its start
+        ((0, 100), 20, 99, (80, 100)),  # and at its end
+        ((0, 100), 500, 50, (-5, 105)),  # a window wider than the data shows all of it, padded
+        ((0, 4), 50, 2, (-0.5, 4.5)),  # short data: half a frame of padding
+        ((7, 7), 50, 7, (6.5, 7.5)),  # a single frame
+    ],
+)
+def test_the_plot_shows_the_window_around_the_frame(viewer, qtbot, frames, window, frame, expected):
+    canvas = _make_canvas(viewer, qtbot, layer_manager=DummyTrajectoryLayerManager(viewer))
+    _with_frames(canvas, *frames, window)
+    canvas._refresh_canvas(value=frame)
+    np.testing.assert_allclose(canvas.ax.get_xlim(), expected)
+    assert list(canvas.vline.get_xdata()) == [frame, frame]
+
+
+def test_a_double_click_hides_then_shows_every_line(viewer, qtbot):
+    from types import SimpleNamespace
+
+    canvas = _make_canvas(viewer, qtbot, layer_manager=DummyTrajectoryLayerManager(viewer))
+    (a,) = canvas.ax.plot([0, 1], [0, 1])
+    (b,) = canvas.ax.plot([0, 1], [1, 0])
+    canvas._lines = {("", "snout"): [a], ("", "paw"): [b]}
+    canvas.on_doubleclick(SimpleNamespace(dblclick=False))
+    assert a.get_visible() and b.get_visible()
+    canvas.on_doubleclick(SimpleNamespace(dblclick=True))
+    assert not a.get_visible() and not b.get_visible()
+    canvas.on_doubleclick(SimpleNamespace(dblclick=True))
+    assert a.get_visible() and b.get_visible()
+
+
+def test_the_window_slider_is_capped_by_the_plotted_frames(viewer, qtbot):
+    canvas = _make_canvas(viewer, qtbot, layer_manager=DummyTrajectoryLayerManager(viewer))
+    _with_frames(canvas, 10, 40, 50)
+    canvas.slider.setValue(50)
+    canvas._update_slider_max()
+    assert canvas.slider.maximum() == 30 and canvas._window == 30 and canvas.slider_value.text() == "30"

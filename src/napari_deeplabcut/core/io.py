@@ -26,7 +26,7 @@ import fnmatch
 import json
 import logging
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from glob import has_magic
 from importlib import resources
 from pathlib import Path
@@ -41,10 +41,7 @@ from dask import delayed
 from dask_image.imread import imread
 from napari.types import LayerData
 from natsort import natsorted
-from pydantic import ValidationError
 
-from napari_deeplabcut import misc
-from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel, PointsMetadata
 from napari_deeplabcut.config.settings import (
     DEFAULT_SINGLE_ANIMAL_CMAP,
     VIDEO_READER_CHUNK_TARGET_MB,
@@ -65,6 +62,7 @@ from napari_deeplabcut.core.dataframes import (
 from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
 from napari_deeplabcut.core.layers import populate_keypoint_layer_properties
 from napari_deeplabcut.core.metadata import attach_source_and_io_to_layer_kwargs, parse_points_metadata
+from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY, AnnotationKind, DLCHeaderModel, PointsMetadata
 from napari_deeplabcut.core.project_paths import (
     canonicalize_path,
     find_nearest_config,
@@ -92,7 +90,6 @@ logger = logging.getLogger(__name__)
 # Supported formats (shared by image/video readers)
 # -----------------------------------------------------------------------------
 _SUPPORTED_SUFFIXES = {ext.lower() for ext in SUPPORTED_IMAGES}
-DLC_CANONICAL_H5_KEY = "df_with_missing"  # TODO use this key instead of str literal in all places
 FALLBACK_H5_KEYS = ["keypoints"]
 
 # -----------------------------------------------------------------------------
@@ -103,6 +100,37 @@ LOG_VIDEO_READER_TIMING = False
 # =============================================================================
 # CONFIG (YAML)
 # =============================================================================
+
+
+def encode_categories(categories: Sequence, return_unique: bool = False, is_path: bool = True, do_sort: bool = True):
+    """
+    Convert a list of categories (typically filenames) into integer indices
+
+    Args:
+        categories: list of categories (strings or numbers)
+        return_unique: if True, also returns a list of unique categories
+        is_path: if True, canonicalize categories as paths
+        do_sort: if True, sort unique categories naturally
+
+    Returns:
+        inds: array of integer indices corresponding to categories
+        unique_cat: list of unique categories (if return_unique is True)
+    """
+    # Canonicalize all categories (important!)
+    if is_path:
+        categories = [canonicalize_path(c) for c in categories]
+
+    # Determine unique values in stable order, but natural-sorted
+    unique_cat = list(dict.fromkeys(categories))
+    if do_sort:
+        unique_cat = natsorted(unique_cat)
+    map_ = {k: i for i, k in enumerate(unique_cat)}
+
+    inds = np.array([map_[c] for c in categories], dtype=int)
+
+    if return_unique:
+        return inds, unique_cat
+    return inds
 
 
 def load_config(config_path: str):
@@ -280,7 +308,7 @@ def points_layer_from_table(
         image_inds = image_paths.values
         paths2inds = []
     else:
-        image_inds, paths2inds = misc.encode_categories(
+        image_inds, paths2inds = encode_categories(
             image_paths,
             is_path=True,
             return_unique=True,
@@ -330,86 +358,9 @@ def points_layer_from_table(
     return (data, layer_props, "points")
 
 
-# TODO move to dataframes.py
-def form_df(
-    points_data,
-    layer_metadata: dict,
-    layer_properties: dict,
-) -> pd.DataFrame:
-    """
-    Form a DataFrame from points data + layer metadata, structured according to DLC conventions.
-
-    Arguments
-    ---------
-    points_data:
-        array-like of shape (N, 3) in napari-style [frame, y, x]
-    layer_metadata:
-        dict that must contain at least: 'header' (DLCHeaderModel), optional 'paths'
-    layer_properties:
-        dict that must contain: 'label', 'id', optional 'likelihood'
-    """
-    layer_metadata = layer_metadata or {}
-    layer_properties = layer_properties or {}
-
-    # -----------------------------
-    # 1) Normalize/wrap header
-    # -----------------------------
-    header_obj = layer_metadata.get("header", None)
-    if header_obj is None:
-        raise KeyError("layer_metadata['header'] is required to write DLC keypoints.")
-
-    if isinstance(header_obj, dict) and "columns" in header_obj:
-        header_model = DLCHeaderModel.model_validate(header_obj)
-    elif isinstance(header_obj, DLCHeaderModel):
-        header_model = header_obj
-    else:
-        # Accept a DLCHeaderModel-like object (has .columns)
-        cols = getattr(header_obj, "columns", None)
-        if cols is None:
-            raise TypeError("layer_metadata['header'] must be a DLCHeaderModel or an object with a .columns attribute.")
-        header_model = DLCHeaderModel(columns=cols)
-
-    # Build a PointsMetadata model from the layer_metadata dict,
-    # but replace raw header with our DLCHeaderModel wrapper.
-    meta_payload = dict(layer_metadata)
-    meta_payload["header"] = header_model
-    pts_meta = PointsMetadata.model_validate(meta_payload)
-
-    # -----------------------------
-    # 2) Fill missing likelihood (preserve old behavior)
-    # -----------------------------
-    # Your old code assumed likelihood always existed.
-    # To remain backwards compatible, auto-fill with 1.0 if missing/None.
-    n = np.asarray(points_data).shape[0] if points_data is not None else 0
-    props_payload = dict(layer_properties)
-    if props_payload.get("likelihood", None) is None:
-        props_payload["likelihood"] = [1.0] * n
-
-    # -----------------------------
-    # 3) Validate with dedicated schemas
-    # -----------------------------
-    try:
-        points = dlc_schemas.PointsDataModel.model_validate({"data": points_data})
-        props = dlc_schemas.KeypointPropertiesModel.model_validate(props_payload)
-        ctx = dlc_schemas.PointsWriteInputModel.model_validate({"points": points, "meta": pts_meta, "props": props})
-    except ValidationError as e:
-        # Give a concise error that points to the failing part.
-        # The full `e` still has structured details if you want to log it.
-        raise ValueError(f"Invalid keypoint write inputs: {e}") from e
-
-    # -----------------------------
-    # 4) Delegate transformation
-    # -----------------------------
-    df = form_df_from_validated(ctx)
-
-    # Keep your belt-and-suspenders guarantee
-    guarantee_multiindex_rows(df)
-    return df
-
-
 def _drop_likelihood_from_header(header: DLCHeaderModel) -> DLCHeaderModel:
     """
-    Return, "names": names})    Return a header model with likelihood removed from the coords level,
+    Return a header model with likelihood removed from the coords level,
     while preserving the original header arity (3-level SA vs 4-level MA)
     and original header.names.
     """
@@ -763,25 +714,6 @@ def _normalize_to_rgb(arr: np.ndarray) -> np.ndarray:
     if arr.ndim == 3 and arr.shape[2] == 4:
         return cv2.cvtColor(arr, cv2.COLOR_BGRA2RGB)
     return cv2.cvtColor(arr, cv2.COLOR_BGR2RGB)
-
-
-# FIXME remove later
-# def _expand_image_paths(path: str | Path | list[str | Path] | tuple[str | Path, ...]) -> list[Path]:
-#     # Normalize input to list[Path]
-#     raw_paths = [Path(p) for p in path] if isinstance(path, (list, tuple)) else [Path(path)]
-
-#     expanded: list[Path] = []
-#     for p in tqdm(raw_paths, desc="Expanding image paths", leave=False, unit="files"):
-#         if p.is_dir() and p.suffix.lower() != ".zarr":
-#             file_matches: list[Path] = []
-#             for ext in SUPPORTED_IMAGES:
-#                 file_matches.extend(p.glob(f"*{ext}"))
-#             expanded.extend(x for x in natsorted(file_matches, key=str) if x.is_file())
-#         else:
-#             matches = list(p.parent.glob(p.name))
-#             expanded.extend(matches or [p])
-
-#     return [p for p in expanded if p.is_file() and p.suffix.lower() in SUPPORTED_IMAGES]
 
 
 def _expand_image_paths(path: str | Path | list[str | Path] | tuple[str | Path, ...]) -> list[Path]:

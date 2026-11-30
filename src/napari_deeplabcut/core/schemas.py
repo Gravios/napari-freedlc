@@ -7,7 +7,7 @@ from typing import Any
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from napari_deeplabcut.config.models import DLCHeaderModel, PointsMetadata
+from napari_deeplabcut.core.models import DLCHeaderModel, PointsMetadata
 
 
 class PointsDataModel(BaseModel):

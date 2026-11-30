@@ -17,7 +17,8 @@ from qtpy.QtWidgets import QCheckBox, QGroupBox, QLabel, QMessageBox, QPushButto
 import napari_deeplabcut.core.io as io
 from napari_deeplabcut._writer import _write_image
 from napari_deeplabcut.core.conflicts import compute_overwrite_report_for_extracted_labels_row
-from napari_deeplabcut.core.dataframes import align_old_new, guarantee_multiindex_rows
+from napari_deeplabcut.core.dataframes import align_old_new, form_df, guarantee_multiindex_rows
+from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY
 from napari_deeplabcut.core.project_paths import (
     canonicalize_path,
     infer_dlc_project,
@@ -667,7 +668,7 @@ def _build_extracted_frame_labels_df(plan: FrameExtractionPlan) -> tuple[pd.Data
     if plan.points_layer is None or plan.labels_path is None:
         return None, None
 
-    df = io.form_df(
+    df = form_df(
         plan.points_layer.data,
         layer_metadata=plan.points_layer.metadata,
         layer_properties=plan.points_layer.properties,
@@ -743,7 +744,7 @@ def execute_frame_extraction(plan: FrameExtractionPlan) -> tuple[list[Path], str
 
         if plan.labels_path.is_file():
             try:
-                df_prev = pd.read_hdf(plan.labels_path, key="df_with_missing")
+                df_prev = pd.read_hdf(plan.labels_path, key=DLC_CANONICAL_H5_KEY)
             except Exception:
                 df_prev = pd.read_hdf(plan.labels_path)
 
@@ -757,7 +758,7 @@ def execute_frame_extraction(plan: FrameExtractionPlan) -> tuple[list[Path], str
         else:
             df_merged = df_new
 
-        df_merged.to_hdf(plan.labels_path, key="df_with_missing")
+        df_merged.to_hdf(plan.labels_path, key=DLC_CANONICAL_H5_KEY)
         written.append(plan.labels_path)
 
     return written, note

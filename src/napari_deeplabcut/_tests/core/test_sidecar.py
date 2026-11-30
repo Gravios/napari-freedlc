@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from napari_deeplabcut.config.models import FolderUIState, TrailsDisplayConfig
+from napari_deeplabcut.core.models import FolderUIState, TrailsDisplayConfig
 from napari_deeplabcut.core.sidecar import (
     _migrate_sidecar_payload,
     get_default_scorer,

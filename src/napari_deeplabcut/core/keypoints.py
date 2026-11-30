@@ -1,9 +1,11 @@
-# src/napari_deeplabcut/keypoints.py
+# src/napari_deeplabcut/core/keypoints.py
 import logging
 import weakref
 from collections import namedtuple
 from collections.abc import Callable, Sequence
-from enum import auto
+from enum import Enum, EnumMeta, auto
+from itertools import cycle
+from typing import Protocol
 
 import numpy as np
 from matplotlib import colormaps as mpl_colormaps
@@ -13,9 +15,8 @@ from napari.utils.colormaps.standardize_color import transform_color
 from pydantic import ValidationError
 from scipy.spatial import cKDTree
 
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.core.metadata import read_points_meta
-from napari_deeplabcut.misc import CycleEnum, HeaderLike
+from napari_deeplabcut.core.models import DLCHeaderModel
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +60,56 @@ def controls_of(layer):
 
 class LayerUnavailableError(RuntimeError):
     """Raised when a KeypointStore can no longer resolve its backing layer."""
+
+
+class HeaderLike(Protocol):
+    @property
+    def bodyparts(self) -> list[str]: ...
+    @property
+    def individuals(self) -> list[str]: ...
+
+
+def is_nan_value(x) -> bool:
+    """Whether ``x`` is a NaN (anything that is not a number is not)."""
+    try:
+        return bool(np.isnan(x))
+    except Exception:
+        return False
+
+
+def array_has_nan(arr) -> bool:
+    """Whether any element of ``arr`` is a NaN."""
+    try:
+        a = np.asarray(arr)
+        return any(is_nan_value(v) for v in a.ravel())
+    except Exception:
+        return False
+
+
+class CycleEnumMeta(EnumMeta):
+    def __new__(metacls, cls, bases, classdict, **kwargs):
+        enum_ = super().__new__(metacls, cls, bases, classdict, **kwargs)
+        enum_._cycle = cycle(enum_._member_map_[name] for name in enum_._member_names_)
+        return enum_
+
+    def __iter__(cls):
+        return cls._cycle
+
+    def __next__(cls):
+        return next(cls.__iter__())
+
+    def __getitem__(self, item):
+        if isinstance(item, str):
+            item = item.upper()
+        return super().__getitem__(item)
+
+
+class CycleEnum(Enum, metaclass=CycleEnumMeta):
+    def _generate_next_value_(name, start, count, last_values):
+        return name.lower()
+
+    def __str__(self):
+        return self.value
 
 
 class ColorMode(CycleEnum):

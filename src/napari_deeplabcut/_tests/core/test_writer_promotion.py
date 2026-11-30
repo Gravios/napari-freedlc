@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 
 from napari_deeplabcut import _writer
-from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel
 from napari_deeplabcut.core.errors import MissingProvenanceError
+from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel
 from napari_deeplabcut.ui import dialogs
 
 

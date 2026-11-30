@@ -3,9 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from napari_deeplabcut.config.models import AnnotationKind
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.layers import is_machine_layer, populate_keypoint_layer_properties
+from napari_deeplabcut.core.models import AnnotationKind
 
 
 class HeaderStub:

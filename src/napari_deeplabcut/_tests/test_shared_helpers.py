@@ -1,31 +1,16 @@
-# test_misc.py
+"""Shared helpers: path categories, scorer merging, MultiIndex rows, color cycles, headers, cycling enums."""
+
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from napari_deeplabcut import misc
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.core.dataframes import guarantee_multiindex_rows, merge_multiple_scorers
-from napari_deeplabcut.core.io import load_config
-from napari_deeplabcut.core.keypoints import build_color_cycle
-
-
-# ----------------------------
-# unsorted_unique tests
-# ----------------------------
-@pytest.mark.parametrize(
-    "seq, expected",
-    [
-        ([4, 3, 2, 1, 0, 1, 2, 3, 4, 5], [4, 3, 2, 1, 0, 5]),
-        (["c", "b", "d", "b", "a", "b"], ["c", "b", "d", "a"]),
-        # Add more edge cases as needed (e.g., tuples, mixed types if desired)
-    ],
-)
-def test_unsorted_unique(seq, expected):
-    out = misc.unsorted_unique(seq)
-    assert list(out) == expected
+from napari_deeplabcut.core.io import encode_categories, load_config
+from napari_deeplabcut.core.keypoints import CycleEnum, build_color_cycle
+from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.project_paths import canonicalize_path
 
 
 # ----------------------------
@@ -34,7 +19,7 @@ def test_unsorted_unique(seq, expected):
 def _expected_unique(categories, *, is_path, do_sort):
     """Compute expected unique list according to encode_categories semantics."""
     if is_path:
-        cats = [misc.canonicalize_path(c) for c in categories]
+        cats = [canonicalize_path(c) for c in categories]
     else:
         cats = list(categories)
 
@@ -42,7 +27,7 @@ def _expected_unique(categories, *, is_path, do_sort):
     unique = list(dict.fromkeys(cats))
 
     if do_sort:
-        # mimic natural sort used in misc.encode_categories
+        # mimic the natural sort encode_categories uses
         from natsort import natsorted
 
         unique = natsorted(unique)
@@ -71,12 +56,12 @@ def test_encode_categories_all_branches_basic(return_map, is_path, do_sort):
     inds_expected = _expected_inds(cats, unique_expected)
 
     if return_map:
-        inds, unique = misc.encode_categories(categories, return_unique=True, is_path=is_path, do_sort=do_sort)
+        inds, unique = encode_categories(categories, return_unique=True, is_path=is_path, do_sort=do_sort)
         assert isinstance(unique, list)
         assert unique == unique_expected
         assert np.array_equal(inds, inds_expected)
     else:
-        inds = misc.encode_categories(categories, return_unique=False, is_path=is_path, do_sort=do_sort)
+        inds = encode_categories(categories, return_unique=False, is_path=is_path, do_sort=do_sort)
         assert np.array_equal(inds, inds_expected)
 
     # dtype guarantee
@@ -94,8 +79,8 @@ def test_encode_categories_return_map_consistency(do_sort):
     """
     categories = ["b", "a", "b", "a", "c"]
 
-    inds_a, unique = misc.encode_categories(categories, return_unique=True, is_path=False, do_sort=do_sort)
-    inds_b = misc.encode_categories(categories, return_unique=False, is_path=False, do_sort=do_sort)
+    inds_a, unique = encode_categories(categories, return_unique=True, is_path=False, do_sort=do_sort)
+    inds_b = encode_categories(categories, return_unique=False, is_path=False, do_sort=do_sort)
     assert np.array_equal(inds_a, inds_b)
 
     # sanity: unique produces a valid mapping
@@ -109,13 +94,11 @@ def test_encode_categories_do_sort_changes_indexing():
     """
     categories = ["b", "a", "b", "a"]
 
-    inds_sorted, unique_sorted = misc.encode_categories(categories, return_unique=True, is_path=False, do_sort=True)
+    inds_sorted, unique_sorted = encode_categories(categories, return_unique=True, is_path=False, do_sort=True)
     assert unique_sorted == ["a", "b"]
     assert list(inds_sorted) == [1, 0, 1, 0]
 
-    inds_unsorted, unique_unsorted = misc.encode_categories(
-        categories, return_unique=True, is_path=False, do_sort=False
-    )
+    inds_unsorted, unique_unsorted = encode_categories(categories, return_unique=True, is_path=False, do_sort=False)
     assert unique_unsorted == ["b", "a"]  # first-seen stable order
     assert list(inds_unsorted) == [0, 1, 0, 1]
 
@@ -126,7 +109,7 @@ def test_encode_categories_natural_sort_img2_before_img10():
     """
     categories = ["img10.png", "img2.png", "img1.png"]
 
-    inds, unique = misc.encode_categories(categories, return_unique=True, is_path=False, do_sort=True)
+    inds, unique = encode_categories(categories, return_unique=True, is_path=False, do_sort=True)
     assert unique == ["img1.png", "img2.png", "img10.png"]
 
     m = {k: i for i, k in enumerate(unique)}
@@ -147,7 +130,7 @@ def test_encode_categories_path_canonicalization(categories):
     Ensures canonicalization normalizes separators and retains the last components
     (default canonicalize_path n=3).
     """
-    inds, unique = misc.encode_categories(categories, return_unique=True, is_path=True, do_sort=True)
+    inds, unique = encode_categories(categories, return_unique=True, is_path=True, do_sort=True)
 
     # Canonical keys should use POSIX separators and keep last 3 components.
     # e.g. frames/test/img001.png
@@ -156,7 +139,7 @@ def test_encode_categories_path_canonicalization(categories):
 
     # inds should reference the unique list correctly
     m = {k: i for i, k in enumerate(unique)}
-    canon = [misc.canonicalize_path(c) for c in categories]
+    canon = [canonicalize_path(c) for c in categories]
     assert list(inds) == [m[c] for c in canon]
 
 
@@ -166,7 +149,7 @@ def test_encode_categories_is_path_false_does_not_canonicalize():
     Mixed separators remain distinct categories.
     """
     categories = [r"frames\test\img001.png", "frames/test/img001.png"]
-    inds, unique = misc.encode_categories(categories, return_unique=True, is_path=False, do_sort=False)
+    inds, unique = encode_categories(categories, return_unique=True, is_path=False, do_sort=False)
 
     assert unique == categories  # distinct, first-seen order preserved
     assert list(inds) == [0, 1]
@@ -177,12 +160,12 @@ def test_encode_categories_empty_input():
     Empty categories should return an empty indices array (and empty unique list if requested).
     """
     categories = []
-    inds = misc.encode_categories(categories, return_unique=False)
+    inds = encode_categories(categories, return_unique=False)
     assert isinstance(inds, np.ndarray)
     assert inds.dtype == int
     assert inds.size == 0
 
-    inds2, unique = misc.encode_categories(categories, return_unique=True)
+    inds2, unique = encode_categories(categories, return_unique=True)
     assert inds2.size == 0
     assert unique == []
 
@@ -196,7 +179,7 @@ def test_encode_categories_numeric_categories(is_path, do_sort):
     """
     categories = [10, 2, 10, 3]
 
-    inds, unique = misc.encode_categories(categories, return_unique=True, is_path=is_path, do_sort=do_sort)
+    inds, unique = encode_categories(categories, return_unique=True, is_path=is_path, do_sort=do_sort)
 
     # unique elements should be stringified if is_path=True (due to canonicalize_path fallback)
     if is_path:
@@ -208,7 +191,7 @@ def test_encode_categories_numeric_categories(is_path, do_sort):
     # verify mapping consistency
     m = {k: i for i, k in enumerate(unique)}
     if is_path:
-        cats = [misc.canonicalize_path(c) for c in categories]
+        cats = [canonicalize_path(c) for c in categories]
     else:
         cats = categories
     assert list(inds) == [m[c] for c in cats]
@@ -243,7 +226,7 @@ def test_encode_categories_numeric_categories(is_path, do_sort):
     ],
 )
 def test_encode_categories_parametric_explicit(categories, is_path, do_sort, expected_unique, expected_inds):
-    inds, unique = misc.encode_categories(categories, return_unique=True, is_path=is_path, do_sort=do_sort)
+    inds, unique = encode_categories(categories, return_unique=True, is_path=is_path, do_sort=do_sort)
     assert unique == expected_unique
     assert list(inds) == expected_inds
 
@@ -344,7 +327,7 @@ def test_dlc_header_from_config_multi(config_path):
 # CycleEnum tests
 # ----------------------------
 def test_cycle_enum():
-    enum = misc.CycleEnum("Test", list("AB"))
+    enum = CycleEnum("Test", list("AB"))
     assert next(enum).value == "a"
     assert next(enum).value == "b"
     assert next(enum).value == "a"

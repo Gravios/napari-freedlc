@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pandas as pd
 
-from napari_deeplabcut.config.models import AnnotationKind, OverwriteConflictReport, PointsMetadata
 from napari_deeplabcut.core import schemas as dlc_schemas
 from napari_deeplabcut.core.dataframes import (
     build_overwrite_conflict_report,
@@ -16,8 +15,9 @@ from napari_deeplabcut.core.dataframes import (
     set_df_scorer,
 )
 from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
-from napari_deeplabcut.core.io import DLC_CANONICAL_H5_KEY, read_annotation_table
+from napari_deeplabcut.core.io import read_annotation_table
 from napari_deeplabcut.core.metadata import parse_points_metadata
+from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY, AnnotationKind, OverwriteConflictReport, PointsMetadata
 from napari_deeplabcut.core.project_paths import infer_dlc_project_from_points_meta
 from napari_deeplabcut.core.provenance import (
     resolve_output_path_from_metadata,

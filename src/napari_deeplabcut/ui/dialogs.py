@@ -34,8 +34,8 @@ from qtpy.QtWidgets import (
 
 import napari_deeplabcut.core.io as io
 from napari_deeplabcut.config.keybinds import iter_shortcuts
-from napari_deeplabcut.config.models import OverwriteConflictReport
 from napari_deeplabcut.config.settings import get_overwrite_confirmation_enabled
+from napari_deeplabcut.core.models import OverwriteConflictReport
 from napari_deeplabcut.events import ActiveLayerChanged, KeybindingsChanged, app_bus, event_bus
 from napari_deeplabcut.napari_compat.window import dock_of, docked_widgets
 from napari_deeplabcut.ui.input_prefs_dialog import InputPreferencesDialog

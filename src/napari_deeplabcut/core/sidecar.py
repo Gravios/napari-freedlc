@@ -20,7 +20,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from napari_deeplabcut.config.models import FolderUIState, TrailsDisplayConfig
+from napari_deeplabcut.core.models import FolderUIState, TrailsDisplayConfig
 
 logger = logging.getLogger(__name__)
 

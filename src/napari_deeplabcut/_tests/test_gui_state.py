@@ -98,7 +98,7 @@ def test_loop_mode_holds_the_keypoint_on_a_layer_opened_later(
     controls.label_mode = keypoints.LabelMode.LOOP
     later = _open(viewer, tmp_path_factory, fake_keypoints.iloc[:0], "b")
     qtbot.wait(50)
-    assert all(menu._locked for menu in controls._menus)
+    assert controls._keypoint_menu._locked
 
     viewer.layers.selection.active = later
     viewer.dims.set_current_step(0, 0)
@@ -109,28 +109,36 @@ def test_loop_mode_holds_the_keypoint_on_a_layer_opened_later(
     assert viewer.dims.current_step[0] == 1 and store.current_keypoint == store._keypoints[2]
 
     controls.label_mode = keypoints.LabelMode.SEQUENTIAL
-    assert not any(menu._locked for menu in controls._menus)
+    assert not controls._keypoint_menu._locked
 
 
-def test_a_removed_layer_takes_its_menu_and_the_others_keep_theirs(
-    viewer, keypoint_controls, qtbot, tmp_path_factory, fake_keypoints
-):
+def test_one_keypoint_menu_follows_the_active_layer(viewer, keypoint_controls, qtbot, tmp_path_factory, fake_keypoints):
     controls = keypoint_controls
     a = _open(viewer, tmp_path_factory, fake_keypoints, "a")
     b = _open(viewer, tmp_path_factory, fake_keypoints, "b")
-    c = _open(viewer, tmp_path_factory, fake_keypoints, "c")
     qtbot.wait(50)
-    assert len(controls._menus) == 3
-    menu_c = controls._menus[controls._layer_to_menu[c]]
+    menu = controls._keypoint_menu
+    viewer.layers.selection.active = a
+    qtbot.wait(20)
+    assert menu.store is controls.get_layer_store(a) and not menu.isHidden()
+
+    store_a = controls.get_layer_store(a)
+    store_a.current_keypoint = store_a._keypoints[2]
+    viewer.layers.selection.active = b
+    qtbot.wait(20)
+    assert menu.store is controls.get_layer_store(b)
+    viewer.layers.selection.active = a  # each layer keeps its own keypoint, and the menu shows it
+    qtbot.wait(20)
+    assert store_a.current_keypoint == store_a._keypoints[2]
+    assert menu.menus["label"].currentText() == store_a._keypoints[2].label
 
     viewer.layers.remove(a)
     qtbot.wait(50)
-    assert len(controls._menus) == 2 and a not in controls._layer_to_menu
-    assert controls._menus[controls._layer_to_menu[c]] is menu_c  # indices follow the removal
-    assert controls._menus[controls._layer_to_menu[b]].store.layer is b
-    viewer.layers.selection.active = c
+    assert controls._keypoint_menu is menu and menu.store is not store_a
+
+    viewer.add_image(np.zeros((2, 4, 4)), name="not keypoints")
     qtbot.wait(20)
-    assert not menu_c.isHidden() and controls._menus[controls._layer_to_menu[b]].isHidden()
+    assert menu.isHidden() and menu.store is None  # nothing to pick a keypoint for
 
 
 def test_a_plain_points_layer_does_not_keep_the_controls_alive(
@@ -143,7 +151,7 @@ def test_a_plain_points_layer_does_not_keep_the_controls_alive(
     viewer.layers.remove(layer)
     qtbot.wait(50)
     assert any(isinstance(ly, Points) for ly in viewer.layers)
-    assert controls._menus == [] and controls._layer_to_menu == {}
+    assert controls._keypoint_menu is None
     assert not controls._radio_box.isEnabled()
 
 
@@ -174,39 +182,33 @@ def test_an_edit_refreshes_the_status_panel_once_for_the_active_layer_only(
     assert refreshes == []
 
 
-def test_a_removed_layers_menu_stops_hearing_frame_changes_at_once(
-    viewer, keypoint_controls, qtbot, tmp_path_factory, fake_keypoints, monkeypatch
+def test_the_menu_hears_frames_and_only_its_layers_keypoint(
+    viewer, keypoint_controls, qtbot, tmp_path_factory, fake_keypoints
 ):
-    from napari_deeplabcut.events import FrameChanged
-    from napari_deeplabcut.ui.labels_and_dropdown import KeypointsDropdownMenu
+    from napari_deeplabcut.events import FrameChanged, LayerEdited
 
-    resets = []
-    original = KeypointsDropdownMenu.smart_reset
-
-    def recording(menu, event=None):  # patched before the menus exist, so subscriptions bind to it
-        resets.append(menu)
-        return original(menu, event)
-
-    monkeypatch.setattr(KeypointsDropdownMenu, "smart_reset", recording)
     controls = keypoint_controls
     a = _open(viewer, tmp_path_factory, fake_keypoints, "a")
     b = _open(viewer, tmp_path_factory, fake_keypoints, "b")
+    viewer.layers.selection.active = a
     qtbot.wait(50)
-    menu_a = controls._menus[controls._layer_to_menu[a]]
-    menu_b = controls._menus[controls._layer_to_menu[b]]
-    # the menu hears frames (from Keypoint controls) and its layer's chosen keypoint (its own)
-    owned = [s for s in controls.bus.subscriptions() if s.owner_ref and s.owner_ref() is menu_a]
-    assert sorted(s.event_type.__name__ for s in owned) == ["FrameChanged", "LayerEdited"]
-    owned = [s for s in owned if s.event_type is FrameChanged]
+    menu = controls._keypoint_menu
 
-    resets.clear()
-    viewer.dims.set_current_step(0, 1)
-    assert menu_a in resets and menu_b in resets  # both hear frames
+    def owned_by(owner):
+        return [s for s in controls.bus.subscriptions() if s.owner_ref and s.owner_ref() is owner]
 
-    viewer.layers.remove(a)  # its menu is only scheduled for deletion
-    resets.clear()
-    viewer.dims.set_current_step(0, 2)
-    assert menu_a not in resets and menu_b in resets and not owned[0].active
+    assert [s.event_type for s in owned_by(menu)] == [FrameChanged]
+    first = owned_by(menu._binding)
+    assert [s.event_type for s in first] == [LayerEdited]
+
+    viewer.layers.selection.active = b  # rebinding ends the old layer's subscription
+    qtbot.wait(20)
+    assert not first[0].active and len(owned_by(menu._binding)) == 1
+
+    viewer.layers.remove(a)
+    viewer.layers.remove(b)  # the last keypoint layer: the menu goes, with its subscriptions
+    qtbot.wait(50)
+    assert controls._keypoint_menu is None and not owned_by(menu)
 
 
 def test_only_edits_of_managed_keypoint_layers_need_saving(

@@ -5,9 +5,9 @@ import pandas as pd
 import pytest
 from napari.layers import Points
 
-from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel
 from napari_deeplabcut.core.io import _read_hdf_any_key
 from napari_deeplabcut.core.layers import is_machine_layer
+from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel
 
 from .utils import (
     _dataframe_rows_by_path,

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from natsort import natsorted
 
-from napari_deeplabcut.config.models import AnnotationKind
+from napari_deeplabcut.core.models import AnnotationKind
 
 
 @dataclass(frozen=True)

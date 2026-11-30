@@ -7,10 +7,10 @@ import yaml
 from skimage.io import imread
 
 from napari_deeplabcut import _writer
-from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel
 from napari_deeplabcut.core import io
-from napari_deeplabcut.core.dataframes import guarantee_multiindex_rows
+from napari_deeplabcut.core.dataframes import form_df, guarantee_multiindex_rows
 from napari_deeplabcut.core.errors import MissingProvenanceError
+from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel
 
 rng = np.random.default_rng(42)
 
@@ -117,7 +117,7 @@ def test_form_df_multi_animal(fake_keypoints):
     # inds + (x,y)
     data = np.column_stack([np.arange(n), rng.random(n), rng.random(n)])
 
-    df = io.form_df(data, layer_metadata=metadata["metadata"], layer_properties=metadata["properties"])
+    df = form_df(data, layer_metadata=metadata["metadata"], layer_properties=metadata["properties"])
 
     assert isinstance(df, pd.DataFrame)
     assert len(df) == n
@@ -151,7 +151,7 @@ def test_form_df_single_animal(fake_keypoints):
 
     # inds + (x,y)
     points = np.column_stack([np.arange(n), rng.random(n), rng.random(n)])
-    out = io.form_df(points, layer_metadata=metadata["metadata"], layer_properties=metadata["properties"])
+    out = form_df(points, layer_metadata=metadata["metadata"], layer_properties=metadata["properties"])
 
     assert isinstance(out, pd.DataFrame)
     assert len(out) == n

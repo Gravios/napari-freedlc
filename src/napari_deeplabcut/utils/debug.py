@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import platform
 import sys
 import threading
@@ -17,8 +18,9 @@ from time import perf_counter_ns
 _DEBUG_HANDLER_ATTR = "_napari_dlc_debug_recorder"
 LOG_QUEUE_MAXLEN = 1000
 
-# TODO @C-Achard Consider making this configurable via env var/settings
-NAPARI_DLC_LOG_TIMING = False
+#: Timing logs (``log_timing``) and relative times in the debug log: set the environment
+#: variable NAPARI_DLC_LOG_TIMING=1 before starting napari. Timings are logged at DEBUG.
+NAPARI_DLC_LOG_TIMING = os.environ.get("NAPARI_DLC_LOG_TIMING", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 @contextmanager

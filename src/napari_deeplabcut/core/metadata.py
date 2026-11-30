@@ -9,9 +9,16 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel, ImageMetadata, IOProvenance, PointsMetadata
 from napari_deeplabcut.core.discovery import infer_annotation_kind_for_file
 from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
+from napari_deeplabcut.core.models import (
+    DLC_CANONICAL_H5_KEY,
+    AnnotationKind,
+    DLCHeaderModel,
+    ImageMetadata,
+    IOProvenance,
+    PointsMetadata,
+)
 from napari_deeplabcut.core.project_paths import canonicalize_path
 
 logger = logging.getLogger(__name__)
@@ -299,13 +306,6 @@ def _coerce_header_to_model(header: Any, *, strict: bool = False) -> DLCHeaderMo
         except Exception as e:
             return _fail("Failed to parse header dict into DLCHeaderModel.", exc=e)
 
-    # cols = getattr(header, "columns", None)
-    # if cols is not None:
-    #     try:
-    #         return DLCHeaderModel(columns=_normalize_columns(cols))
-    #     except Exception as e:
-    #         return _fail("Failed to coerce header with columns into DLCHeaderModel.", exc=e)
-
     return None
 
 
@@ -327,7 +327,6 @@ def parse_points_metadata(
     *,
     drop_header: bool = False,
     drop_controls: bool = True,
-    # TODO defaults may need adjusted @C-Achard
 ) -> PointsMetadata:
     """
     Parse PointsMetadata from a napari layer.metadata mapping.
@@ -421,7 +420,7 @@ def attach_source_and_io_to_layer_kwargs(
     file_path: Path,
     *,
     kind: AnnotationKind | None = None,
-    dataset_key: str = "df_with_missing",
+    dataset_key: str = DLC_CANONICAL_H5_KEY,
 ) -> None:
     """
     Attach authoritative source info + IO provenance to napari layer metadata dict.
@@ -542,7 +541,7 @@ def _infer_kind_from_source_name(p: Path) -> AnnotationKind | None:
 def _build_io_from_source_h5(
     src: str,
     *,
-    dataset_key: str = "df_with_missing",
+    dataset_key: str = DLC_CANONICAL_H5_KEY,
 ) -> dict[str, Any] | None:
     """Legacy migration: build io provenance dict from source_h5 string."""
     if not isinstance(src, str) or not src:
@@ -596,7 +595,7 @@ def _prepare_points_payload(
     # legacy migration: io from source_h5
     if migrate_legacy and not raw.get("io"):
         src = raw.get("source_h5")
-        io_dict = _build_io_from_source_h5(src, dataset_key="df_with_missing")
+        io_dict = _build_io_from_source_h5(src, dataset_key=DLC_CANONICAL_H5_KEY)
         if io_dict:
             raw["io"] = io_dict
 
@@ -717,7 +716,7 @@ def write_points_meta(
 
     # legacy migration (optional): if caller writes anything, keep io stable
     if migrate_legacy and not merged.get("io") and merged.get("source_h5"):
-        io_dict = _build_io_from_source_h5(str(merged.get("source_h5")), dataset_key="df_with_missing")
+        io_dict = _build_io_from_source_h5(str(merged.get("source_h5")), dataset_key=DLC_CANONICAL_H5_KEY)
         if io_dict:
             merged["io"] = io_dict
 

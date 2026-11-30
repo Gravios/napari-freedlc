@@ -8,12 +8,12 @@ import numpy as np
 import pytest
 from napari.layers import Image, Points
 
-from napari_deeplabcut.config.models import AnnotationKind
 from napari_deeplabcut.core.layer_lifecycle import LayerLifecycleManager
 from napari_deeplabcut.core.layer_lifecycle.display_settings import (
     MACHINE_LABELS_POINTS_DISPLAY,
     PointsDisplaySource,
 )
+from napari_deeplabcut.core.models import AnnotationKind
 from napari_deeplabcut.events import (
     ExistingLayersAdopted,
     ImageLayerAdopted,

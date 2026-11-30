@@ -12,8 +12,8 @@ import numpy as np
 from napari.layers import Image, Points, Shapes, Tracks
 from qtpy.QtCore import QTimer
 
-from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel
 from napari_deeplabcut.core.keypoints import build_color_cycles
+from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel
 from napari_deeplabcut.events import (
     ActiveLayerChanged,
     LayerEdited,
@@ -26,7 +26,6 @@ from napari_deeplabcut.events import (
 
 T = TypeVar("T")
 
-# TODO move to a layers/ folder?
 logger = logging.getLogger(__name__)
 
 

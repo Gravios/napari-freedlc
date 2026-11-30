@@ -10,7 +10,7 @@ from qtpy.QtWidgets import QDialog, QLabel, QPlainTextEdit, QPushButton, QScroll
 
 import napari_deeplabcut.ui.dialogs as ui_dialogs
 from napari_deeplabcut.config.keybinds import iter_shortcuts
-from napari_deeplabcut.config.models import ConflictEntry, OverwriteConflictReport
+from napari_deeplabcut.core.models import ConflictEntry, OverwriteConflictReport
 from napari_deeplabcut.ui.dialogs import (
     OverwriteConflictsDialog,
     ProjectConfigPromptAction,

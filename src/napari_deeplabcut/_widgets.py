@@ -1,34 +1,25 @@
 """Main widget and controls for napari-deeplabcut, including the tutorial and shortcuts windows.
 
-NOTE: This file is generally already too long. For future development, please consider:
-- Moving existing responsibilities out into separate modules (existing or new)
-- Avoiding adding anything that is not strictly related to :
-    - Building the final UI (blocks can be moved to ui/ for better organization)
-    - Wiring to the core plugin functionality (e.g. via signals/slots, method calls, etc.)
-    - Anything that requires the full widget+viewer+signal/event context to function properly
-    - Similarly, test_widgets.py is a bit of a default drawer right now, please create new tests in _tests/ui
-- Lifecycle of UI elements and Qt wiring should ideally:
-    - Use parent child widgets/controllers to KeypointControls
-    - Use child QTimers instead of fire-and-forget QTimer.singleShot for deferred UI work
-      - DONE via mixin in ViewerSingletonWidget
-    - Use normal Qt signal connections for Qt-owned objects
-    - Keep explicit cleanup only for non-Qt subscriptions/resources
-    (e.g. napari event connections, observer install/uninstall, monkey-patch restoration)
+What belongs here: the keypoint controls' UI (color and label modes, menus and help
+actions, widget visibility) and its wiring to the rest of the plugin. Everything else
+lives in its own module:
 
-TODO: And general dev notes:
-- The saving workflow is crammed into save_layers_dialog() right now
-  and should move to a dedicated  e.g. PointsLayerSaveFactory class in a dedicated file.
-  - DONE, fixed by PointsLayerSaveWorkflow
-- Something that owns UI sync state (what to refresh, why, when) could help with the heavy wiring.
-  - STARTED, LayerLifecycleManager is a step in this direction
-- I'd suggest keeping in this file:
-    - color/label mode, menu/help actions, widget visibility and user interaction hooks.
+- layer setup, sessions and what to refresh: ``core/layer_lifecycle`` (the manager);
+- saving: ``ui/ui_dialogs/save.py`` (PointsLayerSaveWorkflow);
+- the mouse and keys: ``ui/mouse_scheme.py``, ``config/keybinds.py``, ``config/input_prefs.py``;
+- napari internals: ``napari_compat``.
+
+Qt wiring: child widgets and controllers of KeypointControls; owned timers
+(``OwnedTimersMixin``) rather than ``QTimer.singleShot``; plain Qt connections for Qt
+objects, and the event bus (with an owner) for everything else, so cleanup is explicit
+only for non-Qt resources. New tests go in ``_tests/ui`` or ``_tests/e2e``.
 """
 
 # src/napari_deeplabcut/_widgets.py
 from __future__ import annotations
 
 import logging
+import weakref
 from copy import deepcopy
 from datetime import datetime
 from functools import cached_property
@@ -53,7 +44,6 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
 )
 
-from . import misc
 from .config import settings
 from .config.keybinds import (
     install_global_points_keybindings,
@@ -185,10 +175,8 @@ class KeypointControls(ViewerSingletonWidget):
 
         # Add some more controls
         self._layout = QVBoxLayout(self)
-        # TODO just use a single synced DropdownMenu instance instead of one per layer
-        # it would reduce tracking and centralize the menu logic. Updating should be cheap anyways.
-        self._menus = []
-        self._layer_to_menu = {}
+        # one keypoint menu, bound to the active keypoint layer's store (made with the first layer)
+        self._keypoint_menu: KeypointsDropdownMenu | None = None
 
         self._video_group = build_video_action_menu(
             on_extract_frame=self._extract_single_frame,
@@ -380,8 +368,8 @@ class KeypointControls(ViewerSingletonWidget):
         self._label_mode = keypoints.LabelMode(mode)
         self.viewer.status = self.label_mode
         mode_ = str(mode).lower()
-        for menu in self._menus:
-            menu._locked = self._label_mode is keypoints.LabelMode.LOOP
+        if self._keypoint_menu is not None:
+            self._keypoint_menu._locked = self._label_mode is keypoints.LabelMode.LOOP
         for btn in self._radio_group.buttons():
             if btn.text().lower() == mode_:
                 btn.setChecked(True)
@@ -512,13 +500,13 @@ class KeypointControls(ViewerSingletonWidget):
     def _on_points_layers_merged_requested(self, layers: tuple[Points, ...]) -> None:
         """Refresh widget-owned UI after manager merged placeholder config into managed layers."""
         try:
-            # Refresh dropdown menus after header/bodypart changes.
-            for menu in self._menus:
+            # Refresh the keypoint menu after header/bodypart changes.
+            if self._keypoint_menu is not None:
                 try:
-                    menu._map_individuals_to_bodyparts()
-                    menu._update_items()
+                    self._keypoint_menu._map_individuals_to_bodyparts()
+                    self._keypoint_menu._update_items()
                 except Exception:
-                    logger.debug("Failed to refresh dropdown menu after config merge", exc_info=True)
+                    logger.debug("Failed to refresh the keypoint menu after config merge", exc_info=True)
 
             # Re-apply presentation metadata to affected layers.
             for layer in layers:
@@ -571,12 +559,8 @@ class KeypointControls(ViewerSingletonWidget):
         self._apply_points_coloring_from_metadata(layer)
         self._trails_controller.on_points_layer_added_or_rewired(checkbox_checked=self._trail_cb.isChecked())
 
-        if layer not in self._layer_to_menu:
-            self._form_dropdown_menus(store)
-
-        # proj = layer.metadata.get("project") # MOVED to LayerLifecycleManager
-        # if proj:
-        #     self._project_path = proj
+        self._ensure_keypoint_menu()
+        self._sync_dropdown_visibility()
 
         self._set_points_controls_enabled(True)
         self._update_color_scheme()
@@ -690,7 +674,10 @@ class KeypointControls(ViewerSingletonWidget):
             ):
                 self._trails_controller.on_points_layer_removed(layer)
 
-            self._remove_menu_for_layer(layer)
+            menu = self._keypoint_menu
+            if menu is not None and menu.store is not None and menu.store.maybe_layer() is unwrap(layer):
+                menu.bind(None)  # until another keypoint layer is active
+                menu.hide()
             self._sync_dropdown_visibility()
 
             if remaining_points_layers == 0:
@@ -699,10 +686,10 @@ class KeypointControls(ViewerSingletonWidget):
                     "points menu teardown",
                     threshold_ms=0.01,
                 ):
-                    while self._menus:
-                        self._drop_menu(self._menus.pop())
+                    if self._keypoint_menu is not None:
+                        self._drop_menu(self._keypoint_menu)
+                        self._keypoint_menu = None
 
-                self._layer_to_menu = {}
                 self._set_points_controls_enabled(False)
                 self.last_saved_label.hide()
 
@@ -1104,44 +1091,48 @@ class KeypointControls(ViewerSingletonWidget):
         show_debug_action.triggered.connect(self._show_debug_window)
         self.viewer.window.help_menu.addAction(show_debug_action)
 
+    def _ensure_keypoint_menu(self) -> KeypointsDropdownMenu:
+        """The keypoint menu, made on first use; it resets the keypoint on frame changes."""
+        if self._keypoint_menu is None:
+            menu = KeypointsDropdownMenu()
+            # a layer opened while in loop mode keeps its keypoint across frames, like the others
+            menu._locked = self._label_mode is keypoints.LabelMode.LOOP
+            # owned by the menu: deleting the menu ends it
+            self.bus.subscribe(FrameChanged, menu.smart_reset, owner=menu)
+            self._layout.addWidget(menu)
+            self._keypoint_menu = menu
+        return self._keypoint_menu
+
     def _sync_dropdown_visibility(self) -> None:
+        """Bind the keypoint menu to the active keypoint layer, or hide it when there is none."""
+        menu = self._keypoint_menu
+        if menu is None:
+            return
         active = self.viewer.layers.selection.active
-        menu_idx = -1
-        if active is not None and isinstance(active, Points):
-            menu_idx = self._layer_to_menu.get(active, -1)
+        store = self.get_layer_store(active) if isinstance(active, Points) and active in self.viewer.layers else None
+        if store is not None and store.maybe_layer() is None:
+            store = None  # the layer has gone
+        first_time = store is not None and store not in self._stores_shown
+        menu.bind(store)
+        menu.setHidden(store is None)
+        if first_time:
+            # a layer shown for the first time starts on its first unlabeled keypoint
+            self._stores_shown.add(store)
+            menu.smart_reset()
 
-        for idx, menu in enumerate(self._menus):
-            menu.setHidden(idx != menu_idx)
-
-    def _form_dropdown_menus(self, store):
-        menu = KeypointsDropdownMenu(store)
-        # a layer opened while in loop mode keeps its keypoint across frames, like the others
-        menu._locked = self._label_mode is keypoints.LabelMode.LOOP
-        # owned by the menu: deleting the menu ends it
-        self.bus.subscribe(FrameChanged, menu.smart_reset, owner=menu)
-        menu.smart_reset(event=None)
-        self._menus.append(menu)
-        self._layer_to_menu[store.layer] = len(self._menus) - 1
-        self._layout.addWidget(menu)
-
-        self._sync_dropdown_visibility()
+    @cached_property
+    def _stores_shown(self) -> weakref.WeakSet:
+        return weakref.WeakSet()
 
     def _drop_menu(self, menu) -> None:
-        """Delete ``menu``; its frame subscription ends now, not when Qt gets to the deletion."""
+        """Delete ``menu``; its subscriptions end now, not when Qt gets to the deletion."""
         self.bus.cancel_owned(menu)
+        menu.bind(None)
         try:
             self._layout.removeWidget(menu)
         except Exception:
             pass
         menu.deleteLater()
-
-    def _remove_menu_for_layer(self, layer: Points) -> None:
-        """Remove the keypoint menu of a removed layer; the other layers keep theirs."""
-        idx = self._layer_to_menu.pop(layer, None)
-        if idx is None or not 0 <= idx < len(self._menus):
-            return
-        self._drop_menu(self._menus.pop(idx))
-        self._layer_to_menu = {other: (i - 1 if i > idx else i) for other, i in self._layer_to_menu.items()}
 
     def _form_mode_radio_buttons(self):
         group_box = QGroupBox("Labeling mode")
@@ -1256,14 +1247,14 @@ class KeypointControls(ViewerSingletonWidget):
         if prop == "id":
             try:
                 vals = np.asarray(values, dtype=object).ravel() if values is not None else np.array([], dtype=object)
-                if len(vals) == 0 or all(v in ("", None) or misc._is_nan_value(v) for v in vals):
+                if len(vals) == 0 or all(v in ("", None) or keypoints.is_nan_value(v) for v in vals):
                     prop = "label"
                     values = props.get("label", None)
             except Exception:
                 prop = "label"
                 values = props.get("label", None)
 
-        if values is None or len(values) == 0 or misc._array_has_nan(values):
+        if values is None or len(values) == 0 or keypoints.array_has_nan(values):
             try:
                 layer.face_color_mode = "direct"
             except Exception:
@@ -1370,7 +1361,7 @@ class KeypointControls(ViewerSingletonWidget):
         if prop == "id":
             try:
                 vals = np.asarray(values, dtype=object).ravel() if values is not None else np.array([], dtype=object)
-                if len(vals) == 0 or all(v in ("", None) or misc._is_nan_value(v) for v in vals):
+                if len(vals) == 0 or all(v in ("", None) or keypoints.is_nan_value(v) for v in vals):
                     prop = "label"
             except Exception:
                 prop = "label"

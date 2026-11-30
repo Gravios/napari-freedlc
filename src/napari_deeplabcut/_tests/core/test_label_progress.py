@@ -8,7 +8,6 @@ import numpy as np
 import pytest
 from napari.layers import Points
 
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.core.layers import (
     _iter_labeled_slots,
     compute_label_progress,
@@ -16,6 +15,7 @@ from napari_deeplabcut.core.layers import (
     infer_observed_individual_names,
     populate_keypoint_layer_properties,
 )
+from napari_deeplabcut.core.models import DLCHeaderModel
 
 
 def _reference_details(layer, frame_count):

@@ -6,8 +6,10 @@ import logging
 
 import numpy as np
 import pandas as pd
+from pydantic import ValidationError
 
-from napari_deeplabcut.config.models import ConflictEntry, OverwriteConflictReport, PointsMetadata
+from napari_deeplabcut.core import schemas as dlc_schemas
+from napari_deeplabcut.core.models import ConflictEntry, OverwriteConflictReport, PointsMetadata
 from napari_deeplabcut.core.schemas import DLCHeaderModel, PointsWriteInputModel
 
 logger = logging.getLogger(__name__)
@@ -292,7 +294,7 @@ def harmonize_keypoint_row_index(df_new: pd.DataFrame, df_old: pd.DataFrame) -> 
     and an existing on-disk dataframe (df_old) to make combine_first/align stable.
 
     Strategy:
-    - Ensure both indices are MultiIndex via misc.guarantee_multiindex_rows
+    - Ensure both indices are MultiIndex via guarantee_multiindex_rows
     - If nlevels differ and one is 1-level while the other is >1, attempt to collapse
       the deeper one to basename if it matches the 1-level index sufficiently.
 
@@ -807,3 +809,75 @@ def build_overwrite_conflict_report(
         layer_name=layer_name,
         destination_path=destination_path,
     )
+
+
+def form_df(
+    points_data,
+    layer_metadata: dict,
+    layer_properties: dict,
+) -> pd.DataFrame:
+    """
+    Form a DataFrame from points data + layer metadata, structured according to DLC conventions.
+
+    Arguments
+    ---------
+    points_data:
+        array-like of shape (N, 3) in napari-style [frame, y, x]
+    layer_metadata:
+        dict that must contain at least: 'header' (DLCHeaderModel), optional 'paths'
+    layer_properties:
+        dict that must contain: 'label', 'id', optional 'likelihood'
+    """
+    layer_metadata = layer_metadata or {}
+    layer_properties = layer_properties or {}
+
+    # -----------------------------
+    # 1) Normalize/wrap header
+    # -----------------------------
+    header_obj = layer_metadata.get("header", None)
+    if header_obj is None:
+        raise KeyError("layer_metadata['header'] is required to write DLC keypoints.")
+
+    if isinstance(header_obj, dict) and "columns" in header_obj:
+        header_model = DLCHeaderModel.model_validate(header_obj)
+    elif isinstance(header_obj, DLCHeaderModel):
+        header_model = header_obj
+    else:
+        # Accept a DLCHeaderModel-like object (has .columns)
+        cols = getattr(header_obj, "columns", None)
+        if cols is None:
+            raise TypeError("layer_metadata['header'] must be a DLCHeaderModel or an object with a .columns attribute.")
+        header_model = DLCHeaderModel(columns=cols)
+
+    # Build a PointsMetadata model from the layer_metadata dict,
+    # but replace raw header with our DLCHeaderModel wrapper.
+    meta_payload = dict(layer_metadata)
+    meta_payload["header"] = header_model
+    pts_meta = PointsMetadata.model_validate(meta_payload)
+
+    # -----------------------------
+    # 2) Fill missing likelihood (preserve old behavior)
+    # -----------------------------
+    # Writing assumes a likelihood column: missing or None means 1.0 for every point.
+    n = np.asarray(points_data).shape[0] if points_data is not None else 0
+    props_payload = dict(layer_properties)
+    if props_payload.get("likelihood", None) is None:
+        props_payload["likelihood"] = [1.0] * n
+
+    # -----------------------------
+    # 3) Validate with dedicated schemas
+    # -----------------------------
+    try:
+        points = dlc_schemas.PointsDataModel.model_validate({"data": points_data})
+        props = dlc_schemas.KeypointPropertiesModel.model_validate(props_payload)
+        ctx = dlc_schemas.PointsWriteInputModel.model_validate({"points": points, "meta": pts_meta, "props": props})
+    except ValidationError as e:
+        raise ValueError(f"Invalid keypoint write inputs: {e}") from e
+
+    # -----------------------------
+    # 4) Delegate transformation
+    # -----------------------------
+    df = form_df_from_validated(ctx)
+
+    guarantee_multiindex_rows(df)
+    return df

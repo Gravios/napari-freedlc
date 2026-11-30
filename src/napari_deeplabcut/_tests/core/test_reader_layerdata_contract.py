@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from napari_deeplabcut.config.models import AnnotationKind
 from napari_deeplabcut.core.io import read_hdf_single
+from napari_deeplabcut.core.models import AnnotationKind
 
 
 def _write_minimal_h5(path: Path, scorer: str, with_likelihood: bool = False, all_nan: bool = True):

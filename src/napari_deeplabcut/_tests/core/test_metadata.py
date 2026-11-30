@@ -8,9 +8,9 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 import napari_deeplabcut.core.metadata as metadata_mod
-from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
 from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
 from napari_deeplabcut.core.metadata import build_io_provenance_dict
+from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
 
 # -----------------------------------------------------------------------------
 # small helpers

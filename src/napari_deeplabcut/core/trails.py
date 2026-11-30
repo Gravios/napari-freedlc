@@ -11,10 +11,10 @@ import numpy as np
 from napari.layers import Points, Tracks
 from napari.utils.colormaps import Colormap
 
-from napari_deeplabcut.config.models import TrailsDisplayConfig
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.layer_versioning import layer_change_generations
 from napari_deeplabcut.core.metadata import parse_points_metadata
+from napari_deeplabcut.core.models import TrailsDisplayConfig
 from napari_deeplabcut.core.sidecar import get_trails_config, set_trails_config
 
 
@@ -456,33 +456,17 @@ class TrailsController:
         self._trails.visible = True
 
     def _hide_and_persist(self) -> None:
+        """Hide the trails and remember their display settings (as on screen) for the folder."""
         if self._trails is None:
             return
-
         self._trails.visible = False
-
-        try:
-            pts_layer = self.current_source_layer()
-            if pts_layer is None:
-                return
-
-            anchor = self.current_anchor(pts_layer)
-            if not anchor:
-                return
-
-            cfg = get_trails_config(anchor)
-            if cfg is None and self._trails is not None:
-                cfg = display_config_from_tracks_layer(self._trails)
-
-            if cfg is not None:
-                cfg = cfg.model_copy(update={"visible": False})
-                set_trails_config(anchor, cfg)
-        except Exception:
-            pass
+        self.persist_current_config(visible=False)
 
     def refresh(self) -> None:
+        """Rebuild the trails; display settings changed in napari carry over to the new layer."""
         selected, active = self._snapshot_selection()
         try:
+            self.persist_current_config(visible=True)
             self.remove()
             self.create()
         finally:

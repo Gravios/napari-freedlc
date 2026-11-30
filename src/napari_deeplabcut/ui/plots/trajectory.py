@@ -19,16 +19,15 @@ import pandas as pd
 from matplotlib.backends.backend_qtagg import FigureCanvas, NavigationToolbar2QT
 from napari.layers import Points
 from qtpy.QtCore import QSize, Qt
-from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import QHBoxLayout, QLabel, QSizePolicy, QSlider, QVBoxLayout, QWidget
 
-import napari_deeplabcut.core.io as io
 from napari_deeplabcut.config.settings import (
     _DEFAULT_TRAJ_PLOT_WINDOW,
     _MIN_TRAJ_PLOT_WINDOW,
     DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP,
     DEFAULT_SINGLE_ANIMAL_CMAP,
 )
+from napari_deeplabcut.core.dataframes import form_df
 from napari_deeplabcut.core.keypoints import build_color_cycles
 from napari_deeplabcut.core.layer_lifecycle import LayerLifecycleManager, get_or_create_layer_manager
 from napari_deeplabcut.core.layers import (
@@ -63,41 +62,6 @@ def _styles_traversable():
     return _pkg_root() / "styles"
 
 
-def _assets_traversable():
-    return _pkg_root() / "assets"
-
-
-# TODO: @C-Achard 2026-03-04 - Check if this is still needed after refactor
-class NapariNavigationToolbar(NavigationToolbar2QT):
-    """Custom Toolbar style for Napari."""
-
-    def __init__(self, *args, **kwargs):  # type: ignore[no-untyped-def]
-        super().__init__(*args, **kwargs)
-        self.setIconSize(QSize(28, 28))
-
-    @staticmethod
-    def _qicon(pathlike) -> QIcon:
-        """Build a QIcon safely from any path-like object."""
-        return QIcon(str(pathlike))
-
-    def _update_buttons_checked(self) -> None:
-        """Update toggle tool icons when selected/unselected."""
-        super()._update_buttons_checked()
-        icon_dir = self.parentWidget()._get_path_to_icon()
-
-        if "pan" in self._actions:
-            if self._actions["pan"].isChecked():
-                self._actions["pan"].setIcon(self._qicon(Path(icon_dir) / "Pan_checked.png"))
-            else:
-                self._actions["pan"].setIcon(self._qicon(Path(icon_dir) / "Pan.png"))
-
-        if "zoom" in self._actions:
-            if self._actions["zoom"].isChecked():
-                self._actions["zoom"].setIcon(self._qicon(Path(icon_dir) / "Zoom_checked.png"))
-            else:
-                self._actions["zoom"].setIcon(self._qicon(Path(icon_dir) / "Zoom.png"))
-
-
 class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
     """Trajectory plot using matplotlib for keypoints (t-y plot)."""
 
@@ -123,7 +87,6 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
             self.ax = self.canvas.figure.subplots()
             self._reset_axes()
 
-        # self.toolbar = NapariNavigationToolbar(self.canvas, parent=self)
         self.toolbar = NavigationToolbar2QT(self.canvas, parent=self)
         self.toolbar.setIconSize(QSize(28, 28))
         self._set_toolbar_tooltips()
@@ -372,29 +335,6 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
             return _styles_traversable() / "light.mplstyle"
         return _styles_traversable() / "dark.mplstyle"
 
-    def _get_path_to_icon(self) -> Path:
-        icon_root = _assets_traversable() / "icons"
-        if self._napari_theme_has_light_bg():
-            return icon_root / "black"
-        return icon_root / "white"
-
-    def _replace_toolbar_icons(self) -> None:
-        icon_dir = self._get_path_to_icon()
-        for action in self.toolbar.actions():
-            text = action.text()
-            if text == "Pan":
-                action.setToolTip(
-                    "Pan/Zoom: Left button pans; Right button zooms; Click once to activate; Click again to deactivate"
-                )
-            if text == "Zoom":
-                action.setToolTip("Zoom to rectangle; Click once to activate; Click again to deactivate")
-            if text:
-                icon_path = Path(icon_dir) / f"{text}.png"
-                if icon_path.is_file():
-                    action.setIcon(QIcon(str(icon_path)))
-                else:
-                    logger.debug(f"Failed to set toolbar icon from {icon_path}: file does not exist")
-
     def _plot_properties_for_layer(self, layer: Points) -> dict[str, object]:
         if self.layer_manager.is_tracking_result_layer(layer):
             return self._tracking_result_plot_properties(layer)
@@ -533,7 +473,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         The dataclass should model render state only.
         """
         effective_props = self._plot_properties_for_layer(points_layer)
-        df = io.form_df(
+        df = form_df(
             points_layer.data,
             layer_metadata=points_layer.metadata,
             layer_properties=effective_props,
@@ -640,14 +580,6 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
             self._render_plot_state(state)
             self._refresh_canvas(value=self._n)
 
-    def show_only_keypoint(self, keypoint: str) -> None:
-        """Show all trajectories matching one bodypart; if unknown, show all."""
-        matches = {k for k in self._lines if k[1] == keypoint}
-        if not matches:
-            self._show_all_keypoints()
-            return
-        self._set_visible_keypoints(matches)
-
     def _refresh_canvas(self, value: int) -> None:
         state = self._plot_state
         if state is None:
@@ -751,10 +683,11 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
             self.slider.setMinimum(_MIN_TRAJ_PLOT_WINDOW)
             self.slider.setMaximum(max_window)
 
-            if self.slider.value() > max_window:
-                self.slider.setValue(max_window)
-                self._window = max_window
-                self.slider_value.setText(str(max_window))
+            # Qt clamps the slider to the new maximum (signals blocked): follow it
+            value = self.slider.value()
+            if self._window != value:
+                self._window = value
+                self.slider_value.setText(str(value))
 
             tick_interval = max(1, max_window // 10)
             self.slider.setTickInterval(tick_interval)
@@ -1078,7 +1011,6 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         Safe to call repeatedly.
         """
         self._apply_axis_theme()
-        # self._apply_toolbar_icons()
         self._apply_toolbar_stylesheet()
         self._apply_label_styles()
         self.canvas.draw_idle()

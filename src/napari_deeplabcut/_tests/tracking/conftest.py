@@ -10,8 +10,13 @@ import pytest
 from napari.layers import Points
 
 from napari_deeplabcut.tracking.core import utils as tracking_utils
-from napari_deeplabcut.tracking.core.data import TrackingModelInputs, TrackingWorkerData, TrackingWorkerOutput
-from napari_deeplabcut.tracking.core.models import AVAILABLE_TRACKERS, RawModelOutputs, TrackingModel
+from napari_deeplabcut.tracking.core.base import AVAILABLE_TRACKERS, TrackingModel
+from napari_deeplabcut.tracking.core.data import (
+    RawModelOutputs,
+    TrackingModelInputs,
+    TrackingWorkerData,
+    TrackingWorkerOutput,
+)
 
 # The worker and the tracking widget import torch; without the `tracking` extra their
 # modules cannot even be imported, so skip collecting them instead of erroring.

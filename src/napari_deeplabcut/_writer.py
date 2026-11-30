@@ -41,8 +41,8 @@ def write_hdf_napari_dlc(path: str, data, attributes: dict) -> list[str]:
     return written
 
 
-# TODO rewrite explicitly as napari-facing func
 def _write_image(data, output_path, plugin=None):
+    """Write one frame as an 8-bit image file (used by frame extraction; not a napari writer)."""
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     imsave(
         output_path,

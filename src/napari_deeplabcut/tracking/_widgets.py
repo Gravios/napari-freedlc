@@ -24,7 +24,6 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
 )
 
-from napari_deeplabcut._widgets import KeypointControls
 from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.config.keybinds import (
     MOVE_BACKWARD_FRAME,
@@ -35,7 +34,6 @@ from napari_deeplabcut.config.keybinds import (
     TRACK_FORWARD_END,
 )
 from napari_deeplabcut.config.settings import TRACKING_SHORTCUTS_ENABLED
-from napari_deeplabcut.core.keypoints import KeypointStore
 from napari_deeplabcut.core.layer_lifecycle import get_or_create_layer_manager
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import apply_bodypart_sizes
@@ -67,7 +65,6 @@ from .ui.merger import TrackingMergeWorkflow
 from .ui.worker import TrackingWorker
 
 logger = logging.getLogger(__name__)
-# TODO @C-Achard: fix the sliders sync not firing (on existing layers ?)
 
 
 class TrackingControls(ViewerSingletonWidget):
@@ -153,10 +150,6 @@ class TrackingControls(ViewerSingletonWidget):
         self.is_tracking = False
         self.worker_started = False
         self.worker: TrackingWorker | None = None
-
-        # Reference to the keypoint control widget.
-        # this gets assigned after the user requests tracking for the first time.
-        self.keypoint_widget: KeypointControls | None = None
 
         self._setup_keybindings(viewer=viewer)
 
@@ -548,10 +541,6 @@ class TrackingControls(ViewerSingletonWidget):
         return self._keypoint_layer_combo.value
 
     @property
-    def keypoint_store(self) -> KeypointStore | None:
-        return self.keypoint_widget._stores[self.keypoint_layer] if self.keypoint_widget else None
-
-    @property
     def video_layer(self) -> Image | None:
         return self._video_layer_combo.value
 
@@ -673,12 +662,6 @@ class TrackingControls(ViewerSingletonWidget):
     def track(self, keypoint_range: tuple[int, int], ref_frame_idx, backward_tracking=False):
         if not self.worker_started:
             self._start_worker()
-
-        if not self.keypoint_widget:
-            for name, widget in docked_widgets(self._viewer):
-                if "Keypoint controls" in name and "napari-deeplabcut" in name:
-                    self.keypoint_widget = widget
-                    break
 
         if self.is_tracking:
             return

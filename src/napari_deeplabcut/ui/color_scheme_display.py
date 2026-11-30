@@ -19,11 +19,10 @@ from qtpy.QtWidgets import (
 )
 
 import napari_deeplabcut.core.io as io
-from napari_deeplabcut import misc
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.config.settings import DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP, DEFAULT_SINGLE_ANIMAL_CMAP
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.keypoints import build_color_cycles
+from napari_deeplabcut.core.models import DLCHeaderModel
 from napari_deeplabcut.core.project_paths import infer_dlc_project
 from napari_deeplabcut.events import (
     ActiveLayerChanged,
@@ -279,7 +278,7 @@ class ColorSchemeResolver:
         out: list[str] = []
         seen: set[str] = set()
         for v in values[mask]:
-            if v in ("", None) or misc._is_nan_value(v):
+            if v in ("", None) or keypoints.is_nan_value(v):
                 continue
             s = str(v)
             if s not in seen:
@@ -758,7 +757,7 @@ class ColorSchemePanel(QWidget):
 
         matches = np.zeros(len(values), dtype=bool)
         for i, v in enumerate(values):
-            if v in ("", None) or misc._is_nan_value(v):
+            if v in ("", None) or keypoints.is_nan_value(v):
                 continue
             matches[i] = str(v) == category
 

@@ -84,3 +84,36 @@ def test_the_box_stays_ticked_through_a_refresh_and_goes_off_when_the_trails_are
     assert controls._trail_cb.isChecked() and _trails(controls) is not first
     viewer.layers.remove(_trails(controls))  # the user deleting them
     assert not controls._trail_cb.isChecked() and _trails(controls) is None
+
+
+def test_display_settings_changed_in_napari_survive_hiding_edits_and_rebuilds(viewer, video, qtbot):
+    layer, controls = video
+    controls._trail_cb.setChecked(True)
+    trails = _trails(controls)
+    trails.tail_length, trails.opacity = 7, 0.4  # set in napari's layer controls
+    anchor = controls._trails_controller.current_anchor(layer)
+
+    controls._trail_cb.setChecked(False)
+    stored = get_trails_config(anchor)
+    assert (stored.tail_length, stored.opacity, stored.visible) == (7, pytest.approx(0.4), False)
+
+    controls._trail_cb.setChecked(True)
+    _trails(controls).tail_length = 9
+    viewer.dims.set_current_step(0, 3)
+    snout = np.array(layer.data[3], copy=True)
+    _mouse(layer, RIGHT, snout, snout + (0, 5.0, 0.0))  # the edit rebuilds the trails
+    qtbot.waitUntil(lambda: _trails(controls) is not trails, timeout=3_000)
+    assert _trails(controls).tail_length == 9 and _trails(controls).opacity == pytest.approx(0.4)
+
+    viewer.layers.remove(_trails(controls))  # deleted by hand: the next ones start from the folder's settings
+    controls._trail_cb.setChecked(True)
+    assert _trails(controls).tail_length == 9
+
+
+def test_closing_the_keypoint_layer_takes_its_trails(viewer, video, qtbot):
+    layer, controls = video
+    controls._trail_cb.setChecked(True)
+    trails = _trails(controls)
+    viewer.layers.remove(next(ly for ly in viewer.layers if unwrap(ly) is layer))
+    qtbot.wait(20)
+    assert _trails(controls) is None and trails not in viewer.layers

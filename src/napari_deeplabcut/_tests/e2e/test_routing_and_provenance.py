@@ -7,8 +7,8 @@ import pytest
 from napari.layers import Points
 
 import napari_deeplabcut._widgets as widgets_mod
-from napari_deeplabcut.config.models import AnnotationKind
 from napari_deeplabcut.core.errors import MissingProvenanceError
+from napari_deeplabcut.core.models import AnnotationKind
 
 from .utils import (
     _assert_only_these_files_changed,

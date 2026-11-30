@@ -8,7 +8,6 @@ from functools import partial
 from pathlib import Path
 
 from napari_deeplabcut.config._autostart import maybe_install_keypoint_controls_autostart
-from napari_deeplabcut.config.models import DLCProjectContext
 from napari_deeplabcut.core.discovery import discover_annotations
 from napari_deeplabcut.core.io import (
     SUPPORTED_IMAGES,
@@ -20,41 +19,16 @@ from napari_deeplabcut.core.io import (
     read_video,
 )
 from napari_deeplabcut.core.project_paths import (
+    dlc_layer_meta,
     infer_dlc_project_from_labeled_folder,
     infer_dlc_project_from_video_path,
     looks_like_dlc_labeled_folder,
-    session_key_from_project_context,
 )
 from napari_deeplabcut.core.workspace_annotations import find_workspace_annotation, is_workspace_table
 from napari_deeplabcut.core.workspace_config import is_workspace_manifest
 from napari_deeplabcut.core.workspace_reader import read_workspace_annotation
 
 logger = logging.getLogger(__name__)
-
-
-def _build_dlc_layer_meta(
-    *,
-    session_role: str | None,
-    project_context: DLCProjectContext | None,
-) -> dict:
-    """
-    Build explicit DLC lifecycle metadata for image/video layers.
-
-    If session_role is None or project_context is None, the layer should be
-    treated as a non-session image/video by lifecycle code.
-    """
-    if session_role is None or project_context is None:
-        return {
-            "session_role": None,
-            "project_context": None,
-            "session_key": None,
-        }
-
-    return {
-        "session_role": session_role,
-        "project_context": project_context.model_dump(mode="python", exclude_none=True),
-        "session_key": session_key_from_project_context(project_context),
-    }
 
 
 def get_hdf_reader(path):
@@ -83,7 +57,7 @@ def get_video_reader(path):
         # Generic non-DLC video layer: allowed, but ignored by lifecycle session context.
         return partial(
             read_video,
-            dlc_meta=_build_dlc_layer_meta(
+            dlc_meta=dlc_layer_meta(
                 session_role=None,
                 project_context=None,
             ),
@@ -92,7 +66,7 @@ def get_video_reader(path):
     maybe_install_keypoint_controls_autostart()
     return partial(
         read_video,
-        dlc_meta=_build_dlc_layer_meta(
+        dlc_meta=dlc_layer_meta(
             session_role="video",
             project_context=ctx,
         ),
@@ -132,8 +106,12 @@ def get_folder_parser(path):
         maybe_install_keypoint_controls_autostart()
         return lambda _: read_workspace_annotation(annotation)
     if not looks_like_dlc_labeled_folder(path):
-        # TODO: @C-Achard raise explaining why it is not considered a DLC-labeled folder
-        # e.g. no h5 files, no labeled-data in path, etc.
+        # not ours: napari tries its other readers (raising would stop them)
+        logger.debug(
+            "Not reading %s as DLC labeled data: no CollectedData/machinelabels file in it, "
+            "it is not inside a labeled-data folder, and it is not a FreeDLC workspace annotation",
+            path,
+        )
         return None
 
     layers = []
@@ -162,7 +140,7 @@ def get_folder_parser(path):
     layers.extend(
         read_images(
             images,
-            dlc_meta=_build_dlc_layer_meta(
+            dlc_meta=dlc_layer_meta(
                 session_role="image",
                 project_context=ctx,
             ),

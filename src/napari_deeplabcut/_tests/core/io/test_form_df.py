@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from napari_deeplabcut.core.io import form_df
+from napari_deeplabcut.core.dataframes import form_df
 
 
 def test_form_df_autofills_likelihood_when_missing():

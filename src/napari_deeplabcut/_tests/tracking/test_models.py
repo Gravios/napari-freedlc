@@ -6,13 +6,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from napari_deeplabcut.tracking.core.base import AVAILABLE_TRACKERS, TrackingModel, register_backbone
 from napari_deeplabcut.tracking.core.data import RawModelOutputs, TrackingModelInputs, TrackingWorkerData
-from napari_deeplabcut.tracking.core.models import (
-    AVAILABLE_TRACKERS,
-    Cotracker3,
-    TrackingModel,
-    register_backbone,
-)
+from napari_deeplabcut.tracking.core.models import Cotracker3
 
 
 def test_register_backbone_registers_class():

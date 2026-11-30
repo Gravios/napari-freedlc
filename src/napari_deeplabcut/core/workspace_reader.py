@@ -15,9 +15,9 @@ from __future__ import annotations
 
 import logging
 
-from napari_deeplabcut.config.models import AnnotationKind, DLCProjectContext
 from napari_deeplabcut.core.io import points_layer_from_table, read_images
 from napari_deeplabcut.core.metadata import build_io_provenance_dict
+from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY, AnnotationKind, DLCProjectContext
 from napari_deeplabcut.core.project_paths import session_key_from_project_context
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
@@ -102,7 +102,7 @@ def read_proposals_layer(annotation: WorkspaceAnnotation, *, config: dict | None
         project_root=str(annotation.dir),
         source_relpath_posix=LABELS_FILE,
         kind=AnnotationKind.GT,
-        dataset_key="df_with_missing",  # an h5 key; unused for parquet, kept as the h5 reader sets it
+        dataset_key=DLC_CANONICAL_H5_KEY,  # an h5 key; unused for parquet, kept as the h5 reader sets it
         scorer=config["scorer"],
     )
     return layer

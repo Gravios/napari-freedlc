@@ -4,12 +4,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.config.settings import (
     DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP,
     DEFAULT_SINGLE_ANIMAL_CMAP,
 )
 from napari_deeplabcut.core import keypoints
+from napari_deeplabcut.core.models import DLCHeaderModel
 from napari_deeplabcut.ui.color_scheme_display import (
     ColorSchemeDisplay,
     ColorSchemePanel,
@@ -413,3 +413,48 @@ def test_the_panel_follows_points_layers_added_after_it_opened(viewer, qtbot, mo
     updates.clear()
     layer.visible = True
     assert updates == []
+
+
+# -----------------------------------------------------------------------------
+# Where the configured categories come from, in order
+# -----------------------------------------------------------------------------
+def _resolver(viewer, get_header_model, mode=keypoints.ColorMode.BODYPART):
+    return ColorSchemeResolver(viewer=viewer, get_color_mode=lambda: str(mode), get_header_model=get_header_model)
+
+
+def test_without_a_config_the_layers_own_header_gives_the_categories(
+    fake_viewer, make_points_layer, get_header_model, tmp_path
+):
+    layer = make_points_layer(labels=["nose"], bodyparts=["nose", "tail", "ear"], project=str(tmp_path))
+    resolver = _resolver(fake_viewer, get_header_model)
+    assert resolver.get_config_categories(layer, "label") == ["nose", "tail", "ear"]
+    assert resolver.get_config_categories(layer, "id") == ["nose", "tail", "ear"]  # no individuals: bodyparts
+
+
+def test_without_any_header_the_color_cycles_give_the_categories(fake_viewer, make_points_layer, tmp_path):
+    layer = make_points_layer(labels=["nose", "tail"], project=str(tmp_path))
+    resolver = _resolver(fake_viewer, lambda md: None)
+    assert resolver.get_config_categories(layer, "label") == ["nose", "tail"]
+    assert resolver.get_config_categories(layer, "id") == ["nose", "tail"]  # no id cycle: the label one
+    layer.metadata["face_color_cycles"] = {}
+    assert resolver.get_config_categories(layer, "label") == []
+
+
+def test_a_project_config_is_read_once_and_a_broken_one_is_skipped(
+    fake_viewer, make_points_layer, get_header_model, single_animal_project, monkeypatch
+):
+    from napari_deeplabcut.ui import color_scheme_display as display_mod
+
+    project, config_path = single_animal_project
+    layer = make_points_layer(labels=["nose"], bodyparts=["nose", "tail"], project=str(project))
+    resolver = _resolver(fake_viewer, get_header_model)
+    reads = []
+    real_load = display_mod.io.load_config
+    monkeypatch.setattr(display_mod.io, "load_config", lambda path: reads.append(path) or real_load(path))
+    assert resolver.get_config_categories(layer, "label") == ["cfg1", "cfg2"]
+    assert resolver.get_config_categories(layer, "label") == ["cfg1", "cfg2"]
+    assert len(reads) == 1
+
+    config_path.write_text("bodyparts: [unclosed", encoding="utf-8")
+    fresh = _resolver(fake_viewer, get_header_model)
+    assert fresh.get_config_categories(layer, "label") == ["nose", "tail"]  # the layer's header instead

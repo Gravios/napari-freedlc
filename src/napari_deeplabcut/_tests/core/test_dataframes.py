@@ -4,7 +4,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from napari_deeplabcut.config.models import DLCHeaderModel, PointsMetadata
 from napari_deeplabcut.core.dataframes import (
     align_old_new,
     build_overwrite_conflict_report,
@@ -19,6 +18,7 @@ from napari_deeplabcut.core.dataframes import (
     merge_multiple_scorers,
     merge_save_df,
 )
+from napari_deeplabcut.core.models import DLCHeaderModel, PointsMetadata
 from napari_deeplabcut.core.schemas import PointsWriteInputModel
 
 # -----------------------------------------------------------------------------

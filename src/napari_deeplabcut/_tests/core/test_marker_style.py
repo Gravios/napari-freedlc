@@ -13,7 +13,6 @@ import numpy as np
 from napari.layers import Points
 
 import napari_deeplabcut.config.keybinds as keybinds
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.core import workspace_config as wc
 from napari_deeplabcut.core.keypoints import PALETTE_MAX, build_color_cycle, build_color_cycles
 from napari_deeplabcut.core.layers import (
@@ -23,6 +22,7 @@ from napari_deeplabcut.core.layers import (
     populate_keypoint_layer_properties,
     set_uniform_point_size,
 )
+from napari_deeplabcut.core.models import DLCHeaderModel
 
 BODYPARTS = ["nose", "head", "tail"]
 

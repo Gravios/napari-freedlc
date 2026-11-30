@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from napari_deeplabcut.config.models import AnnotationKind, IOProvenance
 from napari_deeplabcut.core.errors import MissingProvenanceError, UnresolvablePathError
+from napari_deeplabcut.core.models import AnnotationKind, IOProvenance
 from napari_deeplabcut.core.provenance import (
     ensure_io_provenance,
     normalize_provenance,

@@ -1,7 +1,7 @@
 """Reading a FreeDLC workspace ``project.toml`` as a DLC config dict.
 
 These tests avoid importing the package root (which pulls in napari); they import
-``core.workspace_config`` and ``config.models`` directly. ``config.models`` is the real
+``core.workspace_config`` and ``core.models`` directly. ``core.models`` is the real
 consumer of the translated dict, so feeding the output through
 ``DLCHeaderModel.from_config`` is the load-bearing check that the translation is
 actually accepted, not merely well-shaped.
@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.core import workspace_config as wc
+from napari_deeplabcut.core.models import DLCHeaderModel
 
 SINGLE = """\
 task = "rodent"

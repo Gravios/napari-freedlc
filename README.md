@@ -491,6 +491,8 @@ Distributed under the terms of the [LGPL-3.0](https://www.gnu.org/licenses/lgpl-
 
 If you encounter any problems, please [file an issue](https://github.com/DeepLabCut/napari-deeplabcut/issues) with a detailed description and, if possible, a minimal reproducible example.
 
+**Help → Generate napari-dlc log** shows the plugin's recent log for a report. To add timings (how long loading, refreshing and saving take), start napari with `NAPARI_DLC_LOG_TIMING=1` set and the plugin's log level at DEBUG.
+
 ## Acknowledgements
 
 This [napari](https://github.com/napari/napari) plugin was originally generated with [Cookiecutter](https://github.com/audreyr/cookiecutter) using [@napari](https://github.com/napari)'s [cookiecutter-napari-plugin](https://github.com/napari/cookiecutter-napari-plugin) template.

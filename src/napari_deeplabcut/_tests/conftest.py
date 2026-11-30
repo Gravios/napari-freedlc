@@ -13,10 +13,10 @@ from napari.utils.events import Event
 from qtpy.QtWidgets import QApplication, QDockWidget
 from skimage.io import imsave
 
-from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.config.settings import set_auto_open_keypoint_controls
 from napari_deeplabcut.core import io as io
 from napari_deeplabcut.core import keypoints
+from napari_deeplabcut.core.models import DLCHeaderModel
 from napari_deeplabcut.napari_compat.window import main_window
 
 # os.environ["NAPARI_DLC_HIDE_TUTORIAL"] = "True" # no longer on by default
@@ -382,7 +382,7 @@ def multianimal_config_project(tmp_path: Path):
         "dotsize": 8,
         "pcutoff": 0.6,
         "colormap": "viridis",
-        # DLC multi-animal flags/fields expected by napari_deeplabcut.config.models.DLCHeaderModel.from_config
+        # DLC multi-animal flags/fields expected by napari_deeplabcut.core.models.DLCHeaderModel.from_config
         "multianimalproject": True,
         "individuals": ["animal1", "animal2"],
         "multianimalbodyparts": ["bodypart1", "bodypart2"],

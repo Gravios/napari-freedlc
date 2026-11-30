@@ -1,27 +1,20 @@
-# src/napari_deeplabcut/config/models.py
+# src/napari_deeplabcut/core/models.py
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
-# TODO @C-Achard: move to core/
-
-
-def unsorted_unique(array: Sequence) -> np.ndarray:
-    """Return the unsorted unique elements of an array."""
-    _, inds = np.unique(array, return_index=True)
-    return np.asarray(array)[np.sort(inds)]
-
 
 # -----------------------------------------------------------------------------
 # Enums
 # -----------------------------------------------------------------------------
+#: the HDF5 key DeepLabCut writes keypoint tables under
+DLC_CANONICAL_H5_KEY = "df_with_missing"
+
+
 class MetadataKind(str, Enum):
     """High-level metadata container type."""
 
@@ -467,7 +460,7 @@ class IOProvenance(BaseModel):
         description="Project-relative POSIX path to the source .h5 (forward slashes).",
     )
     kind: AnnotationKind | None = Field(default=None, description="Annotation kind for routing", strict=True)
-    dataset_key: str = Field(default="df_with_missing", description="HDF5 key for keypoints table")
+    dataset_key: str = Field(default=DLC_CANONICAL_H5_KEY, description="HDF5 key for keypoints table")
 
     @field_validator("source_relpath_posix")
     @classmethod

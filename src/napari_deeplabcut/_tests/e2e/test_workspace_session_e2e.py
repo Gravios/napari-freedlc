@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 from napari.layers import Image, Points
 
-from napari_deeplabcut.config.models import AnnotationKind
 from napari_deeplabcut.core import keypoints
+from napari_deeplabcut.core.models import AnnotationKind
 
 from ..workspace_utils import FRAMES, labels_long, make_workspace, placed
 

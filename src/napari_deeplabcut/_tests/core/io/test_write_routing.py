@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from napari_deeplabcut.config.models import AnnotationKind, DLCHeaderModel
 from napari_deeplabcut.core.dataframes import drop_likelihood_columns
 from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
 from napari_deeplabcut.core.io import (
@@ -14,6 +13,7 @@ from napari_deeplabcut.core.io import (
     resolve_output_path_from_metadata,
     write_hdf,
 )
+from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel
 
 
 def test_resolve_output_path_returns_none_for_machine_without_save_target():
