@@ -63,7 +63,8 @@ Differences from upstream:
   one adapter listens to napari, and widgets subscribe with lifetimes tied to
   themselves (see [ROADMAP.md](ROADMAP.md));
 - the plugin's shortcuts can be rebound (**Customize shortcuts…** in Keypoint
-  controls), saved as named layouts, and shared as `.toml` files (see below);
+  controls), saved as named layouts, and shared as `.toml` files (see below) --
+  the mouse buttons and the wheel too, as in neurosuite-3's klusters;
 - it requires `numpy>=2` (as FreeDLC does), napari 0.10, and Qt 6 (see below).
 
 Install it from a clone. It installs under the same package name,
@@ -184,7 +185,8 @@ You may then start annotating in the points layer that was created.
 
 ## Tools and shortcuts
 
-A keypoint layer is labeled without switching modes:
+A keypoint layer is labeled without switching modes. The shipped mouse bindings
+(each one rebindable, below):
 
 | Mouse | Does |
 |---|---|
@@ -206,8 +208,9 @@ keypoint layers: the layer stays in this scheme.
 
 > [!NOTE]
 > Some Linux desktops (Xfce, Cinnamon, MATE) move windows on `Alt` + drag and keep
-> `Alt` + clicks from reaching napari. If `Alt` + click adds nothing, set the window
-> manager's move modifier to `Super` in its settings.
+> `Alt` + clicks from reaching napari. If `Alt` + click adds nothing, rebind
+> *Add the current keypoint* (Customize shortcuts, Mouse) to another chord, or set
+> the window manager's move modifier to `Super`.
 
 Each edit of the keypoint layers -- an added keypoint, a drag, a deletion, a paste,
 a deleted frame -- is a step of the viewer's history: `Ctrl+Z` undoes the last one,
@@ -235,14 +238,16 @@ after that it is gone. On other keypoint layers `Delete` deletes the selected po
 - `Shift+L`: label the frame on screen with FreeDLC's model (**Label frame with fdlc**,
   for a FreeDLC workspace video)
 - `V`: toggle visibility of the selected layer
-- `Backspace`: delete selected point(s)
+- `Backspace`: delete selected point(s) (napari's `1` does nothing on keypoint layers)
 - `Delete`: delete the frame on screen from a workspace video's annotation frames
   (elsewhere: the selected points)
-- `Ctrl+C` / `Ctrl+V`: copy and paste selected points
 - Double-click the current frame number to jump to a specific frame
 
 These are the shipped keys. **Customize shortcuts…** (next to *View shortcuts* in
 Keypoint controls) rebinds the plugin's own commands: click a field and press a key.
+For the *Mouse* commands, press the mouse button in the field (holding the modifiers
+you want), or turn the wheel there; a mouse command takes only its own kind of chord
+(a button for the clicks and drags, the wheel for the wheel ones).
 A key used twice is tinted red; one that replaces a napari shortcut on keypoint
 layers (S is napari's select mode, A its select-all) is tinted amber. Only your
 changes are stored, in Qt's settings, so commands you never touched follow new
@@ -256,7 +261,13 @@ description = "frames on F and A"
 [bindings]
 "navigation.next_frame" = ["F"]
 "navigation.next_keypoint" = ["Down", "R"]
+"mouse.add" = ["Shift+Alt+LeftButton"]
+"wheel.zoom" = ["Wheel"]
+"wheel.keypoint" = ["Shift+Wheel"]
 ```
+
+Mouse chords are modifiers (`Ctrl`, `Shift`, `Alt`, `Meta`) and `LeftButton`,
+`RightButton`, `MiddleButton` or `Wheel`.
 
 The command ids appear as tooltips on the row labels. napari's own keys (`2`/`3`/`4`,
 `V`, `Backspace`, ...) are set in napari's preferences, not here.

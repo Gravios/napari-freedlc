@@ -3,7 +3,10 @@
 Modelled on the input preferences of neurosuite-3's klusters:
 
 - Every shortcut of :mod:`.keybinds` is a **command** with a stable id
-  (``navigation.next_frame``) and the keys it ships with.
+  (``navigation.next_frame``) and the keys it ships with. As in klusters, the
+  mouse buttons and the wheel are rebindable the same way: a mouse command ships
+  with button or wheel *chords* (``"Alt+LeftButton"``, ``"Ctrl+Wheel"``; see
+  :mod:`.chords`) and takes only chords of its own device.
 - The user's changes are stored as **overrides**: only the commands they rebound,
   as the keys they chose (an empty tuple unbinds a command). A command left alone
   follows its shipped default, so a default changed in a later release reaches
@@ -27,6 +30,8 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .chords import chord_device
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -46,11 +51,18 @@ MAX_KEYS_PER_COMMAND = 2
 
 
 def canonical_key(key: str) -> str:
-    """napari's spelling of ``key`` (``"Shift-Right"`` and ``"Shift+Right"`` -> ``"Shift+Right"``).
+    """The stored spelling of a key or chord.
+
+    A key is spelled the napari way (``"Shift-Right"`` and ``"Shift+Right"`` ->
+    ``"Shift+Right"``); a mouse or wheel chord as :func:`.chords.canonical_chord` does.
 
     Raises:
-        ValueError: if napari cannot bind ``key``.
+        ValueError: if ``key`` is neither a key napari can bind nor a chord.
     """
+    from .chords import canonical_chord, is_pointer_chord
+
+    if is_pointer_chord(key):
+        return canonical_chord(key)
     from napari.utils.key_bindings import KeyCode, coerce_keybinding
 
     try:
@@ -85,6 +97,7 @@ class Command:
     scope: str
     default_keys: tuple[str, ...]
     when: str | None = None
+    device: str = "key"  # "key", or "button" / "wheel" for a mouse command (dispatched by the mouse scheme)
 
 
 @dataclass
@@ -174,6 +187,9 @@ class InputPreferences:
                 except ValueError:
                     logger.warning("Ignoring key %r of %s: napari cannot bind it", key, command_id)
                     continue
+                if chord_device(text) != command.device:
+                    logger.warning("Ignoring %r of %s: it takes a %s", key, command_id, command.device)
+                    continue
                 if text not in clean:
                     clean.append(text)
             clean_keys = tuple(clean[:MAX_KEYS_PER_COMMAND])
@@ -236,6 +252,15 @@ class InputPreferences:
                     users[text].append(command_id)
         return {key: ids for key, ids in users.items() if len(ids) > 1}
 
+    def resolve_pointer(self, chord: str | None) -> str | None:
+        """The mouse command a button or wheel chord triggers now, or None."""
+        if not chord:
+            return None
+        for command in self._commands.values():
+            if command.device != "key" and chord in self.effective_keys(command.id):
+                return command.id
+        return None
+
     @staticmethod
     def napari_uses(key: str) -> list[str]:
         """What napari itself does with ``key`` on a keypoint layer (viewer and Points actions).
@@ -247,6 +272,8 @@ class InputPreferences:
             text = canonical_key(key)
         except ValueError:
             return []
+        if chord_device(text) != "key":
+            return []  # the mouse scheme owns the pointer on keypoint layers
         return [description for keys, description in _napari_shortcuts() if text in keys]
 
     # ----------------------------------------------------------- live bindings
@@ -283,7 +310,7 @@ class InputPreferences:
 
     def _attach(self, record: _Binding) -> None:
         provider = record.provider()
-        if provider is None:
+        if provider is None or self._commands[record.command_id].device != "key":
             return
         keymap = _keymap_of(provider)
         record.keys, record.previous = [], {}

@@ -44,6 +44,7 @@ class ShortcutSpec:
     overwrite: bool = False
     when: str | None = None  # optional UI note, e.g. "Multi-animal layers only"
     id: str = ""  # stable command id for the input preferences, e.g. "navigation.next_frame"
+    device: str = "key"  # "button" / "wheel": a mouse command, run by the mouse scheme (ui/mouse_scheme.py)
 
 
 class ShortcutAction(Enum):
@@ -577,8 +578,80 @@ TRACKING_SHORTCUTS: tuple[ShortcutSpec, ...] = tuple(
 # ----- Keybind registry functions ------
 
 
+#: The mouse scheme's commands (ui/mouse_scheme.py): rebindable like the keys, to other
+#: buttons, wheel chords or modifiers (config/chords.py). A button command begins on the
+#: press; whether it acts on the click or the drag is the command's own.
+#: On macOS Qt reports Cmd as Ctrl and the Ctrl key as Meta: the Ctrl chords have a Meta twin.
+MOUSE_SHORTCUTS: tuple[ShortcutSpec, ...] = (
+    ShortcutSpec(
+        keys=("Alt+LeftButton",),
+        id="mouse.add",
+        description="Add the current keypoint where clicked (on top of a marker too)",
+        group="Mouse",
+        scope="mouse",
+        device="button",
+    ),
+    ShortcutSpec(
+        keys=("LeftButton",),
+        id="mouse.select",
+        description="Click: select the marker, or clear the selection; drag: select with a box",
+        group="Mouse",
+        scope="mouse",
+        device="button",
+    ),
+    ShortcutSpec(
+        keys=("Shift+LeftButton",),
+        id="mouse.select_toggle",
+        description="Click: add the marker to the selection or take it out; drag: add a box",
+        group="Mouse",
+        scope="mouse",
+        device="button",
+    ),
+    ShortcutSpec(
+        keys=("RightButton",),
+        id="mouse.move",
+        description="Drag a marker, or the selection it is in",
+        group="Mouse",
+        scope="mouse",
+        device="button",
+    ),
+    ShortcutSpec(
+        keys=("MiddleButton",),
+        id="mouse.delete",
+        description="Delete the marker clicked and make its keypoint the one to place next",
+        group="Mouse",
+        scope="mouse",
+        device="button",
+    ),
+    ShortcutSpec(
+        keys=("Ctrl+LeftButton", "Meta+LeftButton"),
+        id="mouse.pan",
+        description="Pan (drag)",
+        group="Mouse",
+        scope="mouse",
+        device="button",
+    ),
+    ShortcutSpec(
+        keys=("Wheel",),
+        id="wheel.keypoint",
+        description="The keypoint to label: down for the next, up for the previous",
+        group="Mouse",
+        scope="mouse",
+        device="wheel",
+    ),
+    ShortcutSpec(
+        keys=("Ctrl+Wheel", "Meta+Wheel"),
+        id="wheel.zoom",
+        description="Zoom about the cursor",
+        group="Mouse",
+        scope="mouse",
+        device="wheel",
+    ),
+)
+
+
 def _declared_shortcuts() -> tuple[ShortcutSpec, ...]:
-    return SHORTCUTS + (TRACKING_SHORTCUTS if TRACKING_SHORTCUTS_ENABLED else ())
+    return SHORTCUTS + MOUSE_SHORTCUTS + (TRACKING_SHORTCUTS if TRACKING_SHORTCUTS_ENABLED else ())
 
 
 def all_commands():
@@ -593,6 +666,7 @@ def all_commands():
             scope=spec.scope,
             default_keys=spec.keys,
             when=spec.when,
+            device=spec.device,
         )
         for spec in _declared_shortcuts()
     ]
@@ -628,6 +702,14 @@ def install_points_layer_keybindings(layer: Points, controls, store, viewer=None
         if spec.scope == "points-layer" or (spec.scope == "viewer" and viewer is not None):
             prefs.bind(layer, spec.id, spec.get_callback(ctx))
 
+    # napari deletes the selected points on 1 too (beside Backspace): easy to hit while
+    # labeling, and Backspace, Delete and the middle button cover it on keypoint layers
+    layer.bind_key("1", _nothing, overwrite=True)
+
+
+def _nothing(layer) -> None:
+    """A key that does nothing on keypoint layers (it shadows napari's)."""
+
 
 def install_viewer_keybindings(viewer, controls=None, store=None) -> None:
     # Still needed so A/D work without a Points layer
@@ -651,12 +733,13 @@ def dropdown_skip_keys() -> set[int]:
     """
     from qtpy.QtGui import QKeySequence
 
+    from .chords import is_pointer_chord
     from .input_prefs import input_preferences
 
     codes: set[int] = set()
     for keys in input_preferences().effective_bindings().values():
         for key in keys:
-            if "+" in key.strip("+"):  # has modifiers
+            if "+" in key.strip("+") or is_pointer_chord(key):  # has modifiers, or is no key
                 continue
             sequence = QKeySequence(key)
             if sequence.count() == 0:

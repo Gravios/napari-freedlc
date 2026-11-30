@@ -148,3 +148,39 @@ def test_applying_moves_the_keys_of_open_layers_and_the_viewer(
     viewer.dims.set_current_step(0, 0)
     next(layer.keymap[f_key](layer), None)  # press: one frame on
     assert viewer.dims.current_step[0] == 1
+
+
+def test_mouse_rows_record_a_pressed_button_or_a_turned_wheel(dialog, qtbot, input_prefs):
+    from qtpy.QtCore import QPoint, QPointF
+    from qtpy.QtGui import QWheelEvent
+    from qtpy.QtWidgets import QApplication
+
+    add = _row(dialog, "mouse.add")
+    assert add.slots[0].key() == "Alt+LeftButton" and add.slots[0].edit.text() == "Alt + Left button"
+    qtbot.mouseClick(add.slots[0].edit, Qt.MouseButton.MiddleButton, Qt.KeyboardModifier.ShiftModifier)
+    assert add.keys() == ("Shift+MiddleButton",) and _apply_enabled(dialog)
+
+    zoom = _row(dialog, "wheel.zoom")
+    edit = zoom.slots[1].edit  # its second chord: Meta+Wheel
+    event = QWheelEvent(
+        QPointF(5, 5),
+        QPointF(edit.mapToGlobal(QPoint(5, 5))),
+        QPoint(0, 0),
+        QPoint(0, 120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.AltModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(edit, event)
+    assert zoom.keys() == ("Ctrl+Wheel", "Alt+Wheel")
+
+    dialog.apply()
+    assert input_prefs.resolve_pointer("Shift+MiddleButton") == "mouse.add"
+    assert input_prefs.resolve_pointer("Alt+Wheel") == "wheel.zoom"
+
+
+def test_a_mouse_chord_used_twice_is_tinted(dialog, qtbot):
+    select = _row(dialog, "mouse.select")
+    qtbot.mouseClick(select.slots[0].edit, Qt.MouseButton.RightButton)  # the move's chord
+    assert "also bound to" in select.slots[0].edit.toolTip()

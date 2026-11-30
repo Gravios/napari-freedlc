@@ -181,9 +181,9 @@ def test_middle_click_deletes_a_marker_and_takes_its_keypoint(labeled):
 
 def test_ctrl_left_drag_pans_and_keeps_the_grabbed_point_under_the_cursor(viewer, labeled):
     layer, _ = labeled
-    before = np.asarray(viewer.camera.center, dtype=float)
+    before = np.asarray(viewer.scene.camera.center, dtype=float)
     _mouse(layer, LEFT, (0, 20.0, 30.0), (0, 24.0, 27.0), modifiers=["Control"])
-    after = np.asarray(viewer.camera.center, dtype=float)
+    after = np.asarray(viewer.scene.camera.center, dtype=float)
     assert len(layer.data) == 3 and not layer.selected_data  # neither added nor selected
     assert not np.allclose(before[-2:], after[-2:])
 
@@ -220,7 +220,7 @@ def test_the_wheel_steps_through_the_keypoints(viewer, labeled):
     layer, store = labeled
     assert not layer.mouse_zoom  # napari's wheel zoom is off
     viewer.dims.set_current_step(0, 2)
-    zoom = viewer.camera.zoom
+    zoom = viewer.scene.camera.zoom
     store.current_keypoint = keypoints.Keypoint("snout", "")
     _wheel(viewer, -1.0, modifiers=())  # down: next
     assert store.current_keypoint.label == "paw"
@@ -232,22 +232,22 @@ def test_the_wheel_steps_through_the_keypoints(viewer, labeled):
     assert store.current_keypoint.label == "paw"
     _wheel(viewer, 0.5, modifiers=())
     assert store.current_keypoint.label == "snout"
-    assert viewer.dims.current_step[0] == 2 and viewer.camera.zoom == zoom
+    assert viewer.dims.current_step[0] == 2 and viewer.scene.camera.zoom == zoom
 
 
 def test_ctrl_wheel_zooms_about_the_cursor_instead_of_scrolling_frames(viewer, labeled):
     layer, store = labeled
     viewer.dims.set_current_step(0, 2)
     store.current_keypoint = keypoints.Keypoint("snout", "")
-    zoom, center = viewer.camera.zoom, np.asarray(viewer.camera.center, dtype=float)
+    zoom, center = viewer.scene.camera.zoom, np.asarray(viewer.scene.camera.center, dtype=float)
     cursor = np.array([20.0, 20.0])  # _wheel's position
     _wheel(viewer, 1.0)  # up: in
-    assert viewer.camera.zoom > zoom
-    after = np.asarray(viewer.camera.center, dtype=float)
+    assert viewer.scene.camera.zoom > zoom
+    after = np.asarray(viewer.scene.camera.center, dtype=float)
     # the point under the cursor stays put: its offset from the center shrinks with the zoom
-    np.testing.assert_allclose(cursor - after[-2:], (cursor - center[-2:]) * zoom / viewer.camera.zoom)
+    np.testing.assert_allclose(cursor - after[-2:], (cursor - center[-2:]) * zoom / viewer.scene.camera.zoom)
     _wheel(viewer, -1.0)  # down: back out
-    assert viewer.camera.zoom == pytest.approx(zoom)
+    assert viewer.scene.camera.zoom == pytest.approx(zoom)
     assert viewer.dims.current_step[0] == 2 and store.current_keypoint.label == "snout"
 
 
@@ -258,3 +258,39 @@ def test_ctrl_wheel_scrolls_the_frames_on_other_layers(viewer, labeled):
     viewer.layers.selection.active = image
     _wheel(viewer, -1.0)
     assert viewer.dims.current_step[0] != 2
+
+
+def test_rebound_buttons_and_wheel_do_the_rebound_commands(viewer, labeled, input_prefs):
+    layer, store = labeled
+    input_prefs.set_bindings(
+        {
+            "mouse.add": ("MiddleButton",),
+            "mouse.delete": ("Alt+LeftButton",),
+            "wheel.zoom": ("Wheel",),
+            "wheel.keypoint": ("Shift+Wheel",),
+            "mouse.select": (),
+        }
+    )
+    viewer.dims.set_current_step(0, 2)
+    store.current_keypoint = keypoints.Keypoint("paw", "")
+    _mouse(layer, MIDDLE, (2, 30.0, 40.0))  # now adds
+    assert len(layer.data) == 4 and layer.properties["label"][-1] == "paw"
+    _mouse(layer, LEFT, (2, 30.0, 40.0), modifiers=["Alt"])  # now deletes
+    assert len(layer.data) == 3 and store.current_keypoint.label == "paw"
+    viewer.dims.set_current_step(0, 0)
+    _mouse(layer, LEFT, _position_of(layer, "paw")[0])  # unbound: nothing
+    assert not layer.selected_data
+
+    zoom = viewer.scene.camera.zoom
+    _wheel(viewer, 1.0, modifiers=())
+    assert viewer.scene.camera.zoom > zoom
+    store.current_keypoint = keypoints.Keypoint("paw", "")
+    _wheel(viewer, -1.0, modifiers=("Shift",))
+    assert store.current_keypoint.label == "tail"
+
+
+def test_napari_s_1_key_deletes_nothing_on_keypoint_layers(labeled):
+    layer, _ = labeled
+    layer.selected_data = {0}
+    _press(layer, "1")
+    assert len(layer.data) == 3

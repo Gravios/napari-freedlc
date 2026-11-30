@@ -63,6 +63,10 @@ _KEY_LABELS = {
     "Ctrl": "Ctrl",
     "Alt": "Alt",
     "Meta": "Meta",
+    "LeftButton": "Left button",
+    "RightButton": "Right button",
+    "MiddleButton": "Middle button",
+    "Wheel": "Wheel",
 }
 
 
@@ -80,6 +84,8 @@ def _scope_label(scope: str) -> str:
         return "All Points layers"
     if scope == "tracking-points-layer":
         return "Points layer + tracking widget"
+    if scope == "mouse":
+        return "Keypoint layer (mouse)"
     return scope
 
 

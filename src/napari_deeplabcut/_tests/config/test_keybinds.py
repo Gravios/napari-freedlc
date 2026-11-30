@@ -24,7 +24,7 @@ class DummyLayer:
 
 def test_iter_shortcuts_returns_registry():
     shortcuts = tuple(keybinds.iter_shortcuts())
-    expected = keybinds.SHORTCUTS
+    expected = keybinds.SHORTCUTS + keybinds.MOUSE_SHORTCUTS
     if keybinds.TRACKING_SHORTCUTS_ENABLED:
         expected = expected + keybinds.TRACKING_SHORTCUTS
 
@@ -98,6 +98,9 @@ def test_install_points_layer_keybindings_binds_registry_declared_shortcuts():
                     "overwrite": True,  # the input preferences track and restore what they replace
                 }
             )
+
+    # napari's delete-selected-points on 1 is shadowed on keypoint layers
+    expected.append({"key": "1", "callback": keybinds._nothing, "overwrite": True})
 
     def same_callbacks(bound):  # a closure is made anew on each install: compare its code
         return [{**b, "callback": getattr(b["callback"], "__code__", b["callback"])} for b in bound]
@@ -193,3 +196,14 @@ def test_global_shortcuts_are_not_missing_install_support():
     """
     global_actions = {spec.action for spec in keybinds.SHORTCUTS if spec.scope == "global-points"}
     assert global_actions == {keybinds.ShortcutAction.TOGGLE_EDGE_COLOR}
+
+
+def test_mouse_commands_are_chords_of_their_device_and_not_bound_as_keys():
+    from napari_deeplabcut.config.chords import chord_device
+
+    assert keybinds.MOUSE_SHORTCUTS
+    for spec in keybinds.MOUSE_SHORTCUTS:
+        assert spec.device in ("button", "wheel") and spec.get_callback is None
+        assert all(chord_device(key) == spec.device for key in spec.keys), spec.id
+    ids = [spec.id for spec in keybinds.MOUSE_SHORTCUTS]
+    assert len(ids) == len(set(ids))

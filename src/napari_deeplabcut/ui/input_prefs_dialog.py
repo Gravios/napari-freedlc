@@ -43,6 +43,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from napari_deeplabcut.config.chords import display_chord
 from napari_deeplabcut.config.input_prefs import (
     MAX_KEYS_PER_COMMAND,
     InputPreferences,
@@ -52,6 +53,7 @@ from napari_deeplabcut.config.input_prefs import (
     import_layout,
     input_preferences,
 )
+from napari_deeplabcut.ui.chord_edit import ChordEdit
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +133,43 @@ class KeySlot(QWidget):
 
     def _on_changed(self, sequence: QKeySequence) -> None:
         self.changed.emit()
+
+
+class PointerSlot(QWidget):
+    """One mouse or wheel chord field: press a button (turn the wheel) on it to set it, ``✕`` to clear it.
+
+    The same interface as :class:`KeySlot`, for a command of device ``"button"`` or ``"wheel"``.
+    """
+
+    changed = Signal()
+
+    def __init__(self, device: str, parent=None):
+        super().__init__(parent)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(1)
+        self.edit = ChordEdit(device, self)
+        self.edit.setFixedWidth(120)
+        self.edit.chordChanged.connect(lambda _chord: self.changed.emit())
+        self.clear_button = QToolButton(self)
+        self.clear_button.setText("✕")
+        self.clear_button.setToolTip("Clear this chord")
+        self.clear_button.setAutoRaise(True)
+        self.clear_button.clicked.connect(lambda: self.set_key("", notify=True))
+        layout.addWidget(self.edit)
+        layout.addWidget(self.clear_button)
+
+    def key(self) -> str:
+        return self.edit.chord()
+
+    def set_key(self, key: str, *, notify: bool = False) -> None:
+        self.edit.set_chord(key)
+        if notify:
+            self.changed.emit()
+
+    def mark(self, style: str, tooltip: str) -> None:
+        self.edit.setStyleSheet(f"QLineEdit {{ {style} }}" if style else "")
+        self.edit.setToolTip(tooltip or self.edit.placeholderText())
 
 
 class _Row:
@@ -262,7 +301,7 @@ class InputPreferencesDialog(QDialog):
                 grid.addWidget(label, line, 0)
                 slots = []
                 for slot_index in range(MAX_KEYS_PER_COMMAND):
-                    slot = KeySlot(self)
+                    slot = KeySlot(self) if command.device == "key" else PointerSlot(command.device, self)
                     slot.changed.connect(self._on_edit)
                     grid.addWidget(slot, line, 1 + slot_index)
                     slots.append(slot)
@@ -319,7 +358,7 @@ class InputPreferencesDialog(QDialog):
             at_default = row.keys() == row.command.default_keys
             if not at_default:
                 row.reset_button.setText("Reset")
-                shipped = " / ".join(row.command.default_keys) or "no key"
+                shipped = " / ".join(display_chord(key) for key in row.command.default_keys) or "no key"
                 row.reset_button.setToolTip(f"Restore the shipped keys ({shipped}). Press again to unbind.")
                 row.reset_button.setEnabled(True)
             elif row.command.default_keys:
@@ -340,7 +379,10 @@ class InputPreferencesDialog(QDialog):
                     slot.mark("", "")
                 elif key in conflicts:
                     others = [labels[c] for c in conflicts[key] if c != row.command.id]
-                    slot.mark(_CONFLICT_STYLE, f"{key} is also bound to: {', '.join(others)}. Only one will get it.")
+                    slot.mark(
+                        _CONFLICT_STYLE,
+                        f"{display_chord(key)} is also bound to: {', '.join(others)}. Only one will get it.",
+                    )
                 elif uses := self.prefs.napari_uses(key):
                     slot.mark(_NAPARI_STYLE, f"Replaces on keypoint layers: {'; '.join(uses)}")
                 else:
