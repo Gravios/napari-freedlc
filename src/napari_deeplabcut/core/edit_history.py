@@ -141,6 +141,7 @@ class EditHistory:
         self._depth = 0  # open transactions
         self._close_scheduled = False
         self._paused = 0
+        self._forgetting = False  # listening for closed layers
 
     def track(self, layer: Points) -> None:
         """Record ``layer``'s edits from now on."""
@@ -151,6 +152,30 @@ class EditHistory:
         event_bus(self._viewer()).subscribe_layer(
             layer, ("data", "properties"), lambda event: self._on_change(event.layer), owner=layer
         )
+        if not self._forgetting:
+            from napari_deeplabcut.events import LayerRemoved
+
+            event_bus(self._viewer()).subscribe(LayerRemoved, lambda event: self.forget(event.layer), owner=self)
+            self._forgetting = True
+
+    def forget(self, layer) -> None:
+        """Drop what the history holds of a closed layer: its states, and steps left empty.
+
+        Steps of other layers, and actions (a frame deletion puts files back even when
+        its layers are gone), stay.
+        """
+        from napari_deeplabcut.events import unwrap
+
+        layer = unwrap(layer)
+        if layer not in self._baselines:
+            return
+        del self._baselines[layer]
+        for stack in (self._undo, self._redo):
+            for step in list(stack):
+                for ref in [ref for ref in step.states if ref() is layer]:
+                    del step.states[ref]
+                if step.action is None and not step.states and step is not self._open:
+                    stack.remove(step)
 
     # ------------------------------------------------------------------ queries
     @property

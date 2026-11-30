@@ -8,10 +8,11 @@ from napari.layers import Points
 from napari.utils._proxies import ReadOnlyWrapper
 from napari.utils.events import Event
 from napari.utils.interactions import mouse_move_callbacks, mouse_press_callbacks, mouse_release_callbacks
+from qtpy.QtCore import Qt
 
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.events import unwrap
-from napari_deeplabcut.napari_compat.window import layer_controls_of
+from napari_deeplabcut.napari_compat.window import layer_controls_of, main_window
 
 from ..workspace_utils import BODYPARTS, FRAMES, labels_long, make_workspace
 
@@ -83,11 +84,11 @@ def _position_of(layer, label):
 
 def test_a_keypoint_layer_is_labeled_in_the_scheme_only(viewer, labeled):
     layer, _ = labeled
-    assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and not layer.mouse_zoom
+    assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and layer.mouse_zoom
     assert layer.cursor == "crosshair"
     for mode in ("add", "select", "transform", "pan_zoom"):  # napari's keys 2, 3, 5 and 4
         layer.mode = mode
-        assert str(layer.mode) == "pan_zoom" and not (layer.mouse_pan or layer.mouse_zoom)
+        assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and layer.mouse_zoom
         assert layer.cursor == "crosshair"
     controls = layer_controls_of(viewer, layer)
     for name in ("addition_button", "select_button", "panzoom_button", "transform_button"):
@@ -218,7 +219,7 @@ def _wheel(viewer, delta_y, modifiers=("Control",)):
 
 def test_the_wheel_steps_through_the_keypoints(viewer, labeled):
     layer, store = labeled
-    assert not layer.mouse_zoom  # napari's wheel zoom is off
+    assert layer.mouse_zoom  # napari's zoom stays on (pinch); the scheme claims its wheel turns
     viewer.dims.set_current_step(0, 2)
     zoom = viewer.scene.camera.zoom
     store.current_keypoint = keypoints.Keypoint("snout", "")
@@ -294,3 +295,79 @@ def test_napari_s_1_key_deletes_nothing_on_keypoint_layers(labeled):
     layer.selected_data = {0}
     _press(layer, "1")
     assert len(layer.data) == 3
+
+
+def _real_wheel(viewer, angle_y: int, modifiers=None):
+    """A wheel turn as Qt delivers it to napari's canvas, through napari and its camera."""
+    from qtpy.QtCore import QPoint, QPointF
+    from qtpy.QtGui import QWheelEvent
+    from qtpy.QtWidgets import QApplication
+
+    from napari_deeplabcut.napari_compat.window import qt_viewer
+
+    canvas = qt_viewer(viewer).canvas.native
+    centre = QPointF(canvas.width() / 2, canvas.height() / 2)
+    event = QWheelEvent(
+        centre,
+        QPointF(canvas.mapToGlobal(centre.toPoint())),
+        QPoint(0, 0),
+        QPoint(0, angle_y),
+        Qt.MouseButton.NoButton,
+        modifiers if modifiers is not None else Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(canvas, event)
+
+
+def test_on_napari_s_canvas_a_wheel_turn_the_scheme_takes_never_reaches_the_camera(
+    viewer, labeled, input_prefs, qtbot, monkeypatch
+):
+    """napari's camera zooms on a wheel turn unless the turn arrives marked handled.
+
+    The turn goes in as Qt delivers it; a spy on the camera's dispatcher (which runs
+    after napari's callbacks, which mark the turn) sees what it gets.
+    Offscreen, the camera itself does not zoom on any synthetic turn, so its flag is
+    what is checked.
+    """
+    from napari_deeplabcut.napari_compat.window import qt_viewer
+
+    layer, store = labeled
+    viewer.window.show()
+    qtbot.waitExposed(main_window(viewer))
+    seen = []
+    scene_canvas = qt_viewer(viewer).canvas._scene_canvas
+    dispatch = scene_canvas._process_mouse_event  # vispy looks it up by name when a turn comes
+
+    def spy(event):
+        if event.type == "mouse_wheel":
+            seen.append(event.handled)
+        return dispatch(event)
+
+    monkeypatch.setattr(scene_canvas, "_process_mouse_event", spy)
+    assert layer.mouse_zoom  # left on, for a trackpad pinch
+
+    store.current_keypoint = keypoints.Keypoint("snout", "")
+    _real_wheel(viewer, -120)  # down: the next keypoint
+    assert store.current_keypoint.label == "paw" and seen == [True]
+
+    input_prefs.set_bindings({"wheel.keypoint": ()})  # unbound: napari's to zoom on
+    _real_wheel(viewer, 120)
+    assert store.current_keypoint.label == "paw" and seen == [True, False]
+
+
+def test_clicking_stacked_markers_again_selects_the_next_one_under_the_cursor(viewer, labeled):
+    layer, store = labeled
+    viewer.dims.set_current_step(0, 2)
+    for name in ("snout", "paw", "tail"):
+        store.current_keypoint = keypoints.Keypoint(name, "")
+        _mouse(layer, LEFT, (2, 30.0, 40.0), modifiers=["Alt"])  # three markers on one spot
+    stacked = {int(i) for i in np.flatnonzero(np.asarray(layer.data)[:, 0] == 2)}
+    assert len(stacked) == 3
+    picked = []
+    for _ in range(4):
+        _mouse(layer, LEFT, (2, 30.0, 40.0))
+        (selected,) = layer.selected_data
+        picked.append(selected)
+    assert set(picked[:3]) == stacked and picked[3] == picked[0]  # each in turn, then round again
+    assert picked[0] == max(stacked)  # the top one first

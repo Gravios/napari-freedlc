@@ -191,7 +191,7 @@ A keypoint layer is labeled without switching modes. The shipped mouse bindings
 | Mouse | Does |
 |---|---|
 | `Alt` + left click | add the current keypoint there, on top of a marker too (the labeling mode, `M`, applies) |
-| left click on a marker | select it; with `Shift`, add it to or take it out of the selection |
+| left click on a marker | select it (click again on stacked markers: the next one under it); with `Shift`, add it to or take it out of the selection |
 | left click elsewhere | clear the selection (as `Escape` does) |
 | left drag | selection box: select the markers in it (with `Shift`: add them) |
 | right drag on a marker | move it, or the whole selection when it is selected |
@@ -201,8 +201,8 @@ A keypoint layer is labeled without switching modes. The shipped mouse bindings
 | `Ctrl` + scroll wheel | zoom, about the cursor (napari scrolls frames with it on other layers; `A`/`D` step frames here) |
 
 The marker under the cursor is highlighted, so it is clear which one a click, drag
-or middle click will take. A trackpad pinch does not zoom on keypoint layers (napari
-ties it to wheel zooming); use `Ctrl` + two-finger scroll. On macOS either `Ctrl` or `Cmd` pans, and `Alt` is
+or middle click will take. A trackpad pinch zooms as in napari, and so does a wheel
+chord the scheme has no command for. On macOS either `Ctrl` or `Cmd` pans, and `Alt` is
 `Option`. napari's mode keys (`2`/`3`/`4`/`5`) and mode buttons do nothing on
 keypoint layers: the layer stays in this scheme.
 

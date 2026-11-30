@@ -134,3 +134,16 @@ def test_undo_gives_each_marker_its_bodyparts_size_again(qtbot, labeled):
     _edit(qtbot, lambda: _mouse(layer, MIDDLE, _position_of(layer, "snout")[0]))  # the first row goes
     _press(layer, "Ctrl+Z")  # napari would give the rows the sizes of the rows before them
     np.testing.assert_array_equal(np.asarray(layer.size), [sizes[str(b)] for b in layer.properties["label"]])
+
+
+def test_closing_a_layer_drops_its_steps_but_not_other_layers(qtbot, viewer, labeled):
+    layer, _ = labeled
+    history = history_of(layer)
+    _edit(qtbot, lambda: _mouse(layer, MIDDLE, _position_of(layer, "tail")[0]))
+    other = unwrap(viewer.add_points(np.array([[0.0, 1.0, 1.0]]), name="scratch"))
+    history.track(other)
+    _edit(qtbot, lambda: setattr(other, "data", np.array([[0.0, 2.0, 2.0]])))
+    assert history.undo_count == 2
+    viewer.layers.remove(layer)
+    assert history.undo_count == 1  # the scratch layer's edit
+    assert history.undo() and np.array_equal(other.data, [[0.0, 1.0, 1.0]])

@@ -10,8 +10,9 @@ command                     shipped chord                does
 ==========================  ===========================  ======================================
 ``mouse.add``               Alt + left button            add the current keypoint where
                                                          clicked, on a marker too
-``mouse.select``            left button                  click: select the marker, or clear
-                                                         the selection; drag: select with a box
+``mouse.select``            left button                  click: select the marker (again: the
+                                                         next one under it), or clear the
+                                                         selection; drag: select with a box
 ``mouse.select_toggle``     Shift + left button          click: toggle the marker in the
                                                          selection; drag: add a box
 ``mouse.move``              right button                 drag a marker, or its selection
@@ -26,10 +27,12 @@ The marker under the cursor is highlighted, so it is clear which one a click, dr
 or middle click will take. A drag is one step of the viewer's edit history
 (:mod:`napari_deeplabcut.core.edit_history`).
 
-Underneath, the layer is in napari's pan/zoom mode with mouse panning and zooming
-off (napari pans on any left drag in that mode, zooms on a right drag, and zooms on
-the plain wheel -- and a trackpad pinch, which therefore does not zoom here); the
-plugin's drag and wheel callbacks do the rest. napari's other modes (add, select,
+Underneath, the layer is in napari's pan/zoom mode with mouse panning off (napari
+pans on any left drag in that mode and zooms on a right drag); the plugin's drag
+and wheel callbacks do the rest. napari's own zooming stays on for a trackpad pinch:
+a wheel turn the scheme takes is marked handled, which napari passes back to the
+canvas before its camera would zoom on it, so an unbound wheel chord zooms as in
+napari. napari's other modes (add, select,
 transform) are not used: their buttons are hidden
 (``napari_compat.points_layer.apply_points_layer_ui_tweaks``), and a layer put in one
 -- by napari's keys 2, 3, 5 or from code -- is put back.
@@ -89,7 +92,7 @@ def _keep_scheme(layer: Points) -> None:
     if str(layer.mode) != SCHEME_MODE:
         layer.mode = SCHEME_MODE
     layer.mouse_pan = False
-    layer.mouse_zoom = False  # the wheel is the scheme's (wheel.keypoint, wheel.zoom)
+    layer.mouse_zoom = True  # a pinch zooms; the wheel turns the scheme takes are marked handled
     layer.cursor = _CURSOR
 
 
@@ -241,10 +244,40 @@ def _select(layer: Points, event, *, toggle: bool):
         clear_selection_box(layer)
         inside = _in_box(layer, corner, np.asarray(layer.world_to_data(event.position), dtype=float), displayed)
         layer.selected_data = set(layer.selected_data) | inside if toggle else inside
+    elif marker is not None and toggle:
+        layer.selected_data = set(layer.selected_data) ^ {marker}
     elif marker is not None:
-        layer.selected_data = set(layer.selected_data) ^ {marker} if toggle else {marker}
+        layer.selected_data = {_next_under(layer, corner, displayed, marker)}
     elif not toggle:
         layer.selected_data = set()
+
+
+def _next_under(layer: Points, position: np.ndarray, displayed: list[int], top: int) -> int:
+    """The marker a click selects: the top one, or -- when one marker under the cursor is
+    already the selection -- the next one under the cursor, so stacked markers can be reached."""
+    under = _markers_under(layer, position, displayed)
+    selected = set(layer.selected_data)
+    if len(under) > 1 and len(selected) == 1 and (current := next(iter(selected))) in under:
+        return under[(under.index(current) + 1) % len(under)]
+    return top
+
+
+def _markers_under(layer: Points, position: np.ndarray, displayed: list[int]) -> list[int]:
+    """The shown markers on the frame on screen that cover ``position`` (data coordinates), top first.
+
+    A marker covers what lies within half its size of its centre; napari draws later
+    markers over earlier ones, so the top one is the highest index.
+    """
+    data = np.asarray(layer.data, dtype=float)
+    if not len(data):
+        return []
+    keep = np.asarray(layer.shown, dtype=bool).copy()
+    for axis in range(data.shape[1]):
+        if axis not in displayed:
+            keep &= np.round(data[:, axis]) == np.round(position[axis])
+    distance = np.linalg.norm(data[:, displayed] - np.asarray(position, dtype=float)[displayed], axis=1)
+    keep &= distance <= np.asarray(layer.size, dtype=float) / 2
+    return [int(i) for i in np.flatnonzero(keep)[::-1]]
 
 
 def _in_box(layer: Points, corner_a: np.ndarray, corner_b: np.ndarray, displayed: list[int]) -> set[int]:
