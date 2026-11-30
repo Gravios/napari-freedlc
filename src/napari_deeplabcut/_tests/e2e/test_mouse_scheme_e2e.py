@@ -82,11 +82,12 @@ def _position_of(layer, label):
 
 def test_a_keypoint_layer_is_labeled_in_the_scheme_only(viewer, labeled):
     layer, _ = labeled
-    assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and layer.mouse_zoom
+    assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and not layer.mouse_zoom
     assert layer.cursor == "crosshair"
     for mode in ("add", "select", "transform", "pan_zoom"):  # napari's keys 2, 3, 5 and 4
         layer.mode = mode
-        assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and layer.cursor == "crosshair"
+        assert str(layer.mode) == "pan_zoom" and not (layer.mouse_pan or layer.mouse_zoom)
+        assert layer.cursor == "crosshair"
     controls = viewer.window._qt_viewer.controls.widgets[layer]
     for name in ("addition_button", "select_button", "panzoom_button", "transform_button"):
         assert getattr(controls, name).isHidden(), name
@@ -214,20 +215,39 @@ def _wheel(viewer, delta_y, modifiers=("Control",)):
         mouse_wheel_callbacks(unwrap(active), event)
 
 
-def test_ctrl_wheel_steps_through_the_keypoints_instead_of_the_frames(viewer, labeled):
+def test_the_wheel_steps_through_the_keypoints(viewer, labeled):
+    layer, store = labeled
+    assert not layer.mouse_zoom  # napari's wheel zoom is off
+    viewer.dims.set_current_step(0, 2)
+    zoom = viewer.camera.zoom
+    store.current_keypoint = keypoints.Keypoint("snout", "")
+    _wheel(viewer, -1.0, modifiers=())  # down: next
+    assert store.current_keypoint.label == "paw"
+    _wheel(viewer, -1.0, modifiers=())
+    assert store.current_keypoint.label == "tail"
+    _wheel(viewer, 1.0, modifiers=())  # up: previous
+    assert store.current_keypoint.label == "paw"
+    _wheel(viewer, 0.5, modifiers=())  # a trackpad: half a step, then the rest
+    assert store.current_keypoint.label == "paw"
+    _wheel(viewer, 0.5, modifiers=())
+    assert store.current_keypoint.label == "snout"
+    assert viewer.dims.current_step[0] == 2 and viewer.camera.zoom == zoom
+
+
+def test_ctrl_wheel_zooms_about_the_cursor_instead_of_scrolling_frames(viewer, labeled):
     layer, store = labeled
     viewer.dims.set_current_step(0, 2)
     store.current_keypoint = keypoints.Keypoint("snout", "")
-    _wheel(viewer, -1.0)  # down: next
-    assert store.current_keypoint.label == "paw" and viewer.dims.current_step[0] == 2
-    _wheel(viewer, -1.0)
-    assert store.current_keypoint.label == "tail"
-    _wheel(viewer, 1.0)  # up: previous
-    assert store.current_keypoint.label == "paw"
-    _wheel(viewer, 0.5)  # a trackpad: half a step, then the rest
-    assert store.current_keypoint.label == "paw"
-    _wheel(viewer, 0.5)
-    assert store.current_keypoint.label == "snout" and viewer.dims.current_step[0] == 2
+    zoom, center = viewer.camera.zoom, np.asarray(viewer.camera.center, dtype=float)
+    cursor = np.array([20.0, 20.0])  # _wheel's position
+    _wheel(viewer, 1.0)  # up: in
+    assert viewer.camera.zoom > zoom
+    after = np.asarray(viewer.camera.center, dtype=float)
+    # the point under the cursor stays put: its offset from the center shrinks with the zoom
+    np.testing.assert_allclose(cursor - after[-2:], (cursor - center[-2:]) * zoom / viewer.camera.zoom)
+    _wheel(viewer, -1.0)  # down: back out
+    assert viewer.camera.zoom == pytest.approx(zoom)
+    assert viewer.dims.current_step[0] == 2 and store.current_keypoint.label == "snout"
 
 
 def test_ctrl_wheel_scrolls_the_frames_on_other_layers(viewer, labeled):

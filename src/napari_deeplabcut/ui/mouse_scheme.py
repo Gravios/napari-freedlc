@@ -13,17 +13,18 @@ right drag on a marker      move it -- or the whole selection, if it is selected
 middle click on a marker    delete it, and make its bodypart (and individual) the
                             current keypoint, to place it again with Alt + click
 Ctrl + left drag            pan (Ctrl or Cmd on macOS)
-scroll wheel                zoom
-Ctrl + scroll wheel         next (down) / previous (up) keypoint to label
+scroll wheel                next (down) / previous (up) keypoint to label
+Ctrl + scroll wheel         zoom, about the cursor
 ==========================  ======================================================
 
 The marker under the cursor is highlighted, so it is clear which one a click, drag
-or middle click will take. A drag is one step of the layer's edit history
+or middle click will take. A drag is one step of the viewer's edit history
 (:mod:`napari_deeplabcut.core.edit_history`).
 
-Underneath, the layer is in napari's pan/zoom mode with mouse panning off (napari
-pans on any left drag in that mode, and zooms on a right drag) and wheel zooming on;
-one drag callback of the plugin does the rest. napari's other modes (add, select,
+Underneath, the layer is in napari's pan/zoom mode with mouse panning and zooming
+off (napari pans on any left drag in that mode, zooms on a right drag, and zooms on
+the plain wheel -- and a trackpad pinch, which therefore does not zoom here); the
+plugin's drag and wheel callbacks do the rest. napari's other modes (add, select,
 transform) are not used: their buttons are hidden
 (``napari_compat.points_layer.apply_points_layer_ui_tweaks``), and a layer put in one -- by
 napari's keys 2, 3, 5 or from code -- is put back.
@@ -78,6 +79,7 @@ def _keep_scheme(layer: Points) -> None:
     if str(layer.mode) != SCHEME_MODE:
         layer.mode = SCHEME_MODE
     layer.mouse_pan = False
+    layer.mouse_zoom = False  # the wheel picks keypoints; Ctrl + wheel zooms (_wheel_callback)
     layer.cursor = _CURSOR
 
 
@@ -95,7 +97,7 @@ def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
     store_ref = weakref.ref(store) if store is not None else (lambda: None)
     layer.mouse_drag_callbacks.append(_drag_callback(viewer_ref, store_ref))
     layer.mouse_move_callbacks.append(_hover)
-    layer.mouse_wheel_callbacks.append(_wheel_callback(store_ref))
+    layer.mouse_wheel_callbacks.append(_wheel_callback(viewer_ref, store_ref))
     _keep_ctrl_wheel_for_keypoints(viewer)
     _highlight_hovered_marker(layer)
     event_bus(viewer).subscribe_layer(layer, ("mode",), lambda event: _keep_scheme(event.layer), owner=layer)
@@ -103,7 +105,7 @@ def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
 
 
 def _keep_ctrl_wheel_for_keypoints(viewer) -> None:
-    """Stop napari's Ctrl + wheel frame scrolling while a keypoint layer is labeled with the scheme.
+    """Stop napari's Ctrl + wheel frame scrolling while a keypoint layer is labeled with the scheme (it zooms).
 
     napari runs the viewer's wheel callbacks before the active layer's, and its
     ``dims_scroll`` does not look at ``event.handled``, so it is replaced in the
@@ -126,17 +128,29 @@ def _dims_scroll_unless_labeling(viewer, event):
     return dims_scroll(viewer, event)
 
 
-def _wheel_callback(store_ref: Callable):
+#: how much one wheel step zooms: vispy's own rate (a factor of 1.007 per 1/30 step)
+_ZOOM_PER_STEP = 1.007**30
+
+
+def _wheel_callback(viewer_ref: Callable, store_ref: Callable):
     progress = [0.0]  # a trackpad scrolls in fractions of a step
 
     def keypoint_wheel(layer: Points, event):
-        if str(layer.mode) != SCHEME_MODE or not set(event.modifiers) & _PAN_MODIFIERS:
+        if str(layer.mode) != SCHEME_MODE:
+            return
+        modifiers = set(event.modifiers)
+        delta = float(event.delta[1])
+        if modifiers & _PAN_MODIFIERS:
+            event.handled = True
+            _zoom(viewer_ref(), event, delta)
+            return
+        if modifiers:  # Shift, Alt: napari's
             return
         event.handled = True
         store = store_ref()
         if store is None:
             return
-        progress[0] += float(np.clip(event.delta[1], -1, 1))  # at most one step per event
+        progress[0] += float(np.clip(delta, -1, 1))  # at most one keypoint per event
         while abs(progress[0]) >= 1:
             if progress[0] > 0:  # wheel up: back through the keypoints
                 store.prev_keypoint()
@@ -146,6 +160,21 @@ def _wheel_callback(store_ref: Callable):
                 progress[0] += 1
 
     return keypoint_wheel
+
+
+def _zoom(viewer, event, delta: float) -> None:
+    """Zoom in (wheel up) or out, keeping the point under the cursor where it is."""
+    displayed = list(event.dims_displayed)
+    if viewer is None or len(displayed) != 2 or not delta:
+        return
+    camera = viewer.camera
+    old = float(camera.zoom)
+    new = old * _ZOOM_PER_STEP**delta
+    cursor = np.asarray(event.position, dtype=float)[displayed]
+    center = np.asarray(camera.center, dtype=float)
+    center[-2:] = cursor + (center[-2:] - cursor) * (old / new)
+    camera.zoom = new
+    camera.center = tuple(center)
 
 
 def _hover(layer: Points, event) -> None:

@@ -51,9 +51,9 @@ Differences from upstream:
 - keypoint layers are labeled with one mouse scheme instead of napari's modes:
   Alt + left click adds, left click selects (or clears the selection), left drag
   selects with a box, right drag moves, middle click deletes and makes that keypoint
-  the one to place next, Ctrl + wheel picks the keypoint to label, Ctrl + left drag
-  pans (`ui/mouse_scheme.py`; see *Tools and shortcuts*). napari's add, select and
-  transform modes are not used on keypoint layers;
+  the one to place next, the wheel picks the keypoint to label, Ctrl + wheel zooms,
+  Ctrl + left drag pans (`ui/mouse_scheme.py`; see *Tools and shortcuts*). napari's
+  add, select and transform modes are not used on keypoint layers;
 - edits of the keypoint layers can be undone and redone (`Ctrl+Z`, `Ctrl+Shift+Z`;
   `core/edit_history.py`);
 - for a workspace video, `Delete` removes the frame on screen from the annotation
@@ -195,11 +195,12 @@ A keypoint layer is labeled without switching modes:
 | right drag on a marker | move it, or the whole selection when it is selected |
 | middle click on a marker | delete it and make its keypoint the current one: the next `Alt` + click places it again |
 | `Ctrl` + left drag | pan |
-| scroll wheel | zoom |
-| `Ctrl` + scroll wheel | the keypoint to label next: down for the next, up for the previous (napari scrolls frames with it on other layers; `A`/`D` do here) |
+| scroll wheel | the keypoint to label next: down for the next, up for the previous |
+| `Ctrl` + scroll wheel | zoom, about the cursor (napari scrolls frames with it on other layers; `A`/`D` step frames here) |
 
 The marker under the cursor is highlighted, so it is clear which one a click, drag
-or middle click will take. On macOS either `Ctrl` or `Cmd` pans, and `Alt` is
+or middle click will take. A trackpad pinch does not zoom on keypoint layers (napari
+ties it to wheel zooming); use `Ctrl` + two-finger scroll. On macOS either `Ctrl` or `Cmd` pans, and `Alt` is
 `Option`. napari's mode keys (`2`/`3`/`4`/`5`) and mode buttons do nothing on
 keypoint layers: the layer stays in this scheme.
 
