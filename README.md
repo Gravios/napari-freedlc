@@ -54,8 +54,11 @@ Differences from upstream:
   the one to place next, Ctrl + left drag pans (`ui/mouse_scheme.py`; see *Tools and
   shortcuts*). napari's add, select and transform modes are not used on keypoint
   layers;
-- edits of a keypoint layer can be undone and redone (`Ctrl+Z`, `Ctrl+Shift+Z`;
+- edits of the keypoint layers can be undone and redone (`Ctrl+Z`, `Ctrl+Shift+Z`;
   `core/edit_history.py`);
+- for a workspace video, `Delete` removes the frame on screen from the annotation
+  set: its extracted image is deleted, with any labels or proposals on it, after
+  asking (`ui/frame_removal.py`). For frames extraction picked that show no animal;
 - events go through a per-viewer bus of typed events (`napari_deeplabcut/events`):
   one adapter listens to napari, and widgets subscribe with lifetimes tied to
   themselves (see [ROADMAP.md](ROADMAP.md));
@@ -204,10 +207,19 @@ keypoint layers: the layer stays in this scheme.
 > `Alt` + clicks from reaching napari. If `Alt` + click adds nothing, set the window
 > manager's move modifier to `Super` in its settings.
 
-Each edit of a keypoint layer -- an added keypoint, a drag, a deletion, a paste --
-is a step of the layer's history: `Ctrl+Z` undoes it, `Ctrl+Shift+Z` redoes it, and
-both go to the frame the edit was made on. Selecting is not an edit. The history
-keeps the last 200 steps.
+Each edit of the keypoint layers -- an added keypoint, a drag, a deletion, a paste,
+a deleted frame -- is a step of the viewer's history: `Ctrl+Z` undoes the last one,
+whichever keypoint layer is active, `Ctrl+Shift+Z` redoes it, and both go to the
+frame the edit was made on. Selecting is not an edit. The history keeps the last
+200 steps.
+
+`Delete` removes the frame on screen from a FreeDLC workspace video's annotation
+set, for frames that are no use for labeling (no animal in view, say). After you
+confirm, the frame's image is deleted from `frames/original/` (and
+`frames/processed/`), its rows go from `labels.parquet` and `proposals.parquet`, and
+the frame leaves the open layers; the video is not touched. Other frames' labels and
+unsaved edits stay as they are. `Ctrl+Z` brings the frame back while napari is open;
+after that it is gone. On other keypoint layers `Delete` deletes the selected points.
 
 - `Ctrl+Z` / `Ctrl+Shift+Z`: undo / redo
 - `Escape`: clear the selection
@@ -220,6 +232,8 @@ keeps the last 200 steps.
   for a FreeDLC workspace video)
 - `V`: toggle visibility of the selected layer
 - `Backspace`: delete selected point(s)
+- `Delete`: delete the frame on screen from a workspace video's annotation frames
+  (elsewhere: the selected points)
 - `Ctrl+C` / `Ctrl+V`: copy and paste selected points
 - Double-click the current frame number to jump to a specific frame
 

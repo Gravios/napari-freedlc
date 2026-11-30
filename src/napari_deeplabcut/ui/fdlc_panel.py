@@ -32,8 +32,8 @@ from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
     WorkspaceAnnotation,
-    find_workspace_annotation,
 )
+from napari_deeplabcut.core.workspace_layers import frame_index, points_layer_of, workspace_annotation_of
 from napari_deeplabcut.core.workspace_reader import read_proposals_layer
 from napari_deeplabcut.events import (
     ActiveLayerChanged,
@@ -63,33 +63,6 @@ def fdlc_command() -> list[str] | None:
     return None
 
 
-def _workspace_layer(layer, file_name: str, annotation: WorkspaceAnnotation | None = None):
-    """The annotation a layer was read from, when it is that video's ``file_name`` table."""
-    if not isinstance(layer, Points):
-        return None
-    io = (layer.metadata or {}).get("io") or {}
-    if io.get("source_relpath_posix") != file_name or not io.get("project_root"):
-        return None
-    found = find_workspace_annotation(io["project_root"])
-    if found is None or (annotation is not None and found != annotation):
-        return None
-    return found
-
-
-def _layer_of(viewer, annotation: WorkspaceAnnotation, file_name: str) -> Points | None:
-    for layer in viewer.layers:
-        if _workspace_layer(layer, file_name, annotation) is not None:
-            return layer
-    return None
-
-
-def _frame_index(layer: Points, name: str) -> int | None:
-    for i, path in enumerate((layer.metadata or {}).get("paths") or []):
-        if Path(str(path)).name == name:
-            return i
-    return None
-
-
 def show_frame_proposals(viewer, annotation: WorkspaceAnnotation, names) -> Points | None:
     """Show ``annotation``'s proposals for the frames ``names`` (read from ``proposals.parquet``).
 
@@ -101,7 +74,7 @@ def show_frame_proposals(viewer, annotation: WorkspaceAnnotation, names) -> Poin
     layer_data = read_proposals_layer(annotation)
     if layer_data is None:
         return None
-    existing = _layer_of(viewer, annotation, PROPOSALS_FILE)
+    existing = points_layer_of(viewer, annotation, PROPOSALS_FILE)
     if existing is None:
         return viewer.add_layer(Layer.create(*layer_data))
 
@@ -110,7 +83,7 @@ def show_frame_proposals(viewer, annotation: WorkspaceAnnotation, names) -> Poin
     rows = [i for i, frame in enumerate(np.asarray(data)[:, 0].astype(int)) if Path(table_paths[frame]).name in names]
     new_data = np.asarray(data, dtype=float)[rows]
     for row in new_data:  # the table's frame numbering -> the layer's (the image layer's)
-        row[0] = _frame_index(existing, Path(table_paths[int(row[0])]).name)
+        row[0] = frame_index(existing, Path(table_paths[int(row[0])]).name)
     new_features = pd.DataFrame(props["properties"]).iloc[rows].reindex(columns=existing.features.columns)
 
     shown = (existing.metadata or {}).get("paths") or []
@@ -150,7 +123,7 @@ class FdlcPanel(QWidget):
         """The workspace video of the active layer, and that layer."""
         layer = unwrap(self.viewer.layers.selection.active)
         for file_name in (LABELS_FILE, PROPOSALS_FILE):
-            annotation = _workspace_layer(layer, file_name)
+            annotation = workspace_annotation_of(layer, file_name)
             if annotation is not None:
                 return annotation, layer
         return None
@@ -189,8 +162,8 @@ class FdlcPanel(QWidget):
         frame = self.current_frame(layer)
         if frame is None:
             return
-        labels = _layer_of(self.viewer, annotation, LABELS_FILE)
-        index = _frame_index(labels, frame) if labels is not None else None
+        labels = points_layer_of(self.viewer, annotation, LABELS_FILE)
+        index = frame_index(labels, frame) if labels is not None else None
         if index is not None and len(labels.data) and np.any(np.asarray(labels.data)[:, 0].astype(int) == index):
             self.viewer.status = f"{frame} already has labels; fdlc proposes markers for unlabeled frames"
             return

@@ -64,6 +64,7 @@ __all__ = [
     "wide_to_long",
     "labeled_images",
     "write_labels",
+    "write_table",
     "prune_proposals",
 ]
 
@@ -362,6 +363,11 @@ def _write_parquet(long, path: Path) -> None:
         partial.replace(path)
     finally:
         partial.unlink(missing_ok=True)
+
+
+def write_table(long, path: Path) -> None:
+    """Write a long-form table (labels or proposals) to ``path`` as it is, replacing it whole."""
+    _write_parquet(long, path)
 
 
 def _write_labels_record(ann: WorkspaceAnnotation) -> None:

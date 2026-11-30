@@ -196,6 +196,17 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
     def image_name(self) -> str | None:
         return self._image_meta.name
 
+    def image_frames_changed(self, layer: Image) -> None:
+        """The session image layer lost or regained a frame: refresh the cached paths and shape."""
+        if self._active_dlc_image_layer_id != id(layer):
+            return
+        paths = (layer.metadata or {}).get("paths")
+        try:
+            shape = tuple(layer.level_shapes[0])
+        except Exception:
+            shape = self._image_meta.shape
+        self._image_meta = self._image_meta.model_copy(update={"paths": list(paths) if paths else None, "shape": shape})
+
     # ------------------------------------------------------------------ #
     # Lifecycle wiring                                                   #
     # ------------------------------------------------------------------ #

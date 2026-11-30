@@ -1,13 +1,20 @@
 """Undo and redo for keypoint layers (Ctrl+Z, Ctrl+Shift+Z).
 
-Each keypoint layer has an :class:`EditHistory`: a stack of the layer's earlier
-states -- its points (``data``) and their features (bodypart, individual,
-likelihood, ...) -- one per edit. An edit is whatever changes the layer between two
-turns of the Qt event loop: adding a keypoint sets the data and then the features,
-and both are one step. A drag is one step however long it lasts
-(:meth:`EditHistory.transaction`). Selecting points is not an edit.
+A viewer has one :class:`EditHistory` for all its keypoint layers: a stack of steps,
+newest last. Most steps hold the earlier states -- points (``data``) and their
+features (bodypart, individual, likelihood, ...) -- of the layers an edit changed.
+An edit is whatever changes the keypoint layers between two turns of the Qt event
+loop: adding a keypoint sets the data and then the features, and both are one step.
+A drag is one step however long it lasts (:meth:`EditHistory.transaction`).
+Selecting points is not an edit.
 
-Undoing restores the earlier state through the layer's ``data`` and ``features``,
+Other steps are :class:`Action` objects that undo and redo themselves -- removing a
+frame from a video's annotation set (:mod:`napari_deeplabcut.ui.frame_removal`),
+which changes files and the image layer as well as the keypoint layers. Because
+there is one stack, steps are always undone in the reverse order they were made,
+whichever layer is active, so every step finds the layers as it left them.
+
+Undoing restores the earlier state through the layers' ``data`` and ``features``,
 so the rest of the plugin hears of it as of any edit (unsaved status, keypoint
 progress, ...), and goes to the frame the edit was made on. Redoing does the
 reverse. A new edit after undoing drops the steps that could be redone.
@@ -22,7 +29,8 @@ from __future__ import annotations
 import logging
 import weakref
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Protocol
 
 import numpy as np
 import pandas as pd
@@ -33,12 +41,24 @@ from napari_deeplabcut.events import event_bus
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["EditHistory", "MAX_BYTES", "MAX_STEPS", "history_of", "install_edit_history"]
+__all__ = ["Action", "EditHistory", "MAX_BYTES", "MAX_STEPS", "history_of", "install_edit_history"]
 
 MAX_STEPS = 200
 MAX_BYTES = 512 * 1024**2
 
-_histories: weakref.WeakKeyDictionary[Points, EditHistory] = weakref.WeakKeyDictionary()
+_by_viewer: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_by_layer: weakref.WeakKeyDictionary[Points, EditHistory] = weakref.WeakKeyDictionary()
+
+
+class Action(Protocol):
+    """A step that undoes and redoes itself (for edits beyond a keypoint layer's points)."""
+
+    #: bytes the action holds, counted against :data:`MAX_BYTES`
+    nbytes: int
+
+    def undo(self) -> None: ...
+
+    def redo(self) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -62,63 +82,77 @@ class _State:
         )
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Step:
-    state: _State  # the layer's state on the other side of the step
     frame: int | None  # the frame the edit was made on
+    states: dict[weakref.ref, _State] = field(default_factory=dict)  # layer -> its state on the other side
+    action: Action | None = None
+
+    @property
+    def nbytes(self) -> int:
+        held = sum(state.nbytes for state in self.states.values())
+        return held + (int(getattr(self.action, "nbytes", 0)) if self.action is not None else 0)
+
+    def is_live(self) -> bool:
+        return self.action is not None or any(ref() is not None for ref in self.states)
 
 
 def history_of(layer) -> EditHistory | None:
-    """The edit history of a keypoint layer, if it has one."""
+    """The edit history a keypoint layer's edits go to, if it has one."""
     try:
-        return _histories.get(layer)
+        return _by_layer.get(layer)
     except TypeError:  # not weak-referenceable
         return None
 
 
-def install_edit_history(layer: Points, *, viewer=None) -> EditHistory:
-    """Give ``layer`` an edit history (once); its present state is where undoing stops."""
-    history = _histories.get(layer)
+def install_edit_history(layer: Points, *, viewer) -> EditHistory:
+    """Record ``layer``'s edits in ``viewer``'s history; its present state is where undoing stops."""
+    history = _by_viewer.get(viewer)
     if history is None:
-        history = _histories[layer] = EditHistory(layer, viewer=viewer)
+        history = _by_viewer[viewer] = EditHistory(viewer)
+    history.track(layer)
     return history
 
 
 class EditHistory:
-    """The undo and redo stacks of one keypoint layer."""
+    """The undo and redo stacks of one viewer's keypoint layers."""
 
-    def __init__(self, layer: Points, *, viewer=None):
-        self._layer = weakref.ref(layer)
-        self._viewer = weakref.ref(viewer) if viewer is not None else (lambda: None)
+    def __init__(self, viewer):
+        self._viewer = weakref.ref(viewer)
         self._undo: list[_Step] = []
         self._redo: list[_Step] = []
-        self._baseline = _State.of(layer)  # the state after the last edit
-        self._open = False  # an edit is under way
+        self._baselines: weakref.WeakKeyDictionary[Points, _State] = weakref.WeakKeyDictionary()
+        self._open: _Step | None = None  # the edit under way
         self._depth = 0  # open transactions
         self._close_scheduled = False
-        self._restoring = False
-        if viewer is not None:
-            event_bus(viewer).subscribe_layer(layer, ("data", "properties"), self._on_change, owner=layer)
-        else:  # without a viewer (tests, scripts): napari's own events
-            layer.events.data.connect(self._on_change)
-            layer.events.features.connect(self._on_change)
+        self._paused = 0
+
+    def track(self, layer: Points) -> None:
+        """Record ``layer``'s edits from now on."""
+        if layer in self._baselines:
+            return
+        self._baselines[layer] = _State.of(layer)
+        _by_layer[layer] = self
+        event_bus(self._viewer()).subscribe_layer(
+            layer, ("data", "properties"), lambda event: self._on_change(event.layer), owner=layer
+        )
 
     # ------------------------------------------------------------------ queries
     @property
-    def can_undo(self) -> bool:
-        return bool(self._undo)  # an edit under way is already on the stack
-
-    @property
-    def can_redo(self) -> bool:
-        return bool(self._redo) and not self._open
-
-    @property
     def undo_count(self) -> int:
-        return len(self._undo)
+        return len(self._undo)  # an edit under way is already on the stack
 
     @property
     def redo_count(self) -> int:
         return len(self._redo)
+
+    @property
+    def can_undo(self) -> bool:
+        return bool(self._undo)
+
+    @property
+    def can_redo(self) -> bool:
+        return bool(self._redo) and self._open is None
 
     # ------------------------------------------------------------------ recording
     @contextmanager
@@ -129,83 +163,124 @@ class EditHistory:
             yield self
         finally:
             self._depth -= 1
-            if self._depth == 0 and self._open:
+            if self._depth == 0 and self._open is not None:
                 self._close()
 
-    def _on_change(self, event=None) -> None:
-        if self._restoring or self._layer() is None:
+    @contextmanager
+    def paused(self):
+        """Do not record what is done inside (an :class:`Action` changing the layers itself)."""
+        self._finish_open_edit()  # an edit made just before is a step of its own
+        self._paused += 1
+        try:
+            yield self
+        finally:
+            self._paused -= 1
+            if not self._paused:
+                self._rebase()
+
+    def record(self, action: Action, *, frame: int | None = None) -> None:
+        """Add an :class:`Action` just carried out (under :meth:`paused`) as a step.
+
+        ``frame`` is the frame to go to when it is undone or redone (default: the one shown).
+        """
+        self._finish_open_edit()
+        self._undo.append(_Step(self._current_frame() if frame is None else frame, action=action))
+        self._redo.clear()
+        self._trim()
+
+    def _on_change(self, layer: Points) -> None:
+        if self._paused or layer not in self._baselines:
             return
-        if not self._open:
-            self._open_step()
+        if self._open is None:
+            self._open = _Step(self._current_frame())
+            self._undo.append(self._open)
+        ref = weakref.ref(layer)
+        if ref not in self._open.states:
+            self._open.states[ref] = self._baselines[layer]
         if self._depth == 0 and not self._close_scheduled:
             self._close_scheduled = True
             QTimer.singleShot(0, self._scheduled_close)
 
-    def _open_step(self) -> None:
-        self._open = True
-        self._undo.append(_Step(self._baseline, self._current_frame()))
-        self._trim()
-
     def _scheduled_close(self) -> None:
         self._close_scheduled = False
-        if self._open and self._depth == 0:
+        if self._open is not None and self._depth == 0:
             self._close()
 
     def _close(self) -> None:
-        layer = self._layer()
-        self._open = False
-        if layer is None:
+        step, self._open = self._open, None
+        for ref in list(step.states):
+            layer = ref()
+            if layer is None:
+                del step.states[ref]
+                continue
+            state = _State.of(layer)
+            if state.same_as(self._baselines[layer]):  # changed and changed back
+                del step.states[ref]
+            else:
+                self._baselines[layer] = state
+        if not step.states:
+            self._undo.remove(step)
             return
-        state = _State.of(layer)
-        if state.same_as(self._baseline):  # nothing changed after all
-            self._undo.pop()
-            return
-        self._baseline = state
         self._redo.clear()
+        self._trim()
+
+    def _finish_open_edit(self) -> None:
+        if self._open is not None and self._depth == 0:
+            self._close()
+
+    def _rebase(self) -> None:
+        for layer in list(self._baselines):
+            self._baselines[layer] = _State.of(layer)
 
     def _trim(self) -> None:
         while len(self._undo) > MAX_STEPS:
             self._undo.pop(0)
-        total = sum(step.state.nbytes for step in self._undo)
+        total = sum(step.nbytes for step in self._undo)
         while len(self._undo) > 1 and total > MAX_BYTES:
-            total -= self._undo.pop(0).state.nbytes
+            total -= self._undo.pop(0).nbytes
 
     # ------------------------------------------------------------------ undo / redo
     def undo(self) -> bool:
         """Go back one step; False when there is nothing to undo."""
-        if self._open and self._depth == 0:
-            self._close()  # an edit made in this event-loop turn is undone at once
-        if self._depth or not self._undo:
-            return False
-        step = self._undo.pop()
-        self._redo.append(_Step(self._baseline, step.frame))
-        self._restore(step)
-        return True
+        self._finish_open_edit()  # an edit made in this event-loop turn is undone at once
+        return self._step(self._undo, self._redo, forward=False)
 
     def redo(self) -> bool:
         """Go forward one step; False when there is nothing to redo."""
-        if self._open or self._depth or not self._redo:
+        if self._open is not None:
             return False
-        step = self._redo.pop()
-        self._undo.append(_Step(self._baseline, step.frame))
-        self._restore(step)
-        return True
+        return self._step(self._redo, self._undo, forward=True)
 
-    def _restore(self, step: _Step) -> None:
-        layer = self._layer()
-        if layer is None:
-            return
-        self._restoring = True
-        try:
-            layer.selected_data = set()
-            layer.data = step.state.data.copy()
-            # after the data: napari resets the features when the data is set
-            layer.features = step.state.features.copy()
-            layer.refresh_colors(update_color_mapping=False)
-        finally:
-            self._restoring = False
-        self._baseline = _State.of(layer)
+    def _step(self, source: list[_Step], target: list[_Step], *, forward: bool) -> bool:
+        if self._depth:
+            return False
+        while source and not source[-1].is_live():  # every layer it changed is gone
+            source.pop()
+        if not source:
+            return False
+        step = source.pop()
+        with self.paused():
+            if step.action is None:
+                back = _Step(step.frame)
+                for ref, state in step.states.items():
+                    layer = ref()
+                    if layer is not None:
+                        back.states[ref] = self._baselines[layer]
+                        _restore(layer, state)
+                target.append(back)
+            else:
+                try:
+                    if forward:
+                        step.action.redo()
+                    else:
+                        step.action.undo()
+                except Exception:
+                    logger.exception("Could not %s %r", "redo" if forward else "undo", step.action)
+                    source.append(step)
+                    return False
+                target.append(step)
         self._go_to(step.frame)
+        return True
 
     # ------------------------------------------------------------------ frames
     def _current_frame(self) -> int | None:
@@ -223,3 +298,11 @@ class EditHistory:
             viewer.dims.set_current_step(0, frame)
         except Exception:
             logger.debug("Could not go to frame %s after undo/redo", frame, exc_info=True)
+
+
+def _restore(layer: Points, state: _State) -> None:
+    layer.selected_data = set()
+    layer.data = state.data.copy()
+    # after the data: napari resets the features when the data is set
+    layer.features = state.features.copy()
+    layer.refresh_colors(update_color_mapping=False)

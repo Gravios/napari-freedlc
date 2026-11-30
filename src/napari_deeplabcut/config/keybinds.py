@@ -60,6 +60,7 @@ class ShortcutAction(Enum):
     UNDO = auto()
     REDO = auto()
     CLEAR_SELECTION = auto()
+    REMOVE_FRAME = auto()
 
 
 # ----------------------------------------
@@ -294,6 +295,25 @@ def _clear_selection(ctx: BindingContext):
     return callback
 
 
+def _remove_frame(ctx: BindingContext):
+    """Delete the frame on screen from a workspace video's annotation set; elsewhere, the selected points."""
+
+    def callback(layer):
+        from napari_deeplabcut.ui.frame_removal import remove_current_frame
+
+        manager = getattr(ctx.controls, "layer_manager", None)
+        removed = remove_current_frame(
+            ctx.viewer,
+            layer,
+            parent=ctx.controls,
+            on_frames_changed=getattr(manager, "image_frames_changed", None),
+        )
+        if not removed:
+            layer.remove_selected()  # napari's Delete
+
+    return callback
+
+
 def _label_frame_with_fdlc(ctx: BindingContext):
     """Keypoint controls' Label frame with fdlc, for a FreeDLC workspace video's layers."""
 
@@ -356,6 +376,17 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         group="Annotation",
         scope="points-layer",
         overwrite=True,
+    ),
+    ShortcutSpec(
+        keys=("Delete",),
+        id="annotation.remove_frame",
+        action=ShortcutAction.REMOVE_FRAME,
+        get_callback=_remove_frame,
+        description="Delete the frame on screen from the annotation frames",
+        group="Annotation",
+        scope="points-layer",
+        overwrite=True,
+        when="FreeDLC workspace videos (elsewhere: delete the selected points)",
     ),
     ShortcutSpec(
         keys=("F",),
