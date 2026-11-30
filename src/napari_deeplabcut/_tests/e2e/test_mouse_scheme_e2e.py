@@ -34,6 +34,26 @@ def _event(kind, position, button, modifiers):
     return ReadOnlyWrapper(event, exceptions=("handled",))
 
 
+def _hover(position):
+    """A mouse move with no button pressed."""
+    event = _event("mouse_move", position, None, ())
+    event.__wrapped__.is_dragging = False
+    event.__wrapped__.buttons = []
+    return event
+
+
+def _press(layer, key):
+    """Press ``key`` with ``layer`` active, as napari dispatches it to the layer's keymap."""
+    from napari.utils.key_bindings import coerce_keybinding
+
+    binding = coerce_keybinding(key)
+    callback = next(cb for kb, cb in layer.keymap.items() if coerce_keybinding(kb) == binding)
+    result = callback(layer)
+    if hasattr(result, "__next__"):  # a generator binding runs until the key is released
+        for _ in result:
+            pass
+
+
 def _mouse(layer, button, start, end=None, modifiers=()):
     """Press at ``start`` (frame, y, x), drag to ``end`` in a few steps, release."""
     layer = unwrap(layer)
@@ -73,21 +93,53 @@ def test_a_keypoint_layer_is_labeled_in_the_scheme_only(viewer, labeled):
     assert not controls.delete_button.isHidden()
 
 
-def test_left_click_adds_the_current_keypoint_or_selects_a_marker(viewer, labeled):
+def test_alt_click_adds_the_current_keypoint_even_on_a_marker(viewer, labeled):
     layer, store = labeled
     viewer.dims.set_current_step(0, 2)  # an unlabeled frame
-    store.current_keypoint = keypoints.Keypoint("paw", "")
-    _mouse(layer, LEFT, (2, 30.0, 40.0))
+    store.current_keypoint = keypoints.Keypoint("snout", "")
+    _mouse(layer, LEFT, (2, 30.0, 40.0), modifiers=["Alt"])
     assert len(layer.data) == 4 and tuple(layer.data[-1]) == (2, 30.0, 40.0)
+    assert layer.properties["label"][-1] == "snout"
+    store.current_keypoint = keypoints.Keypoint("paw", "")
+    _mouse(layer, LEFT, (2, 30.0, 40.0), modifiers=["Alt"])  # on the snout: added all the same
+    assert len(layer.data) == 5 and tuple(layer.data[-1]) == (2, 30.0, 40.0)
     assert layer.properties["label"][-1] == "paw"
+    _mouse(layer, LEFT, (2, 30.0, 40.0), (2, 10.0, 10.0), modifiers=["Alt"])  # an Alt drag does nothing
+    assert len(layer.data) == 5
 
-    viewer.dims.set_current_step(0, 0)
+
+def test_left_click_selects_a_marker_and_elsewhere_clears_the_selection(labeled):
+    layer, _ = labeled
     paw, index = _position_of(layer, "paw")
-    _mouse(layer, LEFT, (0, *paw[1:]))  # frame 0's paw: selected, nothing added
-    assert len(layer.data) == 4 and layer.selected_data == {index}
+    _mouse(layer, LEFT, paw)
+    assert len(layer.data) == 3 and layer.selected_data == {index}  # selected, nothing added
     tail, tail_index = _position_of(layer, "tail")
-    _mouse(layer, LEFT, (0, *tail[1:]), modifiers=["Shift"])
+    _mouse(layer, LEFT, tail, modifiers=["Shift"])
     assert layer.selected_data == {index, tail_index}
+    _mouse(layer, LEFT, (0, 40.0, 60.0), modifiers=["Shift"])  # Shift keeps the selection
+    assert layer.selected_data == {index, tail_index}
+    _mouse(layer, LEFT, (0, 40.0, 60.0))
+    assert len(layer.data) == 3 and not layer.selected_data
+
+
+def test_escape_clears_the_selection(labeled):
+    layer, _ = labeled
+    layer.selected_data = {0, 1}
+    _press(layer, "Escape")
+    assert not layer.selected_data
+
+
+def test_the_marker_under_the_cursor_is_highlighted(labeled):
+    layer, _ = labeled
+    paw, index = _position_of(layer, "paw")
+    mouse_move_callbacks(layer, _hover(paw))
+    shown = list(np.asarray(layer._indices_view))
+    assert layer._value == index and shown.index(index) in layer._highlight_index
+    mouse_move_callbacks(layer, _hover((0, 40.0, 60.0)))
+    assert layer._value is None and not layer._highlight_index
+    layer.selected_data = {0}  # the selection stays highlighted beside the hovered marker
+    mouse_move_callbacks(layer, _hover(paw))
+    assert set(layer._highlight_index) == {shown.index(0), shown.index(index)}
 
 
 def test_left_drag_selects_with_a_box(labeled):
@@ -120,7 +172,7 @@ def test_middle_click_deletes_a_marker_and_takes_its_keypoint(labeled):
     _mouse(layer, MIDDLE, tail)
     assert "tail" not in set(layer.properties["label"]) and len(layer.data) == 2
     assert store.current_keypoint.label == "tail"
-    _mouse(layer, LEFT, (0, 25.0, 50.0))  # placed again where clicked
+    _mouse(layer, LEFT, (0, 25.0, 50.0), modifiers=["Alt"])  # placed again where clicked
     assert layer.properties["label"][-1] == "tail"
     assert set(layer.properties["label"]) == set(BODYPARTS)
 

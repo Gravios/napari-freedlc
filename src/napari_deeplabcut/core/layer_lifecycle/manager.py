@@ -16,6 +16,7 @@ from qtpy.QtCore import QObject
 from ...config.keybinds import install_points_layer_keybindings, install_viewer_keybindings
 from ...config.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
 from ...core import keypoints
+from ...core.edit_history import install_edit_history
 from ...core.io import is_video
 from ...core.layer_versioning import mark_layer_presentation_changed
 from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes
@@ -1196,6 +1197,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
         if not resources.keybindings_installed:
             install_points_layer_keybindings(layer, controls, store, self.viewer)
+            install_edit_history(layer, viewer=self.viewer)
             install_mouse_scheme(layer, viewer=self.viewer, store=store)
             if not self.viewer_keybinds_installed:
                 install_viewer_keybindings(self.viewer)

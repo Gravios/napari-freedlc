@@ -49,10 +49,13 @@ Differences from upstream:
   range instead of taking its first entries, which were nearly identical;
 - holding **N** shows the marker names;
 - keypoint layers are labeled with one mouse scheme instead of napari's modes:
-  left click adds, left drag selects with a box, right drag moves, middle click
-  deletes and makes that keypoint the one to place next, Ctrl + left drag pans
-  (`ui/mouse_scheme.py`; see *Tools and shortcuts*). napari's add, select and
-  transform modes are not used on keypoint layers;
+  Alt + left click adds, left click selects (or clears the selection), left drag
+  selects with a box, right drag moves, middle click deletes and makes that keypoint
+  the one to place next, Ctrl + left drag pans (`ui/mouse_scheme.py`; see *Tools and
+  shortcuts*). napari's add, select and transform modes are not used on keypoint
+  layers;
+- edits of a keypoint layer can be undone and redone (`Ctrl+Z`, `Ctrl+Shift+Z`;
+  `core/edit_history.py`);
 - events go through a per-viewer bus of typed events (`napari_deeplabcut/events`):
   one adapter listens to napari, and widgets subscribe with lifetimes tied to
   themselves (see [ROADMAP.md](ROADMAP.md));
@@ -182,16 +185,32 @@ A keypoint layer is labeled without switching modes:
 
 | Mouse | Does |
 |---|---|
-| left click | add the current keypoint (the labeling mode, `M`, applies) |
+| `Alt` + left click | add the current keypoint there, on top of a marker too (the labeling mode, `M`, applies) |
 | left click on a marker | select it; with `Shift`, add it to or take it out of the selection |
+| left click elsewhere | clear the selection (as `Escape` does) |
 | left drag | selection box: select the markers in it (with `Shift`: add them) |
 | right drag on a marker | move it, or the whole selection when it is selected |
-| middle click on a marker | delete it and make its keypoint the current one: the next left click places it again |
+| middle click on a marker | delete it and make its keypoint the current one: the next `Alt` + click places it again |
 | `Ctrl` + left drag | pan |
 | scroll wheel | zoom |
 
-On macOS either `Ctrl` or `Cmd` pans. napari's mode keys (`2`/`3`/`4`/`5`) and mode
-buttons do nothing on keypoint layers: the layer stays in this scheme.
+The marker under the cursor is highlighted, so it is clear which one a click, drag
+or middle click will take. On macOS either `Ctrl` or `Cmd` pans, and `Alt` is
+`Option`. napari's mode keys (`2`/`3`/`4`/`5`) and mode buttons do nothing on
+keypoint layers: the layer stays in this scheme.
+
+> [!NOTE]
+> Some Linux desktops (Xfce, Cinnamon, MATE) move windows on `Alt` + drag and keep
+> `Alt` + clicks from reaching napari. If `Alt` + click adds nothing, set the window
+> manager's move modifier to `Super` in its settings.
+
+Each edit of a keypoint layer -- an added keypoint, a drag, a deletion, a paste --
+is a step of the layer's history: `Ctrl+Z` undoes it, `Ctrl+Shift+Z` redoes it, and
+both go to the frame the edit was made on. Selecting is not an edit. The history
+keeps the last 200 steps.
+
+- `Ctrl+Z` / `Ctrl+Shift+Z`: undo / redo
+- `Escape`: clear the selection
 
 - `Ctrl+A`: select all markers of the layer (`Shift+A`: add the frame's markers to the selection)
 - `M`: cycle through sequential, quick, and cycle annotation modes

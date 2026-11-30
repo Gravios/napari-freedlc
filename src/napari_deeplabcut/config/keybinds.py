@@ -57,6 +57,9 @@ class ShortcutAction(Enum):
     NEXT_FRAME = auto()
     PREV_FRAME = auto()
     SHOW_NAMES_WHILE_HELD = auto()
+    UNDO = auto()
+    REDO = auto()
+    CLEAR_SELECTION = auto()
 
 
 # ----------------------------------------
@@ -259,6 +262,38 @@ def _jump_unlabeled_frame(ctx: BindingContext):
     return ctx.store._find_first_unlabeled_frame
 
 
+def _step_history(ctx: BindingContext, *, redo: bool):
+    """Undo or redo the active keypoint layer's last edit (core/edit_history.py)."""
+    from napari_deeplabcut.core.edit_history import history_of
+
+    def callback(layer):
+        history = history_of(layer)
+        if history is None:
+            return
+        done = history.redo() if redo else history.undo()
+        if ctx.viewer is not None:
+            left = history.redo_count if redo else history.undo_count
+            word = "Redo" if redo else "Undo"
+            ctx.viewer.status = f"{word}: {left} more" if done else f"Nothing to {word.lower()}"
+
+    return callback
+
+
+def _undo(ctx: BindingContext):
+    return _step_history(ctx, redo=False)
+
+
+def _redo(ctx: BindingContext):
+    return _step_history(ctx, redo=True)
+
+
+def _clear_selection(ctx: BindingContext):
+    def callback(layer):
+        layer.selected_data = set()
+
+    return callback
+
+
 def _label_frame_with_fdlc(ctx: BindingContext):
     """Keypoint controls' Label frame with fdlc, for a FreeDLC workspace video's layers."""
 
@@ -291,6 +326,36 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         group="Annotation",
         scope="points-layer",
         when="FreeDLC workspace videos",
+    ),
+    ShortcutSpec(
+        keys=("Ctrl+Z",),
+        id="edit.undo",
+        action=ShortcutAction.UNDO,
+        get_callback=_undo,
+        description="Undo the last edit of the layer",
+        group="Annotation",
+        scope="points-layer",
+        overwrite=True,
+    ),
+    ShortcutSpec(
+        keys=("Ctrl+Shift+Z",),
+        id="edit.redo",
+        action=ShortcutAction.REDO,
+        get_callback=_redo,
+        description="Redo",
+        group="Annotation",
+        scope="points-layer",
+        overwrite=True,
+    ),
+    ShortcutSpec(
+        keys=("Escape",),
+        id="edit.clear_selection",
+        action=ShortcutAction.CLEAR_SELECTION,
+        get_callback=_clear_selection,
+        description="Clear the selection",
+        group="Annotation",
+        scope="points-layer",
+        overwrite=True,
     ),
     ShortcutSpec(
         keys=("F",),

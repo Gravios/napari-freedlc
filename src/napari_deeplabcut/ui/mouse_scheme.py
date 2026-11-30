@@ -3,16 +3,22 @@
 A keypoint layer is labeled in one state:
 
 ==========================  ======================================================
-left click                  add the current keypoint (labeling mode applies)
+Alt + left click            add the current keypoint there, on a marker too
+                            (the labeling mode applies)
 left click on a marker      select it (with Shift: add it to / take it out of the
                             selection)
+left click elsewhere        clear the selection (as Escape does)
 left drag                   selection box: select the markers in it (Shift: add)
 right drag on a marker      move it -- or the whole selection, if it is selected
 middle click on a marker    delete it, and make its bodypart (and individual) the
-                            current keypoint, to place it again with a left click
+                            current keypoint, to place it again with Alt + click
 Ctrl + left drag            pan (Ctrl or Cmd on macOS)
 scroll wheel                zoom
 ==========================  ======================================================
+
+The marker under the cursor is highlighted, so it is clear which one a click, drag
+or middle click will take. A drag is one step of the layer's edit history
+(:mod:`napari_deeplabcut.core.edit_history`).
 
 Underneath, the layer is in napari's pan/zoom mode with mouse panning off (napari
 pans on any left drag in that mode, and zooms on a right drag) and wheel zooming on;
@@ -32,6 +38,7 @@ from __future__ import annotations
 import logging
 import weakref
 from collections.abc import Callable
+from contextlib import nullcontext
 
 import numpy as np
 from napari.layers import Points
@@ -43,6 +50,7 @@ from napari.layers.points._points_mouse_bindings import (
     _update_drag_vectors_from_event,
 )
 
+from napari_deeplabcut.core.edit_history import history_of
 from napari_deeplabcut.events import event_bus
 
 logger = logging.getLogger(__name__)
@@ -54,6 +62,8 @@ SCHEME_MODE = "pan_zoom"
 _CURSOR = "crosshair"
 #: Ctrl; on macOS Qt reports Cmd as Control and the Ctrl key as Meta, so either pans
 _PAN_MODIFIERS = frozenset({"Control", "Meta"})
+#: Alt (Option on macOS) adds a keypoint
+_ADD_MODIFIER = "Alt"
 
 _installed: weakref.WeakSet = weakref.WeakSet()
 
@@ -81,8 +91,41 @@ def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
     viewer_ref = weakref.ref(viewer)
     store_ref = weakref.ref(store) if store is not None else (lambda: None)
     layer.mouse_drag_callbacks.append(_drag_callback(viewer_ref, store_ref))
+    layer.mouse_move_callbacks.append(_hover)
+    _highlight_hovered_marker(layer)
     event_bus(viewer).subscribe_layer(layer, ("mode",), lambda event: _keep_scheme(event.layer), owner=layer)
     _keep_scheme(layer)
+
+
+def _hover(layer: Points, event) -> None:
+    """Note the marker under the cursor, for the highlight."""
+    if str(layer.mode) != SCHEME_MODE or event.is_dragging:
+        return
+    marker = _marker_at(layer, event)
+    if marker != layer._value:
+        layer._value = marker
+        layer._set_highlight()
+
+
+def _highlight_hovered_marker(layer: Points) -> None:
+    """Have napari's highlight include the marker under the cursor, which it does only in select mode."""
+    native = layer._set_highlight
+
+    def set_highlight(force: bool = False) -> None:
+        native(force=force)
+        hovered = layer._value
+        if hovered is None or layer._is_selecting or not layer._highlight_visible:
+            return
+        if str(layer.mode) != SCHEME_MODE:
+            return
+        shown = np.asarray(layer._indices_view)
+        positions = np.flatnonzero(shown == hovered)
+        if not positions.size or int(positions[0]) in layer._highlight_index:
+            return
+        layer._highlight_index = sorted([*layer._highlight_index, int(positions[0])])
+        layer.events.highlight()
+
+    layer._set_highlight = set_highlight
 
 
 def _drag_callback(viewer_ref: Callable, store_ref: Callable):
@@ -93,7 +136,7 @@ def _drag_callback(viewer_ref: Callable, store_ref: Callable):
         if button == 1 and modifiers & _PAN_MODIFIERS:
             yield from _pan(viewer_ref(), event)
         elif button == 1:
-            yield from _left(layer, event, toggle="Shift" in modifiers)
+            yield from _left(layer, event, toggle="Shift" in modifiers, add=_ADD_MODIFIER in modifiers)
         elif button == 2:
             yield from _move(layer, event)
         elif button == 3:
@@ -113,15 +156,15 @@ def _drags(event, start: np.ndarray) -> bool:
     return np.linalg.norm(np.asarray(event.pos) - start) >= DRAG_DIST_THRESHOLD
 
 
-def _left(layer: Points, event, *, toggle: bool):
-    """Click: add (empty spot) or select (marker); drag: selection box."""
+def _left(layer: Points, event, *, toggle: bool, add: bool):
+    """Click: select a marker or clear the selection; with Alt, add; drag: selection box."""
     start = np.asarray(event.pos)
     marker = _marker_at(layer, event)
     corner = layer.world_to_data(event.position)
     yield
     boxing = False
     while event.type == "mouse_move":
-        boxing = boxing or _drags(event, start)
+        boxing = boxing or (not add and _drags(event, start))
         if boxing:
             displayed = layer._slice_input.displayed
             coordinates = layer.world_to_data(event.position)
@@ -137,11 +180,15 @@ def _left(layer: Points, event, *, toggle: bool):
         _select_points_from_drag(layer=layer, modify_selection=toggle, n_display=len(event.dims_displayed))
         layer._drag_box = layer._drag_normal = layer._drag_up = None
         layer._set_highlight(force=True)
+    elif add:
+        if not _drags(event, start):  # an Alt drag does nothing
+            layer.add(layer.world_to_data(event.position))
     elif marker is not None:
         layer.selected_data = _toggle_selected(layer.selected_data, marker) if toggle else {marker}
         layer._set_highlight()
     elif not toggle:
-        layer.add(layer.world_to_data(event.position))
+        layer.selected_data = set()
+        layer._set_highlight()
 
 
 def _move(layer: Points, event):
@@ -158,23 +205,25 @@ def _move(layer: Points, event):
         layer._set_highlight()
     indices = set(layer.selected_data)
     layer._set_drag_start(indices, layer.world_to_data(event.position))
-    yield
-    moving = False
-    coordinates = None
-    while event.type == "mouse_move":
-        coordinates = layer.world_to_data(event.position)
-        if not moving:  # tell listeners once that a move starts; they hear the end below
-            layer.events.data(
-                value=layer.data, action=ActionType.CHANGING, data_indices=tuple(indices), vertex_indices=((),)
-            )
-            moving = True
-        with layer.events.data.blocker():
-            layer._move(indices, coordinates)
-        event.handled = True
+    history = history_of(layer)
+    with history.transaction() if history is not None else nullcontext():
         yield
-    if moving:
-        layer._move(indices, coordinates)
-    layer._drag_start = None
+        moving = False
+        coordinates = None
+        while event.type == "mouse_move":
+            coordinates = layer.world_to_data(event.position)
+            if not moving:  # tell listeners once that a move starts; they hear the end below
+                layer.events.data(
+                    value=layer.data, action=ActionType.CHANGING, data_indices=tuple(indices), vertex_indices=((),)
+                )
+                moving = True
+            with layer.events.data.blocker():
+                layer._move(indices, coordinates)
+            event.handled = True
+            yield
+        if moving:
+            layer._move(indices, coordinates)
+        layer._drag_start = None
 
 
 def _delete(layer: Points, event, store):
