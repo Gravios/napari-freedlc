@@ -118,6 +118,7 @@ from .ui.cropping import (
 )
 from .ui.debug_window import DebugTextWindow, make_issue_report_provider
 from .ui.dialogs import Shortcuts, Tutorial
+from .ui.fdlc_panel import FdlcPanel
 from .ui.input_prefs_dialog import InputPreferencesDialog
 from .ui.labels_and_dropdown import (
     DropdownMenu,
@@ -209,6 +210,9 @@ class KeypointControls(ViewerSingletonWidget):
         self._load_superkeypoints_action = None
         help_buttons = self._form_help_buttons()
         self._layout.addLayout(help_buttons)
+        # a FreeDLC workspace video: label the frame on screen with the project's model
+        self.fdlc_panel = FdlcPanel(self.viewer, parent=self)
+        self._layout.addWidget(self.fdlc_panel)
 
         grid = QGridLayout()
 

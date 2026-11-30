@@ -32,6 +32,10 @@ Differences from upstream:
   proposals layer accepts them into the labels and drops the frames labeled then
   from `proposals.parquet` (`core/workspace_annotations.py`). `fdlc annotate`
   extracts frames and opens the same folder;
+- for a workspace video, **Label frame with fdlc** in Keypoint controls runs
+  FreeDLC's latest model on the frame on screen (`fdlc propose`, in the background)
+  and adds its markers to the proposals layer, to correct and accept
+  (`ui/fdlc_panel.py`);
 - it reads a workspace `project.toml` for the keypoint schema
   (`core/workspace_config.py`), including its `[display]` table. `project.toml` on
   its own names no video, so a layer opened from it alone is refused on save;

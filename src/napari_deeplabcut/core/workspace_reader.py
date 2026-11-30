@@ -30,7 +30,7 @@ from napari_deeplabcut.core.workspace_config import workspace_config_as_dict
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["read_workspace_annotation", "workspace_project_context"]
+__all__ = ["read_workspace_annotation", "read_proposals_layer", "workspace_project_context"]
 
 
 def workspace_project_context(annotation: WorkspaceAnnotation) -> DLCProjectContext:
@@ -64,7 +64,7 @@ def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
     if not frames:
         raise OSError(
             f"{annotation.frames_dir} holds no frames: extract some with "
-            f"`fdlc extract-frames {annotation.video_id} --project {annotation.root}`"
+            f"`fdlc extract {annotation.video_id} --project {annotation.root}`"
         )
     ctx = workspace_project_context(annotation)
     images = read_images(
@@ -77,31 +77,40 @@ def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
     )
 
     config = workspace_config_as_dict(annotation.manifest)
-    scorer = config["scorer"]
     if annotation.labels.is_file():
         labels = read_long(annotation.labels, space=read_labels_space(annotation))
     else:
         labels = _empty_long()
-    layers = [*images, _points_layer(annotation, labels, config, kind=AnnotationKind.GT, scorer=scorer)]
-
-    if annotation.proposals.is_file():
-        proposals = read_long(annotation.proposals)  # always in original pixels
-        layer = _points_layer(annotation, proposals, config, kind=AnnotationKind.MACHINE, scorer=scorer)
-        # saving the proposals accepts them: they merge into the labels
-        layer[1]["metadata"]["save_target"] = build_io_provenance_dict(
-            project_root=str(annotation.dir),
-            source_relpath_posix=LABELS_FILE,
-            kind=AnnotationKind.GT,
-            dataset_key="df_with_missing",  # an h5 key; unused for parquet, kept as the h5 reader sets it
-            scorer=scorer,
-        )
-        layers.append(layer)
+    layers = [*images, _points_layer(annotation, labels, config, kind=AnnotationKind.GT)]
+    proposals = read_proposals_layer(annotation, config=config)
+    if proposals is not None:
+        layers.append(proposals)
     return layers
 
 
-def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: AnnotationKind, scorer: str):
+def read_proposals_layer(annotation: WorkspaceAnnotation, *, config: dict | None = None):
+    """The proposals layer of ``annotation`` (None when it has no ``proposals.parquet``).
+
+    Its save target is preset to ``labels.parquet``: saving the proposals accepts them.
+    """
+    if not annotation.proposals.is_file():
+        return None
+    config = config or workspace_config_as_dict(annotation.manifest)
+    proposals = read_long(annotation.proposals)  # always in original pixels
+    layer = _points_layer(annotation, proposals, config, kind=AnnotationKind.MACHINE)
+    layer[1]["metadata"]["save_target"] = build_io_provenance_dict(
+        project_root=str(annotation.dir),
+        source_relpath_posix=LABELS_FILE,
+        kind=AnnotationKind.GT,
+        dataset_key="df_with_missing",  # an h5 key; unused for parquet, kept as the h5 reader sets it
+        scorer=config["scorer"],
+    )
+    return layer
+
+
+def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: AnnotationKind):
     machine = kind is AnnotationKind.MACHINE
-    wide = long_to_wide(long, config, annotation, scorer=scorer, likelihood=machine)
+    wide = long_to_wide(long, config, annotation, scorer=config["scorer"], likelihood=machine)
     source = annotation.proposals if machine else annotation.labels
     name = f"{annotation.video_id} {'proposals' if machine else 'labels'}"
     data, props, layer_type = points_layer_from_table(wide, file=source, config=config, kind=kind, name=name)
