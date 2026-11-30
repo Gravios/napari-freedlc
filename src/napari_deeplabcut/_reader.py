@@ -25,7 +25,9 @@ from napari_deeplabcut.core.project_paths import (
     looks_like_dlc_labeled_folder,
     session_key_from_project_context,
 )
+from napari_deeplabcut.core.workspace_annotations import find_workspace_annotation, is_workspace_table
 from napari_deeplabcut.core.workspace_config import is_workspace_manifest
+from napari_deeplabcut.core.workspace_reader import read_workspace_annotation
 
 logger = logging.getLogger(__name__)
 
@@ -110,9 +112,25 @@ def _filter_extensions(image_paths, valid_extensions=SUPPORTED_IMAGES) -> list[P
     return [Path(p) for p in image_paths if Path(p).suffix.lower() in valid_extensions]
 
 
+def get_workspace_table_reader(path):
+    """A FreeDLC workspace video's ``labels.parquet`` or ``proposals.parquet``: open its whole folder."""
+    if isinstance(path, list):
+        path = path[0]
+    if not is_workspace_table(path):
+        return None
+    maybe_install_keypoint_controls_autostart()
+    annotation = find_workspace_annotation(path)
+    return lambda _: read_workspace_annotation(annotation)
+
+
 def get_folder_parser(path):
     if not path or not Path(path).is_dir():
         return None
+    # a FreeDLC workspace video's annotation folder (or its frames folder)
+    annotation = find_workspace_annotation(path)
+    if annotation is not None:
+        maybe_install_keypoint_controls_autostart()
+        return lambda _: read_workspace_annotation(annotation)
     if not looks_like_dlc_labeled_folder(path):
         # TODO: @C-Achard raise explaining why it is not considered a DLC-labeled folder
         # e.g. no h5 files, no labeled-data in path, etc.

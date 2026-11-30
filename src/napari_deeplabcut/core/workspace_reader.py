@@ -1,0 +1,109 @@
+"""Open a FreeDLC workspace video's annotation folder as napari layers.
+
+The layers are the ones a ``labeled-data`` folder gives (see
+:mod:`napari_deeplabcut.core.workspace_annotations` for the files):
+
+* the original-resolution frames, as an image layer;
+* the labels (``labels.parquet``, in original pixels), as a ground-truth Points layer
+  that saves back to ``labels.parquet``; empty, ready to label, when there are none yet;
+* the proposals (``proposals.parquet``), when there are any, as a machine Points layer.
+  Saving it merges its markers into the labels -- its save target is preset to
+  ``labels.parquet`` -- and the images labeled then are dropped from the proposals.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from napari_deeplabcut.config.models import AnnotationKind, DLCProjectContext
+from napari_deeplabcut.core.io import points_layer_from_table, read_images
+from napari_deeplabcut.core.metadata import build_io_provenance_dict
+from napari_deeplabcut.core.project_paths import session_key_from_project_context
+from napari_deeplabcut.core.workspace_annotations import (
+    LABELS_FILE,
+    WorkspaceAnnotation,
+    long_to_wide,
+    read_labels_space,
+    read_long,
+)
+from napari_deeplabcut.core.workspace_config import workspace_config_as_dict
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["read_workspace_annotation", "workspace_project_context"]
+
+
+def workspace_project_context(annotation: WorkspaceAnnotation) -> DLCProjectContext:
+    """The session context of a workspace video: its project, and its frames as the dataset."""
+    return DLCProjectContext(
+        project_root=annotation.root,
+        config_path=annotation.manifest,
+        dataset_folder=annotation.frames_dir,
+    )
+
+
+def _empty_long():
+    import pandas as pd
+
+    return pd.DataFrame(
+        {
+            c: pd.Series(dtype=t)
+            for c, t in (("image", str), ("individual", str), ("bodypart", str), ("x", float), ("y", float))
+        }
+    )
+
+
+def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
+    """The image, labels and (if any) proposals layers of ``annotation``.
+
+    Raises:
+        OSError: if the video has no extracted frames.
+        ValueError: if the labels cannot be put in original pixels.
+    """
+    frames = annotation.frames()
+    if not frames:
+        raise OSError(
+            f"{annotation.frames_dir} holds no frames: extract some with "
+            f"`fdlc extract-frames {annotation.video_id} --project {annotation.root}`"
+        )
+    ctx = workspace_project_context(annotation)
+    images = read_images(
+        frames,
+        dlc_meta={
+            "session_role": "image",
+            "project_context": ctx.model_dump(mode="python", exclude_none=True),
+            "session_key": session_key_from_project_context(ctx),
+        },
+    )
+
+    config = workspace_config_as_dict(annotation.manifest)
+    scorer = config["scorer"]
+    if annotation.labels.is_file():
+        labels = read_long(annotation.labels, space=read_labels_space(annotation))
+    else:
+        labels = _empty_long()
+    layers = [*images, _points_layer(annotation, labels, config, kind=AnnotationKind.GT, scorer=scorer)]
+
+    if annotation.proposals.is_file():
+        proposals = read_long(annotation.proposals)  # always in original pixels
+        layer = _points_layer(annotation, proposals, config, kind=AnnotationKind.MACHINE, scorer=scorer)
+        # saving the proposals accepts them: they merge into the labels
+        layer[1]["metadata"]["save_target"] = build_io_provenance_dict(
+            project_root=str(annotation.dir),
+            source_relpath_posix=LABELS_FILE,
+            kind=AnnotationKind.GT,
+            dataset_key="df_with_missing",  # an h5 key; unused for parquet, kept as the h5 reader sets it
+            scorer=scorer,
+        )
+        layers.append(layer)
+    return layers
+
+
+def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: AnnotationKind, scorer: str):
+    machine = kind is AnnotationKind.MACHINE
+    wide = long_to_wide(long, config, annotation, scorer=scorer, likelihood=machine)
+    source = annotation.proposals if machine else annotation.labels
+    name = f"{annotation.video_id} {'proposals' if machine else 'labels'}"
+    data, props, layer_type = points_layer_from_table(wide, file=source, config=config, kind=kind, name=name)
+    props["metadata"]["project"] = str(annotation.root)
+    return data, props, layer_type

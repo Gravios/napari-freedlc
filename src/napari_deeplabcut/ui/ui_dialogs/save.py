@@ -38,10 +38,12 @@ from ...core.provenance import (
     apply_gt_save_target,
     is_projectless_folder_association_candidate,
     requires_gt_promotion,
+    resolve_output_path_from_metadata,
     suggest_human_placeholder,
 )
 from ...core.sidecar import get_default_scorer, set_default_scorer
 from ...core.trails import safe_folder_anchor_from_points_layer
+from ...core.workspace_annotations import is_workspace_table
 from ...core.workspace_config import WORKSPACE_SAVE_MESSAGE, workspace_project_root
 from ..dialogs import (
     ProjectConfigPromptAction,
@@ -248,7 +250,9 @@ class PointsLayerSaveWorkflow:
             save_metadata = self._enrich_points_metadata_for_save(layer, base_metadata)
 
             workspace = workspace_project_root(save_metadata.get("project"))
-            if workspace is not None:
+            target = resolve_output_path_from_metadata({"metadata": save_metadata})[0]
+            if workspace is not None and not is_workspace_table(target):
+                # a workspace project's layer with no video to save into (opened from project.toml)
                 QMessageBox.warning(
                     self.parent,
                     "Cannot save into a FreeDLC workspace",

@@ -393,10 +393,13 @@ def test_compute_overwrite_report_falls_back_when_keyed_hdf_read_fails(monkeypat
         attributes={"name": "my-points-layer"},
     )
 
+    from napari_deeplabcut.core.io import FALLBACK_H5_KEYS
+
+    # the shared h5 reader: the canonical key first, then DLC's other keys
     assert result is report
     assert calls == [
         (out, "df_with_missing"),
-        (out, None),
+        (out, FALLBACK_H5_KEYS[0]),
     ]
 
 

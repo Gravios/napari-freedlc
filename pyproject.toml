@@ -25,7 +25,7 @@ classifiers = [
 # A fixed version, not setuptools-scm: the fork has no release tags, so scm reported
 # 0.1.devN and `FreeDLC[gui]` (napari-deeplabcut>=0.3.1) replaced it with the PyPI
 # release. The base sits between upstream 0.3.1.3 and 0.4.0; "+freedlc" marks the fork.
-version = "0.3.2+freedlc"
+version = "0.4.0+freedlc"
 dependencies = [
   "dask-image",
   "matplotlib>=3.5",  # backend_qtagg (Qt 6)
@@ -34,6 +34,7 @@ dependencies = [
   "numpy>=2",
   "opencv-python-headless",
   "pandas",
+  "pyarrow",  # a FreeDLC workspace's labels.parquet / proposals.parquet
   "pyside6>=6.5",  # Qt 6 only; 6.5 for single-key capture in the shortcut editor
   "pyyaml",
   "qtpy>=2.4",
@@ -42,6 +43,7 @@ dependencies = [
   "shiboken6>=6.5",
   "tables",
   "tomli; python_version < '3.11'",
+  "tomli-w",  # a FreeDLC workspace's labels.toml
 ]
 [[project.authors]]
 name = "Team DeepLabCut, led by Jessy Lauer"

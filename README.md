@@ -20,18 +20,25 @@ A napari plugin for keypoint annotation and label refinement, also used within D
 ## napari-freedlc
 
 This repository is **napari-freedlc**, the fork of napari-deeplabcut used by
-[FreeDLC](https://github.com/Gravios/FreeDLC). `fdlc annotate` opens it on a
-workspace video's full-resolution frames and reads the saved labels back; see
-FreeDLC's [workspace guide](https://github.com/Gravios/FreeDLC/blob/main/docs/workspace_cli.md).
+[FreeDLC](https://github.com/Gravios/FreeDLC); see FreeDLC's
+[workspace guide](https://github.com/Gravios/FreeDLC/blob/main/docs/workspace_cli.md).
 Differences from upstream:
 
-- it names dangling frame links instead of reporting "no images";
+- it opens a FreeDLC workspace video directly: open the video's folder,
+  `<project>/sources/annotations/<video_id>/` (or its `frames/original/`, or its
+  `labels.parquet`), and napari shows the original-resolution frames, the labels
+  and, as a layer of their own, a model's proposed markers. Saving the labels writes
+  `labels.parquet` in original pixels with a `labels.toml` saying so; saving the
+  proposals layer accepts them into the labels and drops the frames labeled then
+  from `proposals.parquet` (`core/workspace_annotations.py`). `fdlc annotate`
+  extracts frames and opens the same folder;
 - it reads a workspace `project.toml` for the keypoint schema
-  (`core/workspace_config.py`), including its `[display]` table. It cannot save
-  into a workspace: a layer opened from `project.toml` is refused on save, with a
-  pointer to `fdlc annotate` (see [ROADMAP.md](ROADMAP.md));
+  (`core/workspace_config.py`), including its `[display]` table. `project.toml` on
+  its own names no video, so a layer opened from it alone is refused on save;
+- it names dangling frame links instead of reporting "no images";
 - a marker's color and size can be set per bodypart, from `bodypart_colors` and
-  `bodypart_sizes` in the config (FreeDLC writes them from `[display]`). Colors
+  `bodypart_sizes` in the config, or the `[display.bodyparts]` table of a
+  workspace's `project.toml`. Colors
   apply when markers are colored by bodypart; multi-animal layers color by
   individual, so there only the sizes apply;
 - a colormap listing more than 32 colors (viridis, ...) is sampled across its
@@ -39,14 +46,14 @@ Differences from upstream:
 - holding **N** shows the marker names;
 - events go through a per-viewer bus of typed events (`napari_deeplabcut/events`):
   one adapter listens to napari, and widgets subscribe with lifetimes tied to
-  themselves (see [ROADMAP.md](ROADMAP.md) for the modules still to move);
+  themselves (see [ROADMAP.md](ROADMAP.md));
 - the plugin's shortcuts can be rebound (**Customize shortcuts…** in Keypoint
   controls), saved as named layouts, and shared as `.toml` files (see below);
 - it requires `numpy>=2` (as FreeDLC does), `napari<0.9`, and Qt 6 (see below).
 
 Install it from a clone. It installs under the same package name,
-`napari-deeplabcut`, as version `0.3.2+freedlc`, which satisfies the
-`napari-deeplabcut>=0.3.1` that `FreeDLC[gui]` asks for, so installing or
+`napari-deeplabcut`, as version `0.4.0+freedlc`, which satisfies the
+`napari-deeplabcut>=0.4.0` that `FreeDLC[gui]` asks for, so installing or
 re-installing FreeDLC keeps it:
 
 ```bash

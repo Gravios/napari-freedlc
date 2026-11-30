@@ -11,6 +11,9 @@ contributions:
     - id: napari-deeplabcut.get_video_reader
       python_name: napari_deeplabcut._reader:get_video_reader
       title: Open videos with napari DeepLabCut
+    - id: napari-deeplabcut.get_workspace_table_reader
+      python_name: napari_deeplabcut._reader:get_workspace_table_reader
+      title: Open a FreeDLC workspace video's labels with napari DeepLabCut
     - id: napari-deeplabcut.get_folder_parser
       python_name: napari_deeplabcut._reader:get_folder_parser
       title: Open folder with napari DeepLabCut
@@ -39,6 +42,9 @@ contributions:
     - command: napari-deeplabcut.get_config_reader
       accepts_directories: false
       filename_patterns: ['*.yaml', 'project.toml']
+    - command: napari-deeplabcut.get_workspace_table_reader
+      accepts_directories: false
+      filename_patterns: ['labels.parquet', 'proposals.parquet']
     - command: napari-deeplabcut.get_folder_parser
       accepts_directories: true
       filename_patterns: ['*']

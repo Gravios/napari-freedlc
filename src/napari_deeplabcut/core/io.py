@@ -71,6 +71,13 @@ from napari_deeplabcut.core.project_paths import (
     infer_dlc_project_from_points_meta,
 )
 from napari_deeplabcut.core.provenance import resolve_output_path_from_metadata, should_nan_clear_existing_for_save
+from napari_deeplabcut.core.workspace_annotations import (
+    find_workspace_annotation,
+    is_workspace_table,
+    read_wide,
+    wide_to_long,
+    write_labels,
+)
 from napari_deeplabcut.core.workspace_config import (
     WORKSPACE_SAVE_MESSAGE,
     is_workspace_manifest,
@@ -181,6 +188,14 @@ def _read_hdf_any_key(file: Path) -> pd.DataFrame:
     return pd.read_hdf(file)  # Let pandas guess instead
 
 
+def read_annotation_table(path: Path, *, scorer: str | None = None) -> pd.DataFrame:
+    """An existing annotation file as a wide DLC table: a DLC ``.h5``, or a FreeDLC
+    workspace ``labels.parquet``/``proposals.parquet`` (in original pixels)."""
+    if is_workspace_table(path):
+        return read_wide(path, scorer=scorer)
+    return _read_hdf_any_key(Path(path))
+
+
 def read_hdf(filename: str) -> list[LayerData]:
     layers = []
     for file in Path(filename).parent.glob(Path(filename).name):
@@ -200,8 +215,30 @@ def read_hdf_single(file: Path, *, kind: AnnotationKind | None = None) -> list[L
     - Unlabeled keypoints are omitted from Points.data
     - Empty Points layers are valid
     """
-    # temp = pd.read_hdf(str(file))
     temp = _read_hdf_any_key(file)
+    try:
+        cfg = load_config(find_nearest_config(file, max_levels=3))
+    except Exception as e:
+        logger.warning("Could not load config for %s; falling back to default colormap. Error: %s", file, e)
+        cfg = None
+    return [points_layer_from_table(temp, file=file, config=cfg, kind=kind)]
+
+
+def points_layer_from_table(
+    temp: pd.DataFrame,
+    *,
+    file: Path,
+    config: dict | None,
+    kind: AnnotationKind | None = None,
+    name: str | None = None,
+) -> LayerData:
+    """A Points layer from a wide DLC table (``scorer/[individuals]/bodyparts/coords``).
+
+    ``file`` is where the table came from: it names the layer (unless ``name``) and
+    anchors its provenance, which decides where the layer saves. ``config`` is the
+    project's config dict, for the colormap and marker styles (None for defaults).
+    ``kind`` is the annotation kind when known, else inferred from the file name.
+    """
     temp = merge_multiple_scorers(temp)
     header = DLCHeaderModel(columns=temp.columns)
     temp = temp.droplevel("scorer", axis=1)
@@ -210,17 +247,13 @@ def read_hdf_single(file: Path, *, kind: AnnotationKind | None = None) -> list[L
     logger.debug("READ_HDF raw first columns=%s", list(temp.columns[:10]))
     logger.debug("READ_HDF header.bodyparts=%s", header.bodyparts)
 
+    # Colormap and marker styles come from the config when there is one (a YAML that is
+    # empty, or not a mapping, gives the defaults).
+    cfg = config if isinstance(config, dict) else {}
+    config_colormap = str(cfg.get("colormap", DEFAULT_SINGLE_ANIMAL_CMAP))
+    bodypart_colors, bodypart_sizes = cfg.get("bodypart_colors"), cfg.get("bodypart_sizes")
+    dotsize = cfg.get("dotsize")
     # Handle legacy/single-animal column layout by inserting empty "individuals" level.
-    # Colormap selection also falls back to config when possible.
-    try:
-        cfg = load_config(find_nearest_config(file, max_levels=3))
-        config_colormap = str(cfg.get("colormap", DEFAULT_SINGLE_ANIMAL_CMAP))
-        bodypart_colors, bodypart_sizes = cfg.get("bodypart_colors"), cfg.get("bodypart_sizes")
-        dotsize = cfg.get("dotsize")
-    except Exception as e:
-        logger.warning("Could not load config for %s; falling back to default colormap. Error: %s", file, e)
-        config_colormap = DEFAULT_SINGLE_ANIMAL_CMAP
-        bodypart_colors = bodypart_sizes = dotsize = None
     if "individuals" not in temp.columns.names:
         old_idx = temp.columns.to_frame()
         old_idx.insert(0, "individuals", "")
@@ -273,7 +306,7 @@ def read_hdf_single(file: Path, *, kind: AnnotationKind | None = None) -> list[L
         bodypart_colors=bodypart_colors,
         bodypart_sizes=bodypart_sizes,
     )
-    layer_props["name"] = file.stem
+    layer_props["name"] = name or file.stem
     layer_props["metadata"]["root"] = str(file.parent)
     layer_props["metadata"]["name"] = layer_props["name"]
     layer_props["metadata"]["config_colormap"] = config_colormap
@@ -294,7 +327,7 @@ def read_hdf_single(file: Path, *, kind: AnnotationKind | None = None) -> list[L
     else:
         attach_source_and_io_to_layer_kwargs(layer_props, file)
 
-    return [(data, layer_props, "points")]
+    return (data, layer_props, "points")
 
 
 # TODO move to dataframes.py
@@ -472,8 +505,9 @@ def write_hdf(path: str, data, attributes: dict) -> list[str]:
     if not pts_meta.header:
         raise ValueError("Layer metadata must include a valid DLC header to write keypoints.")
     workspace = workspace_project_root(pts_meta.project)
-    if workspace is not None:
-        # nothing would read an h5 written here: the workspace keeps labels in labels.parquet
+    if workspace is not None and not is_workspace_table(resolve_output_path_from_metadata(attributes)[0]):
+        # a layer of a workspace project with no video to save into (opened from project.toml
+        # alone): nothing would read an h5 written here, the workspace keeps labels per video
         raise MissingProvenanceError(WORKSPACE_SAVE_MESSAGE.format(root=workspace))
 
     points = dlc_schemas.PointsDataModel.model_validate({"data": data})
@@ -572,7 +606,7 @@ def write_hdf(path: str, data, attributes: dict) -> list[str]:
 
     # Merge-on-save for GT
     if destination_kind == AnnotationKind.GT and out.exists():
-        df_old = drop_likelihood_columns(_read_hdf_any_key(out))
+        df_old = drop_likelihood_columns(read_annotation_table(out, scorer=header_for_write.scorer))
 
         # Harmonize indices and merge
         try:
@@ -645,6 +679,12 @@ def write_hdf(path: str, data, attributes: dict) -> list[str]:
             list(dict.fromkeys(map(str, dup)))[:50],
         )
         raise ValueError(f"Duplicate columns detected in output DataFrame: {list(dict.fromkeys(map(str, dup)))}")
+
+    # A FreeDLC workspace video keeps its labels as labels.parquet, in original pixels
+    if is_workspace_table(out):
+        written = write_labels(find_workspace_annotation(out), wide_to_long(df_out))
+        logger.debug("write_hdf wrote workspace labels %r", written)
+        return [str(p) for p in written]
 
     # Write .h5 and .csv
     try:

@@ -16,7 +16,7 @@ from napari_deeplabcut.core.dataframes import (
     set_df_scorer,
 )
 from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
-from napari_deeplabcut.core.io import DLC_CANONICAL_H5_KEY
+from napari_deeplabcut.core.io import DLC_CANONICAL_H5_KEY, read_annotation_table
 from napari_deeplabcut.core.metadata import parse_points_metadata
 from napari_deeplabcut.core.project_paths import infer_dlc_project_from_points_meta
 from napari_deeplabcut.core.provenance import (
@@ -151,10 +151,7 @@ def compute_overwrite_report_for_points_save(
     if not out.exists():
         return None
 
-    try:
-        df_old = pd.read_hdf(out, key=DLC_CANONICAL_H5_KEY)
-    except (KeyError, ValueError):
-        df_old = pd.read_hdf(out)
+    df_old = read_annotation_table(out, scorer=header_for_save.scorer)
 
     key_conflict = keypoint_conflicts(df_old, df_new)
 
