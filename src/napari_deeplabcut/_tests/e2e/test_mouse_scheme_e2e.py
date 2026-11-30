@@ -20,12 +20,20 @@ LEFT, RIGHT, MIDDLE = 1, 2, 3
 PIXELS = 10.0  # canvas pixels per data unit in the synthetic events
 
 
+def _keys(modifiers):
+    """Modifier names as napari's events carry them: vispy ``Key`` objects, not strings."""
+    from vispy.util import keys
+
+    named = {"Control": keys.CONTROL, "Shift": keys.SHIFT, "Alt": keys.ALT, "Meta": keys.META}
+    return [named[m] for m in modifiers]
+
+
 def _event(kind, position, button, modifiers):
     position = np.asarray(position, dtype=float)
     event = Event(
         kind,
         is_dragging=kind == "mouse_move",
-        modifiers=list(modifiers),
+        modifiers=_keys(modifiers),
         position=tuple(position),
         pos=position[-2:][::-1] * PIXELS,  # canvas (x, y)
         view_direction=None,
@@ -202,7 +210,7 @@ def _wheel(viewer, delta_y, modifiers=("Control",)):
         Event(
             "mouse_wheel",
             native=_Native(),
-            modifiers=list(modifiers),
+            modifiers=_keys(modifiers),
             delta=(0.0, delta_y),
             position=(0, 20.0, 20.0),
             pos=np.array([200.0, 200.0]),

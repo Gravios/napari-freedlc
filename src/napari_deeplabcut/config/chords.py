@@ -62,10 +62,11 @@ def _split(text: str) -> tuple[list[str], str]:
     return parts[:-1], parts[-1]
 
 
-def _modifiers(names: Iterable[str]) -> list[str]:
+def _modifiers(names: Iterable) -> list[str]:
+    """Modifier names in chord order; napari's events give vispy ``Key`` objects, others strings."""
     out = set()
     for name in names:
-        modifier = _ALIASES.get(str(name).strip().lower())
+        modifier = _ALIASES.get(str(getattr(name, "name", name)).strip().lower())
         if modifier is None:
             raise ValueError(f"not a modifier: {name!r}")
         out.add(modifier)
@@ -104,7 +105,7 @@ def canonical_chord(text: str) -> str:
     return "+".join([*_modifiers(modifiers), trigger])
 
 
-def button_chord(button: int, modifiers: Iterable[str]) -> str | None:
+def button_chord(button: int, modifiers: Iterable) -> str | None:
     """The chord of a mouse press (napari's button number and modifier names); None for other buttons."""
     name = _BUTTON_NAMES.get(int(button)) if button is not None else None
     if name is None:
@@ -115,7 +116,7 @@ def button_chord(button: int, modifiers: Iterable[str]) -> str | None:
         return None
 
 
-def wheel_chord(modifiers: Iterable[str]) -> str | None:
+def wheel_chord(modifiers: Iterable) -> str | None:
     """The chord of a wheel turn with ``modifiers`` held."""
     try:
         return "+".join([*_modifiers(modifiers), WHEEL])

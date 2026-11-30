@@ -68,3 +68,13 @@ def test_two_commands_on_one_chord_conflict(input_prefs):
     bindings = {**input_prefs.effective_bindings(), "wheel.zoom": ("Wheel",)}
     assert input_prefs.conflicts(bindings) == {"Wheel": ["wheel.keypoint", "wheel.zoom"]}
     assert input_prefs.napari_uses("LeftButton") == []  # the scheme owns the pointer
+
+
+def test_chords_from_napari_events_read_vispy_keys():
+    """napari's mouse events carry vispy ``Key`` objects (str() is "<Key 'Control'>"), not names."""
+    from vispy.util import keys
+
+    assert chords.wheel_chord((keys.CONTROL,)) == "Ctrl+Wheel"
+    assert chords.button_chord(1, (keys.ALT,)) == "Alt+LeftButton"
+    assert chords.button_chord(1, (keys.SHIFT, keys.CONTROL)) == "Ctrl+Shift+LeftButton"
+    assert chords.wheel_chord(()) == "Wheel"
