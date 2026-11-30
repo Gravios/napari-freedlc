@@ -3,6 +3,7 @@
 # src/napari_deeplabcut/config/keybinds.py
 from __future__ import annotations
 
+import weakref
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -496,8 +497,34 @@ def dropdown_skip_keys() -> set[int]:
 # ------- Global keybinds that apply to all points layers, e.g. toggling edge color -------
 
 
+# border widths a toggle hid, per layer, so showing the borders again puts them back
+_hidden_border_widths: weakref.WeakKeyDictionary[Points, np.ndarray] = weakref.WeakKeyDictionary()
+
+
 def toggle_edge_color(layer):
-    layer.border_width = np.bitwise_xor(layer.border_width, 2)
+    """Hide or show the point borders (the edge colour) of a Points layer.
+
+    Hiding remembers the widths and showing restores them; points added in between get
+    the widest of them. A layer that has never shown borders gets 2 px, or a tenth of
+    the point size when its widths are relative. Points added later follow the toggle.
+    """
+    # napari also applies current_border_width to the selected points, so set it first
+    widths = np.asarray(layer.border_width, dtype=float)
+    if np.any(widths > 0):
+        _hidden_border_widths[layer] = widths.copy()
+        layer.current_border_width = 0
+        layer.border_width = np.zeros_like(widths)
+        return
+    default = 0.1 if layer.border_width_is_relative else 2.0
+    saved = _hidden_border_widths.pop(layer, None)
+    if saved is not None and saved.shape == widths.shape:
+        shown = saved
+    elif saved is not None and saved.size:
+        shown = np.full_like(widths, saved.max())
+    else:
+        shown = np.full_like(widths, default)
+    layer.current_border_width = float(shown.max()) if shown.size else default
+    layer.border_width = shown
 
 
 def install_global_points_keybindings() -> None:

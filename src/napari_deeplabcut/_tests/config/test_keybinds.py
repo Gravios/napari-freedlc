@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import numpy as np
+from napari.layers import Points
 
 import napari_deeplabcut.config.keybinds as keybinds
 
@@ -120,14 +121,45 @@ def test_callback_resolvers_return_expected_methods():
     assert keybinds._jump_unlabeled_frame(ctx) is store._find_first_unlabeled_frame
 
 
-def test_toggle_edge_color_toggles_between_0_and_2():
-    layer = SimpleNamespace(border_width=np.array([0, 2, 0, 2]))
-
+def test_toggle_edge_color_shows_and_hides_the_plugins_borders():
+    layer = Points(np.zeros((2, 3)), border_width=0, border_width_is_relative=False)  # as the plugin's layers
     keybinds.toggle_edge_color(layer)
-    np.testing.assert_array_equal(layer.border_width, np.array([2, 0, 2, 0]))
-
+    np.testing.assert_array_equal(layer.border_width, [2, 2])
     keybinds.toggle_edge_color(layer)
-    np.testing.assert_array_equal(layer.border_width, np.array([0, 2, 0, 2]))
+    np.testing.assert_array_equal(layer.border_width, [0, 0])
+
+
+def test_toggle_edge_color_restores_the_widths_it_hid():
+    layer = Points(np.zeros((3, 3)))  # napari's defaults: relative float widths
+    before = np.array(layer.border_width)
+    assert before.dtype.kind == "f" and np.all(before > 0)
+    keybinds.toggle_edge_color(layer)
+    np.testing.assert_array_equal(layer.border_width, 0)
+    keybinds.toggle_edge_color(layer)
+    np.testing.assert_allclose(layer.border_width, before)
+
+
+def test_toggle_edge_color_gives_points_added_while_hidden_the_widest_border():
+    layer = Points(np.zeros((2, 3)), border_width=[0.15, 0.3])
+    keybinds.toggle_edge_color(layer)
+    layer.add([[1, 1, 1]])
+    keybinds.toggle_edge_color(layer)
+    np.testing.assert_allclose(layer.border_width, [0.3, 0.3, 0.3])
+
+
+def test_toggle_edge_color_keeps_the_widths_of_selected_points():
+    layer = Points(np.zeros((3, 3)), border_width=[0.1, 0.2, 0.3])
+    layer.selected_data = {0}
+    keybinds.toggle_edge_color(layer)
+    keybinds.toggle_edge_color(layer)
+    np.testing.assert_allclose(layer.border_width, [0.1, 0.2, 0.3])
+
+
+def test_toggle_edge_color_on_a_relative_layer_without_borders_uses_a_tenth():
+    layer = Points(np.zeros((2, 3)), border_width=0)
+    assert layer.border_width_is_relative
+    keybinds.toggle_edge_color(layer)
+    np.testing.assert_allclose(layer.border_width, [0.1, 0.1])
 
 
 def test_install_global_points_keybindings_installs_once(monkeypatch):
