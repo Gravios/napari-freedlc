@@ -51,6 +51,7 @@ from ...napari_compat.points_layer import make_paste_data
 from ...tracking.core.data import TRACKING_LAYER_METADATA_KEY, is_tracking_result_points_layer
 from ...ui.base_widget._qt_timers import OwnedTimersMixin
 from ...ui.cropping import resolve_project_path_from_image_layer
+from ...ui.mouse_scheme import install_mouse_scheme
 from ...utils.debug import log_timing
 from .display_settings import PointsDisplaySource, apply_points_display_role
 from .merge import PlaceholderConfigAction, PlaceholderConfigDecisionProvider
@@ -1195,6 +1196,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
         if not resources.keybindings_installed:
             install_points_layer_keybindings(layer, controls, store, self.viewer)
+            install_mouse_scheme(layer, viewer=self.viewer, store=store)
             if not self.viewer_keybinds_installed:
                 install_viewer_keybindings(self.viewer)
                 self.viewer_keybinds_installed = True

@@ -34,6 +34,7 @@ from napari_deeplabcut.events import (
     event_bus,
 )
 from napari_deeplabcut.ui.labels_and_dropdown import LabelPair
+from napari_deeplabcut.ui.mouse_scheme import in_scheme
 
 logger = logging.getLogger(__name__)
 
@@ -729,7 +730,8 @@ class ColorSchemePanel(QWidget):
             logger.debug("Failed to activate target layer from legend click", exc_info=True)
 
         try:
-            layer.mode = "select"
+            if not in_scheme(layer):  # the scheme shows a selection without napari's select mode
+                layer.mode = "select"
         except Exception:
             logger.debug("Failed to switch Points layer to select mode", exc_info=True)
 

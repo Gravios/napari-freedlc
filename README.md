@@ -48,6 +48,11 @@ Differences from upstream:
 - a colormap listing more than 32 colors (viridis, ...) is sampled across its
   range instead of taking its first entries, which were nearly identical;
 - holding **N** shows the marker names;
+- keypoint layers are labeled with one mouse scheme instead of napari's modes:
+  left click adds, left drag selects with a box, right drag moves, middle click
+  deletes and makes that keypoint the one to place next, Ctrl + left drag pans
+  (`ui/mouse_scheme.py`; see *Tools and shortcuts*). The **FreeDLC mouse** checkbox
+  in Keypoint controls turns it off;
 - events go through a per-viewer bus of typed events (`napari_deeplabcut/events`):
   one adapter listens to napari, and widgets subscribe with lifetimes tied to
   themselves (see [ROADMAP.md](ROADMAP.md));
@@ -173,8 +178,26 @@ You may then start annotating in the points layer that was created.
 
 ## Tools and shortcuts
 
-- `2` / `3`: switch between labeling and selection mode when a Points layer is active
-- `4`: enable pan & zoom
+With **FreeDLC mouse** checked in Keypoint controls (the default), a keypoint layer
+is labeled without switching modes:
+
+| Mouse | Does |
+|---|---|
+| left click | add the current keypoint (the labeling mode, `M`, applies) |
+| left click on a marker | select it; with `Shift`, add it to or take it out of the selection |
+| left drag | selection box: select the markers in it (with `Shift`: add them) |
+| right drag on a marker | move it, or the whole selection when it is selected |
+| middle click on a marker | delete it and make its keypoint the current one: the next left click places it again |
+| `Ctrl` + left drag | pan |
+| scroll wheel | zoom |
+
+Underneath, the layer is in napari's pan & zoom mode (`4`) with dragging taken over
+by the plugin. napari's own modes are still a key away: `2` (add) and `3` (select)
+behave as in napari, and `4` brings the scheme back. Unchecked, `4` is napari's plain
+pan & zoom again. On macOS either `Ctrl` or `Cmd` pans.
+
+- `2` / `3`: switch to napari's labeling and selection modes when a Points layer is active
+- `4`: back to the mouse scheme above (napari's pan & zoom with it off)
 - `M`: cycle through sequential, quick, and cycle annotation modes
 - `E`: toggle edge coloring
 - `F`: toggle between individual and body-part coloring modes

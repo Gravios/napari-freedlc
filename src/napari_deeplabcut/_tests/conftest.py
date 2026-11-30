@@ -83,6 +83,17 @@ class MemoryInputStore:
 
 
 @pytest.fixture(autouse=True)
+def mouse_scheme_setting(monkeypatch):
+    """The FreeDLC mouse scheme setting, kept in memory (on, as shipped) instead of the user's QSettings."""
+    from napari_deeplabcut.config import settings
+
+    state = {"enabled": True}
+    monkeypatch.setattr(settings, "get_mouse_scheme_enabled", lambda: state["enabled"])
+    monkeypatch.setattr(settings, "set_mouse_scheme_enabled", lambda enabled: state.update(enabled=bool(enabled)))
+    return state
+
+
+@pytest.fixture(autouse=True)
 def event_handler_errors_fail_tests(monkeypatch):
     """A failing event handler raises in tests instead of only being logged."""
     from napari_deeplabcut.events import EventBus
