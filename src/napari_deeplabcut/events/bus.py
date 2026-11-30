@@ -1,15 +1,19 @@
 """The event bus: publish typed events, subscribe by type, with owner-scoped lifetimes.
 
 One bus per viewer (:func:`event_bus`). It is a QObject with a single ``published``
-signal, and every subscription is a small QObject connected to it. Qt then gives:
+signal, and every subscription is a small QObject connected to it. Qt then gives
+**ordering and threading**: delivery is synchronous, in subscription order, when an
+event is published on the GUI thread, and queued onto the GUI thread when a worker
+publishes.
 
-- **ordering and threading**: delivery is synchronous, in subscription order, when an
-  event is published on the GUI thread, and queued onto the GUI thread when a worker
-  publishes;
-- **lifetimes**: a subscription owned by a widget is that widget's child, so it is
-  destroyed, and disconnected, with the widget. A subscription owned by a plain
-  Python object (a layer) ends when the object is garbage collected, or when
-  :meth:`EventBus.cancel_owned` is called for it.
+**Lifetimes.** A subscription holds its ``owner`` weakly and ends when the owner is
+gone: a plain Python object (a layer) once it is garbage collected, a Qt object
+(a widget) once its C++ side is deleted. The bus notices at the next delivery and
+drops the subscription then, in ordinary code. Subscriptions are deliberately *not*
+Qt children of their owner: that would run Python from inside Qt destructors,
+which happen during Python's garbage collection when the owner is collected, and
+PyQt6 crashes there. :meth:`EventBus.cancel_owned` ends an owner's subscriptions at
+once (a widget about to be deleted).
 
 Options per subscription:
 
@@ -40,13 +44,15 @@ __all__ = ["EventBus", "Subscription", "event_bus", "unwrap"]
 E = TypeVar("E", bound=Event)
 
 
-class _State:
-    """Liveness of a subscription, kept outside the QObject so it is safe to read after Qt deletes it."""
-
-    __slots__ = ("active",)
-
-    def __init__(self) -> None:
-        self.active = True
+def _qt_deleted(obj: Any) -> bool:
+    """True if ``obj`` is a Qt object whose C++ side has been deleted."""
+    if not isinstance(obj, QObject):
+        return False
+    try:
+        obj.objectName()  # any call raises RuntimeError on a deleted wrapper, in every binding
+    except RuntimeError:
+        return True
+    return False
 
 
 class Subscription(QObject):
@@ -62,45 +68,40 @@ class Subscription(QObject):
         where: Callable[[E], bool] | None = None,
         debounce_ms: int | None = None,
     ) -> None:
-        super().__init__(owner if isinstance(owner, QObject) else None)
+        super().__init__(None)  # no Qt parent: the bus keeps it, the owner is watched weakly
         self.event_type = event_type
         self.handler = handler
         self.where = where
         self.debounce_ms = debounce_ms
         self._bus_ref = weakref.ref(bus)
-        self._state = state = _State()
+        self._cancelled = False
+        self._has_owner = owner is not None
+        self.owner_ref = _weak_or_none(owner)
         self._pending: Event | None = None
         self._timer: QTimer | None = None
         if debounce_ms is not None:
             self._timer = QTimer(self)
             self._timer.setSingleShot(True)
             self._timer.timeout.connect(self._flush)
-
         bus.published.connect(self._deliver)
-        token = id(self)
-        subscriptions = bus._subscriptions
-
-        def _forget(*_):  # the QObject is going away with its owner
-            state.active = False
-            subscriptions.pop(token, None)
-
-        self.destroyed.connect(_forget)
-        if owner is not None and not isinstance(owner, QObject):
-            try:
-                weakref.finalize(owner, self.cancel)
-            except TypeError:  # not weak-referenceable: lives until cancelled
-                pass
-        self.owner_ref = _weak_or_none(owner)
 
     @property
     def active(self) -> bool:
-        return self._state.active
+        """Not cancelled, and the owner (if any) still exists."""
+        if self._cancelled:
+            return False
+        if self._has_owner:
+            owner = self.owner_ref()
+            if owner is None or _qt_deleted(owner):
+                return False
+        return True
 
     def cancel(self) -> None:
         """Stop delivering. Safe to call more than once, and after the owner is gone."""
-        if not self._state.active:
+        if self._cancelled:
             return
-        self._state.active = False
+        self._cancelled = True
+        self._pending = None
         bus = self._bus_ref()
         if bus is not None:
             bus._subscriptions.pop(id(self), None)
@@ -108,16 +109,18 @@ class Subscription(QObject):
                 bus.published.disconnect(self._deliver)
             except (RuntimeError, TypeError):
                 pass
-        try:
-            if self._timer is not None:
+        if self._timer is not None:
+            try:
                 self._timer.stop()
-            self.deleteLater()
-        except RuntimeError:  # already deleted on the Qt side
-            pass
+            except RuntimeError:
+                pass
 
     # ------------------------------------------------------------------ delivery
     def _deliver(self, event: Event) -> None:
-        if not self._state.active or not isinstance(event, self.event_type):
+        if self._cancelled or not isinstance(event, self.event_type):
+            return
+        if not self.active:  # the owner went away since the last event
+            self.cancel()
             return
         if self.where is not None:
             try:
@@ -134,8 +137,12 @@ class Subscription(QObject):
 
     def _flush(self) -> None:
         event, self._pending = self._pending, None
-        if event is not None and self._state.active:
-            self._call(event)
+        if event is None or self._cancelled:
+            return
+        if not self.active:
+            self.cancel()
+            return
+        self._call(event)
 
     def _call(self, event: Event) -> None:
         try:
@@ -186,7 +193,14 @@ class EventBus(QObject):
         return subscription
 
     def subscriptions(self) -> list[Subscription]:
-        return [s for s in self._subscriptions.values() if s.active]
+        """The live subscriptions; ones whose owner is gone are dropped here."""
+        live = []
+        for subscription in list(self._subscriptions.values()):
+            if subscription.active:
+                live.append(subscription)
+            else:
+                subscription.cancel()
+        return live
 
     def cancel_owned(self, owner: Any) -> int:
         """Cancel every subscription owned by ``owner``; return how many."""

@@ -67,12 +67,29 @@ def test_a_widget_owned_subscription_ends_with_the_widget(bus, qtbot):
     seen = []
     widget = QWidget()
     subscription = bus.subscribe(FrameChanged, seen.append, owner=widget)
-    assert subscription.parent() is widget
+    assert subscription.parent() is None  # not a Qt child: no Python runs in Qt destructors
     bus.publish(FrameChanged(step=(1,)))
     widget.deleteLater()
-    qtbot.waitUntil(lambda: not subscription.active, timeout=1000)
+    qtbot.waitUntil(lambda: not subscription.active, timeout=1000)  # the C++ side is gone
     bus.publish(FrameChanged(step=(2,)))
     assert [e.frame for e in seen] == [1] and bus.subscriptions() == []
+
+
+def test_collecting_many_owners_mid_run_is_safe(bus, qtbot):
+    """Owners collected by the garbage collector (as test-scoped managers are) leave
+    nothing behind that runs later; PyQt6 crashed when subscriptions were Qt children."""
+    import gc as _gc
+
+    seen = []
+    for _ in range(200):
+        owner = QObject()
+        owner.cycle = owner  # reachable only through a cycle: freed by the cyclic collector
+        bus.subscribe(FrameChanged, seen.append, owner=owner, debounce_ms=5)
+        del owner
+    _gc.collect()
+    bus.publish(FrameChanged(step=(1,)))
+    qtbot.wait(30)
+    assert seen == [] and bus.subscriptions() == []
 
 
 def test_an_object_owned_subscription_ends_when_the_object_is_collected(bus):
