@@ -23,7 +23,6 @@ from napari_deeplabcut.events import (
     event_bus,
     unwrap,
 )
-from napari_deeplabcut.utils.deprecations import deprecated
 
 T = TypeVar("T")
 
@@ -718,19 +717,6 @@ def infer_folder_display_name(
         pass
 
     return "—"
-
-
-@deprecated(details="Use LayerLifecycleManager.active_dlc_image_layer instead")
-def find_relevant_image_layer(viewer) -> Image | None:
-    active = viewer.layers.selection.active
-    if isinstance(active, Image):
-        return active
-
-    for layer in viewer.layers:
-        if isinstance(layer, Image):
-            return layer
-
-    return None
 
 
 # -----------------------------------------------

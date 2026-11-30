@@ -46,7 +46,6 @@ from napari_deeplabcut.events import (
     event_bus,
 )
 from napari_deeplabcut.ui.base_widget import OwnedTimersMixin
-from napari_deeplabcut.utils.deprecations import deprecated
 
 from .plot_models import TrajectoryPlotState, TrajectorySeries
 
@@ -640,17 +639,6 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
             self._update_slider_max()
             self._render_plot_state(state)
             self._refresh_canvas(value=self._n)
-
-    @deprecated(
-        details="No longer used, instead visibility is based on napari Points selection.",
-        replacement="sync_visible_lines_to_points_selection",
-    )
-    def _toggle_line_visibility(self, keypoint: str) -> None:
-        if keypoint not in self._lines:
-            return
-        for artist in self._lines[keypoint]:
-            artist.set_visible(not artist.get_visible())
-        self._refresh_canvas(value=self._n)
 
     def show_only_keypoint(self, keypoint: str) -> None:
         """Show all trajectories matching one bodypart; if unknown, show all."""

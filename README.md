@@ -278,7 +278,7 @@ The command ids appear as tooltips on the row labels. napari's own keys (`2`/`3`
 Additional dock controls include:
 
 - **Warn on overwrite**: enable or disable confirmation prompts when saving would overwrite existing annotations
-- **Show trails**: display keypoint trails over time in the main viewer
+- **Show trails**: display keypoint trails over time in the main viewer; they follow your edits (moves, additions, deletions, undo)
 - **Show trajectories**: open a trajectory plot in a separate dock widget
 - **Show color scheme**: display the active/configured color mapping reference
 - **Video tools**: extract the current frame and store crop coordinates for videos

@@ -58,7 +58,6 @@ from .config import settings
 from .config.keybinds import (
     install_global_points_keybindings,
 )
-from .config.models import ImageMetadata
 from .core import io, keypoints
 from .core.config_sync import (
     load_point_size_from_config,
@@ -128,10 +127,8 @@ from .ui.layer_stats import LayerStatusPanel
 from .ui.plots.trajectory import TrajectoryMatplotlibCanvas
 from .ui.ui_dialogs.save import PointsLayerSaveWorkflow
 from .utils.debug import get_debug_recorder, install_debug_recorder, log_timing
-from .utils.deprecations import deprecated
 
 logger = logging.getLogger(__name__)
-# logger.setLevel(logging.DEBUG)  # FIXME @C-Achard temp remove before merging
 
 
 class KeypointControls(ViewerSingletonWidget):
@@ -366,18 +363,6 @@ class KeypointControls(ViewerSingletonWidget):
                 logger.debug("Skipping recolor for deleted/tearing-down layer", exc_info=True)
             except Exception:
                 logger.debug("Failed deferred recolor", exc_info=True)
-
-    @deprecated(details="Use the layer manager's project context.", replacement="layer_manager.image_meta")
-    @property
-    def _image_meta(self) -> ImageMetadata:
-        """Compatibility shim: lifecycle-owned image context now lives in manager."""
-        return self.layer_manager.image_meta
-
-    @deprecated(details="Use the layer manager's project context.", replacement="layer_manager.project_path")
-    @property
-    def _project_path(self) -> str | None:
-        """Compatibility shim: lifecycle-owned project path now lives in manager."""
-        return self.layer_manager.project_path
 
     def cycle_through_label_modes(self, *args):
         self.label_mode = next(keypoints.LabelMode)
@@ -804,12 +789,12 @@ class KeypointControls(ViewerSingletonWidget):
         if {"selection", "active_layer", "layers"} & set(event.reasons):
             traj_canvas.sync_visible_lines_to_points_selection()
 
-    @deprecated(
-        details="This workflow looks partially implemented and "
-        "cannot be triggered as DLC never writes the required 'tables' key. "
-        "Either finish it or remove it."
-    )
     def load_superkeypoints_diagram(self):
+        """Show the SuperAnimal's keypoint diagram, with the project's bodyparts placed on it.
+
+        Offered when the project's config.yaml has ``SuperAnimalConversionTables``
+        (the reader puts the table in the layer's ``tables`` metadata).
+        """
         points_layer = get_first_points_layer(self.viewer)
         if points_layer is None:
             return
@@ -839,12 +824,11 @@ class KeypointControls(ViewerSingletonWidget):
             pass
         self._keypoint_mapping_button.clicked.connect(lambda: self._map_keypoints(super_animal))
 
-    @deprecated(
-        details="This workflow looks partially implemented and cannot be reached in any way, "
-        "since DLC never writes the required 'tables' key."
-        "Either finish it or remove it."
-    )
     def _map_keypoints(self, super_animal: str):
+        """Match the bodyparts, as placed on the diagram, to the nearest SuperAnimal keypoints.
+
+        The mapping is written to config.yaml's ``SuperAnimalConversionTables``.
+        """
         # NOTE: This implementation makes several assumptions that may need review:
         # - Assumes points_layer.metadata contains "project" and "header" keys with the expected structure.
         # - Assumes _load_superkeypoints and _load_config succeed
@@ -1080,6 +1064,14 @@ class KeypointControls(ViewerSingletonWidget):
             where=lambda e: (
                 e.finished and e.kind in DEFAULT_LAYER_KINDS and e.layer is unwrap(me.viewer.layers.selection.active)
             ),
+            debounce_ms=self.STATUS_REFRESH_MS,
+        )
+        # trails on screen follow edits of their layer (moves, additions, deletions, undo)
+        bus.subscribe(
+            LayerEdited,
+            lambda e: me._trails_controller.on_points_data_changed(e.layer, checkbox_checked=me._trail_cb.isChecked()),
+            owner=me,
+            where=lambda e: e.finished and e.kind in ("data", "properties") and me.layer_manager.is_managed(e.layer),
             debounce_ms=self.STATUS_REFRESH_MS,
         )
 

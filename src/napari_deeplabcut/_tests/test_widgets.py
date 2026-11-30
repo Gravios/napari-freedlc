@@ -5,7 +5,6 @@ in the _tests/ui folder and consider moving tests below to more specific files a
 # src/napari_deeplabcut/_tests/test_widgets.py
 import os
 import types
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -17,6 +16,7 @@ from vispy import keys
 from napari_deeplabcut import _widgets
 from napari_deeplabcut.core import io, keypoints
 from napari_deeplabcut.core.io import populate_keypoint_layer_properties
+from napari_deeplabcut.napari_compat.window import qt_viewer
 from napari_deeplabcut.ui.color_scheme_display import ColorSchemeDisplay
 from napari_deeplabcut.ui.dialogs import ShortcutRow
 from napari_deeplabcut.ui.labels_and_dropdown import KeypointsDropdownMenu, LabelPair
@@ -80,10 +80,7 @@ def test_extract_single_frame(keypoint_controls, viewer, images):
 def test_store_crop_coordinates(keypoint_controls, viewer, images, config_path):
     viewer.layers.selection.add(images)
     _ = viewer.add_shapes(np.random.random((4, 3)), shape_type="rectangle")
-    # _image_meta is expected to be an ImageMetadata instance
-    keypoint_controls._image_meta = _widgets.ImageMetadata(name="fake_video")
-    # _store_crop_coordinates now uses _project_path instead of reading "project" from _image_meta
-    keypoint_controls._project_path = os.path.dirname(config_path)
+    keypoint_controls.layer_manager.project_path = os.path.dirname(config_path)
     # Stores crop coordinates from a rectangle shape into the project's config.yaml
     keypoint_controls._store_crop_coordinates()
 
@@ -91,7 +88,7 @@ def test_store_crop_coordinates(keypoint_controls, viewer, images, config_path):
 @pytest.mark.usefixtures("qtbot")
 def test_toggle_face_color(viewer, points):
     viewer.layers.selection.add(points)
-    view = viewer.window._qt_viewer
+    view = qt_viewer(viewer)
     # Shortcut 'F' toggles coloring between "id" and "label" for multi-animal datasets
     assert points._face.color_properties.name == "id"
     view.canvas.events.key_press(key=keys.Key("F"))
@@ -103,7 +100,7 @@ def test_toggle_face_color(viewer, points):
 @pytest.mark.usefixtures("qtbot")
 def test_toggle_edge_color(viewer, points):
     viewer.layers.selection.add(points)
-    view = viewer.window._qt_viewer
+    view = qt_viewer(viewer)
     # Shortcut 'E' toggles border width between 0 and 2
     np.testing.assert_array_equal(points.border_width, 0)
     view.canvas.events.key_press(key=keys.Key("E"))
@@ -454,7 +451,7 @@ def test_widget_load_superkeypoints_diagram(keypoint_controls, viewer, qtbot, po
 
 
 @pytest.mark.usefixtures("qtbot")
-def test_widget_map_keypoints_writes_to_config(keypoint_controls, qtbot, points, config_path, monkeypatch):
+def test_widget_map_keypoints_writes_to_config(keypoint_controls, qtbot, points, tmp_path, monkeypatch):
     controls = keypoint_controls
     qtbot.add_widget(controls)
 
@@ -468,8 +465,10 @@ def test_widget_map_keypoints_writes_to_config(keypoint_controls, qtbot, points,
     )
 
     # Arrange: provide the metadata that _map_keypoints expects
-    # _map_keypoints builds config_path as Path(project)/"config.yaml"
-    project_dir = Path(config_path).parent
+    # _map_keypoints builds config_path as Path(project)/"config.yaml" -- a project of
+    # this test's own: the shared config_path fixture must not be overwritten
+    project_dir = tmp_path
+    config_path = project_dir / "config.yaml"
     points.metadata["project"] = str(project_dir)
     points.metadata["tables"] = {"superanimal_quadruped": {}}
 
@@ -485,8 +484,7 @@ def test_widget_map_keypoints_writes_to_config(keypoint_controls, qtbot, points,
         columns=cols,
     )
 
-    # Ensure config file exists (some setups create it already; this is safe)
-    Path(config_path).write_text("{}", encoding="utf-8")
+    config_path.write_text("{}", encoding="utf-8")
 
     # Arrange: stub superkeypoints + nearest-neighbor results to be deterministic
     # Your JSON is dict(key -> [x,y]) so we mimic that.

@@ -475,3 +475,109 @@ def test_tracking_finished_creates_and_selects_result_layer(tracking_env, qtbot)
         lambda: tc.keypoint_layer is not None and tc.keypoint_layer.name == new_layer.name,
         timeout=1000,
     )
+
+
+# -----------------------------------------------------------------------------
+# Delete the selected points in future frames (tracking-result layers)
+# -----------------------------------------------------------------------------
+@pytest.fixture
+def tracked(tracking_env, monkeypatch):
+    """A tracking-result layer: snout and paw tracked on frames 0..4."""
+    from napari_deeplabcut.tracking import _widgets as widgets_mod
+    from napari_deeplabcut.tracking.core.data import TRACKING_LAYER_METADATA_KEY
+
+    viewer, tc, _video, _points = tracking_env
+    rows, labels = [], []
+    for frame in range(5):
+        for label, y in (("snout", 1.0), ("paw", 2.0)):
+            rows.append([frame, y, 1.0 + frame])
+            labels.append(label)
+    layer = viewer.add_points(
+        np.array(rows),
+        features=pd.DataFrame({"label": labels, "id": [""] * len(labels)}),
+        metadata={TRACKING_LAYER_METADATA_KEY: {"kind": "cotracker-result"}},
+        name="tracked",
+    )
+    viewer.layers.selection.active = layer
+    shown = {"warnings": [], "infos": [], "answer": None}
+    monkeypatch.setattr(widgets_mod.napari.utils.notifications, "show_warning", shown["warnings"].append)
+    monkeypatch.setattr(widgets_mod.napari.utils.notifications, "show_info", shown["infos"].append)
+
+    def question(*args, **kwargs):
+        shown["answer"] = "asked"
+        return shown.get("reply", widgets_mod.QMessageBox.StandardButton.Ok)
+
+    monkeypatch.setattr(widgets_mod.QMessageBox, "question", staticmethod(question))
+    return viewer, tc, layer, shown
+
+
+def _rows_of(layer, label):
+    labels = np.asarray(layer.features["label"])
+    return sorted(int(f) for f in np.asarray(layer.data)[labels == label][:, 0])
+
+
+def test_delete_in_future_frames_removes_the_selected_keypoints_after_the_frame(tracked):
+    viewer, tc, layer, shown = tracked
+    viewer.dims.set_current_step(0, 2)
+    snout_on_2 = next(
+        i for i in range(len(layer.data)) if layer.data[i][0] == 2 and layer.features["label"][i] == "snout"
+    )
+    layer.selected_data = {snout_on_2}
+    tc._delete_selected_in_future_frames()
+    assert shown["answer"] == "asked" and not shown["warnings"]
+    assert _rows_of(layer, "snout") == [0, 1, 2]  # kept up to and with the reference frame
+    assert _rows_of(layer, "paw") == [0, 1, 2, 3, 4]
+    assert "Removed 2 tracked points" in viewer.status
+
+
+def test_cancelling_the_future_deletion_keeps_everything(tracked):
+    from napari_deeplabcut.tracking import _widgets as widgets_mod
+
+    viewer, tc, layer, shown = tracked
+    shown["reply"] = widgets_mod.QMessageBox.StandardButton.Cancel
+    viewer.dims.set_current_step(0, 0)
+    layer.selected_data = {0, 1}
+    tc._delete_selected_in_future_frames()
+    assert len(layer.data) == 10
+
+
+def test_future_deletion_needs_a_tracking_layer_and_a_selection(tracked, tracking_env):
+    viewer, tc, layer, shown = tracked
+    layer.selected_data = set()
+    tc._delete_selected_in_future_frames()
+    viewer.layers.selection.active = tracking_env[3]  # the keypoint layer: not a tracking result
+    tc._delete_selected_in_future_frames()
+    assert len(shown["warnings"]) == 2 and shown["answer"] is None
+    assert "tracked points on the current frame" in shown["warnings"][0]
+    assert "tracking-result Points layer" in shown["warnings"][1]
+
+
+def test_nothing_ahead_to_delete_says_so(tracked):
+    viewer, tc, layer, shown = tracked
+    viewer.dims.set_current_step(0, 4)  # the last frame
+    layer.selected_data = {8}
+    tc._delete_selected_in_future_frames()
+    assert shown["infos"] and shown["answer"] is None and len(layer.data) == 10
+
+
+def test_merging_offers_the_active_tracking_layer_as_the_source(tracked, monkeypatch):
+    from napari_deeplabcut.tracking import _widgets as widgets_mod
+
+    viewer, tc, layer, _shown = tracked
+    runs = []
+
+    class Workflow:
+        def __init__(self, **kwargs):
+            from napari_deeplabcut.events import unwrap
+
+            assert unwrap(kwargs["viewer"]) is unwrap(viewer) and kwargs["layer_manager"] is tc.lifecycle_manager
+
+        def run(self, *, source_layer):
+            runs.append(source_layer)
+
+    monkeypatch.setattr(widgets_mod, "TrackingMergeWorkflow", Workflow)
+    tc._merge_tracked_button.click()
+    viewer.layers.selection.active = viewer.layers[0]  # not a tracking result: no hint
+    tc._open_merge_workflow()
+    assert runs[0] is not None and runs[0].name == layer.name
+    assert runs[1] is None

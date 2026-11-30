@@ -393,3 +393,13 @@ def test_sequential_add_advances_from_requested_keypoint_when_event_changes_curr
     # Sequential advancement must also use the captured pair, not the
     # keypoint installed by the event callback.
     assert store.current_keypoint == expected_next
+
+
+def test_nearest_neighbors_match_closest_pairs_first_and_each_prediction_once():
+    from napari_deeplabcut.core.keypoints import find_nearest_neighbors
+
+    true = np.array([[0.0, 0.0], [0.4, 0.0], [10.0, 10.0]])
+    predicted = np.array([[0.5, 0.0], [9.0, 9.0]])
+    # (0.4, 0) is closest to prediction 0 and takes it; (0, 0) gets the next one left;
+    # nothing is left for (10, 10)
+    np.testing.assert_array_equal(find_nearest_neighbors(true, predicted, k=2), [1, 0, -1])

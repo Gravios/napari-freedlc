@@ -864,3 +864,101 @@ def test_the_crop_panel_refreshes_when_the_crop_layer_changes_and_lets_go_of_it(
     viewer.layers.remove(crop)
     cropping_mod.sync_crop_layer_autorefresh(viewer, panel, lambda: refreshed.append(3))
     assert not subscription.active and panel._dlc_crop_refresh_subscription is None
+
+
+# -----------------------------------------------------------------------------
+# The extraction workflow's decisions (run_extract_current_frame)
+# -----------------------------------------------------------------------------
+@pytest.fixture
+def extraction(monkeypatch, tmp_path: Path):
+    """The workflow around a stand-in plan: what it showed, and whether it ran."""
+    from napari.layers import Image, Points
+
+    from napari_deeplabcut.ui.cropping import FrameExtractionPlan
+
+    image = Image(np.zeros((3, 8, 8), dtype=np.uint8), name="demo.mp4", metadata={"root": str(tmp_path)})
+    points = Points(np.empty((0, 3)), name="pts")
+    plan = FrameExtractionPlan(
+        image_layer=image,
+        points_layer=points,
+        frame_index=1,
+        output_root=tmp_path,
+        output_path=tmp_path / "img1.png",
+        labels_path=tmp_path / "machinelabels-iter0.h5",
+        export_labels=True,
+    )
+    state = {"plan": plan, "warnings": [], "infos": [], "ran": False, "report": None, "note": None, "confirm": True}
+    state["answer"] = cropping_mod.QMessageBox.StandardButton.Yes
+
+    def execute(p):
+        state["ran"] = True
+        return [p.output_path, p.labels_path], None
+
+    monkeypatch.setattr(
+        cropping_mod, "get_active_or_last_layer", lambda viewer, kind: image if kind is Image else points
+    )
+    monkeypatch.setattr(cropping_mod, "plan_frame_extraction", lambda *a, **k: (state["plan"], "no plan here"))
+    monkeypatch.setattr(cropping_mod, "execute_frame_extraction", execute)
+    monkeypatch.setattr(
+        cropping_mod, "compute_extracted_labels_overwrite_report", lambda p: (state["report"], state["note"])
+    )
+    monkeypatch.setattr(cropping_mod, "maybe_confirm_overwrite", lambda parent, report: state["confirm"])
+    monkeypatch.setattr(cropping_mod.QMessageBox, "question", lambda *a, **k: state["answer"])
+    monkeypatch.setattr(cropping_mod, "show_warning", state["warnings"].append)
+    monkeypatch.setattr(cropping_mod, "show_info", state["infos"].append)
+    panel = SimpleNamespace(
+        export_labels_cb=SimpleNamespace(isChecked=lambda: True),
+        apply_crop_cb=SimpleNamespace(isChecked=lambda: False),
+    )
+    return state, panel
+
+
+def test_extraction_writes_the_frame_and_its_labels(extraction):
+    state, panel = extraction
+    ok, msg = cropping_mod.run_extract_current_frame(None, panel)
+    assert ok and state["ran"] and "and updated machinelabels-iter0.h5" in msg and state["infos"] == [msg]
+
+
+def test_extraction_refuses_a_layer_that_is_not_dlc_keypoints(extraction):
+    state, panel = extraction
+    ok, msg = cropping_mod.run_extract_current_frame(None, panel, validate_points_layer=lambda layer: False)
+    assert not ok and not state["ran"] and "not a valid DLC keypoints layer" in msg
+
+
+def test_extraction_without_a_plan_says_why(extraction):
+    state, panel = extraction
+    state["plan"] = None
+    ok, msg = cropping_mod.run_extract_current_frame(None, panel)
+    assert not ok and msg == "no plan here" and state["warnings"] == ["no plan here"]
+
+
+def test_an_existing_frame_is_overwritten_only_when_confirmed(extraction):
+    state, panel = extraction
+    state["plan"].output_path.write_bytes(b"there")
+    state["answer"] = cropping_mod.QMessageBox.StandardButton.No
+    assert cropping_mod.run_extract_current_frame(None, panel) == (False, "Frame extraction cancelled.")
+    assert not state["ran"]
+
+
+def test_overwriting_labels_needs_confirming(extraction):
+    state, panel = extraction
+    state["report"], state["confirm"] = object(), False
+    assert cropping_mod.run_extract_current_frame(None, panel) == (False, "Frame extraction cancelled.")
+    assert not state["ran"]
+
+
+def test_a_frame_without_labels_is_still_extracted_with_a_note(extraction):
+    state, panel = extraction
+    state["note"] = "labels were skipped"
+    ok, msg = cropping_mod.run_extract_current_frame(None, panel)
+    assert (
+        ok and state["ran"] and msg.endswith("(labels were skipped)") and state["warnings"] == ["labels were skipped"]
+    )
+
+
+def test_saving_a_crop_needs_an_image_layer(monkeypatch):
+    warnings = []
+    monkeypatch.setattr(cropping_mod, "get_active_or_last_layer", lambda viewer, kind: None)
+    monkeypatch.setattr(cropping_mod, "show_warning", warnings.append)
+    ok, msg, project = cropping_mod.run_store_crop_coordinates(None, None, explicit_project_path="/p")
+    assert (ok, project) == (False, "/p") and warnings == [msg] and "No image/video layer" in msg

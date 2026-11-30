@@ -98,18 +98,10 @@ class ViewerSingletonWidget(QWidget, OwnedTimersMixin):
 
     @classmethod
     def is_docked(cls, viewer, widget) -> bool:
-        try:
-            for obj in viewer.window.dock_widgets.values():
-                if obj is widget:
-                    return True
-                try:
-                    if obj.widget() is widget:
-                        return True
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        return False
+        """Whether ``widget`` is one of the widgets docked in the viewer's window."""
+        from napari_deeplabcut.napari_compat.window import docked_widgets
+
+        return widget is not None and any(docked is widget for _name, docked in docked_widgets(viewer))
 
     # ------------------------------------------------------------------ #
     # Singleton construction                                             #

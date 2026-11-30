@@ -549,3 +549,109 @@ def test_workflow_requires_confirmation_for_overwrite_policy(monkeypatch, fake_p
     ok = workflow.run(source_layer=source)
 
     assert ok is False
+
+
+# -----------------------------------------------------------------------------#
+# Workflow: every way out
+# -----------------------------------------------------------------------------#
+def _workflow(monkeypatch, fake_points_layer_factory, *, preview, accepted=True, confirm=True, apply=None, sizes=None):
+    """Run the workflow with a stand-in dialog; returns (ok, warnings, viewer, target, confirmations)."""
+    source = fake_points_layer_factory(name="source", data=[[0, 10, 20]], labels=["nose"], ids=[""])
+    target = fake_points_layer_factory(name="target", data=[[1, 30, 40]], labels=["tail"], ids=[""])
+
+    class _Dialog:
+        def __init__(self, *args, **kwargs):
+            self.latest_preview = preview
+
+        def exec(self):
+            return merger_ui.QDialog.DialogCode.Accepted if accepted else merger_ui.QDialog.DialogCode.Rejected
+
+        def selected_source_layer(self):
+            return source
+
+        def selected_target_layer(self):
+            return target
+
+    warnings, confirmations = [], []
+    monkeypatch.setattr(merger_ui, "TrackingMergeDialog", _Dialog)
+    monkeypatch.setattr(merger_ui.QMessageBox, "warning", lambda *args, **kwargs: warnings.append(args[1:3]))
+    monkeypatch.setattr(
+        merger_ui.TrackingMergeReviewDialog, "confirm", lambda *a, **k: confirmations.append(a) or confirm
+    )
+    monkeypatch.setattr(merger_ui, "mark_layer_presentation_changed", lambda layer: None)
+    monkeypatch.setattr(merger_ui, "apply_bodypart_sizes", sizes or (lambda layer: None))
+    monkeypatch.setattr(
+        merger_ui,
+        "apply_tracking_merge",
+        apply
+        or (
+            lambda source_layer, target_layer, preview: (
+                np.array([[0.0, 10.0, 20.0]]),
+                pd.DataFrame({"label": ["nose"], "id": [""]}),
+            )
+        ),
+    )
+    layer_manager = SimpleNamespace(
+        iter_tracking_result_layers=lambda: (source,),
+        is_tracking_result_layer=lambda layer: layer is source,
+        iter_mergeable_dlc_points_layers=lambda prefer_managed=True: (target,),
+        suggest_merge_target=lambda initial_source: target,
+    )
+    viewer = SimpleNamespace(layers=SimpleNamespace(selection=SimpleNamespace(active=source)), status="")
+    workflow = merger_ui.TrackingMergeWorkflow(parent=None, viewer=viewer, layer_manager=layer_manager, logger_=None)
+    return workflow.run(source_layer=None), warnings, viewer, target, confirmations
+
+
+def test_a_cancelled_dialog_merges_nothing(monkeypatch, fake_points_layer_factory):
+    ok, warnings, *_ = _workflow(monkeypatch, fake_points_layer_factory, preview=_make_preview(), accepted=False)
+    assert ok is False and not warnings
+
+
+@pytest.mark.parametrize(
+    ("preview", "title", "text"),
+    [
+        (None, "Cannot merge", "could not be completed"),
+        (_make_preview(is_valid=False, invalid_reason="ids differ"), "Cannot merge", "ids differ"),
+    ],
+)
+def test_a_missing_or_invalid_preview_is_refused(monkeypatch, fake_points_layer_factory, preview, title, text):
+    ok, warnings, *_ = _workflow(monkeypatch, fake_points_layer_factory, preview=preview)
+    assert ok is False and warnings[0][0] == title and text in warnings[0][1]
+
+
+@pytest.mark.parametrize("confirm", [False, True])
+def test_skipping_conflicts_is_confirmed_first(monkeypatch, fake_points_layer_factory, confirm):
+    preview = _make_preview(n_appendable=1, n_conflicts=2)
+    ok, _warnings, _viewer, _target, confirmations = _workflow(
+        monkeypatch, fake_points_layer_factory, preview=preview, confirm=confirm
+    )
+    assert len(confirmations) == 1 and ok is confirm
+
+
+def test_overwriting_says_how_many_were_replaced(monkeypatch, fake_points_layer_factory):
+    preview = _make_preview(policy=TrackingMergePolicy.OVERWRITE_EXISTING, n_appendable=1, n_overwriteable=2)
+    ok, _warnings, viewer, target, _confirmations = _workflow(monkeypatch, fake_points_layer_factory, preview=preview)
+    assert ok is True and viewer.layers.selection.active is target
+    assert "overwr" in viewer.status.lower()
+
+
+def test_a_failing_merge_is_reported_and_leaves_the_target(monkeypatch, fake_points_layer_factory):
+    def fail(**kwargs):
+        raise ValueError("rows disagree")
+
+    ok, warnings, _viewer, target, _ = _workflow(
+        monkeypatch, fake_points_layer_factory, preview=_make_preview(n_appendable=1), apply=fail
+    )
+    assert ok is False and warnings[0][0] == "Merge failed" and "rows disagree" in warnings[0][1]
+    np.testing.assert_array_equal(np.asarray(target.data), [[1, 30, 40]])
+
+
+def test_a_target_that_refuses_the_result_is_reported(monkeypatch, fake_points_layer_factory):
+    def refuse(layer):
+        raise RuntimeError("layer closed")
+
+    ok, warnings, viewer, *_ = _workflow(
+        monkeypatch, fake_points_layer_factory, preview=_make_preview(n_appendable=1), sizes=refuse
+    )
+    assert ok is False and warnings[0][0] == "Merge failed" and "layer closed" in warnings[0][1]
+    assert viewer.status == ""

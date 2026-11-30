@@ -253,3 +253,41 @@ def test_the_plot_follows_the_viewer_through_the_bus_until_it_is_deleted(viewer,
     QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)  # processEvents() leaves these
     bus.publish(FrameChanged(step=(2,)))  # delivered to nobody: the plot is gone
     assert not [s for s in bus.subscriptions() if s.owner_ref is not None and s.owner_ref() is canvas]
+
+
+# -----------------------------------------------------------------------------
+# Plot properties and the frame axis
+# -----------------------------------------------------------------------------
+class _TrackingResults(DummyTrajectoryLayerManager):
+    def is_tracking_result_layer(self, layer):
+        return getattr(layer, "name", "") == "tracked"
+
+
+def test_a_tracking_result_plots_its_features_and_keeps_extra_properties(viewer, qtbot):
+    layer = viewer.add_points(
+        np.array([[0, 1.0, 1.0], [1, 2.0, 2.0]]),
+        features=pd.DataFrame({"label": ["snout", "snout"], "id": ["", ""]}),
+        name="tracked",
+    )
+    canvas = _make_canvas(viewer, qtbot, layer_manager=_TrackingResults(viewer))
+    props = canvas._plot_properties_for_layer(layer)
+    assert list(props["label"]) == ["snout", "snout"] and list(props["id"]) == ["", ""]
+
+    plain = viewer.add_points(np.array([[0, 1.0, 1.0]]), properties={"label": ["paw"]}, name="labels")
+    assert list(canvas._plot_properties_for_layer(plain)["label"]) == ["paw"]
+
+
+def test_the_frame_axis_comes_from_the_layer_then_the_index_then_row_positions(viewer, qtbot):
+    canvas = _make_canvas(viewer, qtbot, layer_manager=DummyTrajectoryLayerManager(viewer))
+    layer = viewer.add_points(np.array([[2, 1.0, 1.0], [5, 2.0, 2.0], [5, 3.0, 3.0]]))
+
+    two_rows = pd.DataFrame({"x": [1.0, 2.0]}, index=[10, 11])
+    np.testing.assert_array_equal(canvas._frame_values_from_layer_data(layer, two_rows), [2.0, 5.0])
+
+    three_rows = pd.DataFrame({"x": [1.0, 2.0, 3.0]}, index=[7, 8, 9])  # frames do not match: the index
+    np.testing.assert_array_equal(canvas._frame_values_from_layer_data(layer, three_rows), [7.0, 8.0, 9.0])
+
+    named = pd.DataFrame({"x": [1.0, 2.0, 3.0]}, index=["a", "b", "c"])  # nor the index: row positions
+    np.testing.assert_array_equal(canvas._frame_values_from_layer_data(layer, named), [0.0, 1.0, 2.0])
+
+    assert canvas._frame_values_from_layer_data(None, two_rows).size == 0

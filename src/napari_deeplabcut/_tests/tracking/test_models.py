@@ -331,3 +331,80 @@ def test_cotracker3_validate_outputs_rejects_wrong_row_count(track_worker_inputs
 
     assert ok is False
     assert "Number of output keypoints" in msg
+
+
+# -----------------------------------------------------------------------------
+# Cotracker3 end to end with a stand-in network (no download)
+# -----------------------------------------------------------------------------
+class _StandInNetwork:
+    """Answers like CoTracker's offline model: every query stays where it was asked, always visible."""
+
+    def __init__(self):
+        self.device = None
+        self.evaluating = False
+
+    def to(self, device):
+        self.device = device
+        return self
+
+    def eval(self):
+        self.evaluating = True
+
+    def __call__(self, video, *, queries):
+        import torch
+
+        frames, count = video.shape[1], queries.shape[1]
+        tracks = queries[:, :, 1:].unsqueeze(1).expand(1, frames, count, 2).clone()
+        return tracks, torch.ones(1, frames, count, 1)
+
+
+@pytest.fixture
+def cotracker(monkeypatch, track_worker_inputs):
+    torch = pytest.importorskip("torch")
+    network = _StandInNetwork()
+    loads = []
+    monkeypatch.setattr(torch.hub, "load", lambda repo, name: loads.append((repo, name)) or network)
+    monkeypatch.setattr(Cotracker3, "auto_set_device", lambda self: "cpu")
+    tracker = Cotracker3(track_worker_inputs)
+    assert loads == [("facebookresearch/co-tracker", "cotracker3_offline")]
+    assert network.device == "cpu" and network.evaluating
+    return tracker
+
+
+def test_cotracker3_runs_and_its_outputs_validate(cotracker, track_worker_inputs):
+    inputs = cotracker.prepare_inputs(track_worker_inputs)
+    progress = []
+    raw = cotracker.run(inputs, lambda done, total: progress.append((done, total)), lambda: False)
+    assert progress == [(0, 0), (5, 5)]
+    assert raw.keypoints.shape == (5, 2, 2) and raw.keypoint_features["visibility"].shape == (5, 2)
+
+    out = cotracker.prepare_outputs(raw, worker_inputs=track_worker_inputs)
+    np.testing.assert_allclose(out.keypoints[:2], [[0, 10.0, 20.0], [0, 30.0, 40.0]])  # back in [frame, x, y]
+    np.testing.assert_array_equal(out.keypoints[-2:, 0], [4, 4])
+    assert cotracker.validate_outputs(inputs, out) == (True, "")
+
+
+def test_cotracker3_stops_when_asked_before_or_after_the_network(cotracker, track_worker_inputs):
+    inputs = cotracker.prepare_inputs(track_worker_inputs)
+    assert cotracker.run(inputs, lambda *a: None, lambda: True) is None
+    asked = iter([False, True])
+    assert cotracker.run(inputs, lambda *a: None, lambda: next(asked)) is None
+
+
+def test_cotracker3_refuses_a_network_without_predictions(cotracker, track_worker_inputs):
+    cotracker.model = lambda video, queries: (None, None)
+    with pytest.raises(RuntimeError, match="no predictions"):
+        cotracker.run(cotracker.prepare_inputs(track_worker_inputs), lambda *a: None, lambda: False)
+
+
+@pytest.mark.parametrize(
+    ("mps", "cuda", "expected"),
+    [(True, True, "mps"), (False, True, "cuda"), (False, False, "cpu")],
+)
+def test_the_device_is_mps_then_cuda_then_the_cpu(monkeypatch, mps, cuda, expected):
+    torch = pytest.importorskip("torch")
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: mps)
+    monkeypatch.setattr(torch.backends.mps, "is_built", lambda: mps)
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda)
+    holder = object.__new__(Cotracker3)  # the device choice alone, without loading a network
+    assert TrackingModel.auto_set_device(holder) == expected

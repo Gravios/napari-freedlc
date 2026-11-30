@@ -51,3 +51,46 @@ def test_unknown_tracker_emits_stopped(qtbot, track_worker_inputs):
     await_stopped = qtbot.waitSignal(worker.trackingStopped, timeout=1000)
     worker.track(inval_cfg)
     assert await_stopped.signal_triggered
+
+
+def _stopped_and_finished(qtbot, worker, cfg):
+    with qtbot.waitSignals([worker.trackingStopped, worker.finished], timeout=1000):
+        worker.track(cfg)
+
+
+def test_a_failing_tracker_stops_and_finishes(qtbot, monkeypatch, track_worker_inputs):
+    from napari_deeplabcut._tests.tracking.conftest import DummyTracker
+
+    def fail(self, cfg, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(DummyTracker, "prepare_inputs", fail)
+    worker = TrackingWorker()
+    finished = []
+    worker.trackingFinished.connect(finished.append)
+    _stopped_and_finished(qtbot, worker, track_worker_inputs)
+    assert not finished
+
+
+def test_outputs_that_do_not_validate_are_not_sent(qtbot, monkeypatch, track_worker_inputs):
+    from napari_deeplabcut._tests.tracking.conftest import DummyTracker
+
+    monkeypatch.setattr(DummyTracker, "validate_outputs", lambda self, inputs, outputs: (False, "wrong"))
+    worker = TrackingWorker()
+    finished = []
+    worker.trackingFinished.connect(finished.append)
+    _stopped_and_finished(qtbot, worker, track_worker_inputs)
+    assert not finished
+
+
+def test_the_worker_tracks_on_its_own_thread(qtbot, track_worker_inputs):
+    from qtpy.QtCore import QThread
+
+    worker = TrackingWorker()
+    with qtbot.waitSignal(worker.started, timeout=2000):
+        worker.start()
+    assert worker.thread is not None and worker.thread is not QThread.currentThread()
+    worker.request_stop()
+    assert worker._should_stop()
+    with qtbot.waitSignal(worker.thread.finished, timeout=2000):
+        worker.finished.emit()  # the end of a run quits the thread

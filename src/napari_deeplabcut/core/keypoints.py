@@ -16,7 +16,6 @@ from scipy.spatial import cKDTree
 from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.core.metadata import read_points_meta
 from napari_deeplabcut.misc import CycleEnum, HeaderLike
-from napari_deeplabcut.utils.deprecations import deprecated
 
 logger = logging.getLogger(__name__)
 
@@ -60,18 +59,6 @@ def controls_of(layer):
 
 class LayerUnavailableError(RuntimeError):
     """Raised when a KeypointStore can no longer resolve its backing layer."""
-
-
-@deprecated(details="Unused currently, should be removed.")
-def _validate_points_meta_best_effort(layer) -> bool:
-    """
-    We drop header + controls during validation to avoid runtime-object issues.
-    """
-    res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=True)
-    if isinstance(res, ValidationError):
-        logger.debug("Points metadata invalid for layer=%r: %s", getattr(layer, "name", layer), res)
-        return False
-    return True
 
 
 class ColorMode(CycleEnum):
@@ -471,17 +458,12 @@ class KeypointStore:
                 self.current_keypoint = next_kp
 
 
-@deprecated(details="Temporary compat shim, remove once KeypointStore.add is properly integrated.")
-def add(store: KeypointStore, coord):
-    return store.add(coord)
-
-
-@deprecated(
-    details="This was meant to be used for the SuperAnimalConversionTables workflow, "
-    "but said workflow is currently not reachable. "
-    "Either finish that workflow or remove this function."
-)
 def find_nearest_neighbors(xy_true, xy_pred, k=5):
+    """For each true point, the index of its nearest unclaimed predicted point (-1 when none is left).
+
+    Used to map a project's bodyparts onto a SuperAnimal's keypoints: the closest pairs
+    are matched first, and each predicted point is matched at most once.
+    """
     n_preds = xy_pred.shape[0]
     tree = cKDTree(xy_pred)
     dist, inds = tree.query(xy_true, k=k)

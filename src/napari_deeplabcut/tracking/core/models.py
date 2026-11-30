@@ -98,7 +98,6 @@ class TrackingModel(ABC):
         raise NotImplementedError
 
 
-# pragma: no cover
 ct3 = "Cotracker 3"
 
 
@@ -258,25 +257,6 @@ class Cotracker3(TrackingModel):
         return TrackingWorkerOutput(
             keypoints=keypoints,
             keypoint_features=keypoint_features,
-        )
-
-    def _process_step(self, window_frames, is_first_step, queries):
-        """
-        Internal helper for chunked processing.
-        """
-        import torch
-
-        video_chunk = (
-            torch.tensor(np.stack(window_frames[-self.model.step * 2 :]), device=self.device)
-            .float()
-            .permute(0, 3, 1, 2)[None]
-        )  # (1, T, 3, H, W)
-        logger.debug(f"Video chunk shape: {video_chunk.shape}, Queries shape: {queries.shape}")
-        return self.model(
-            video_chunk,
-            is_first_step=is_first_step,
-            queries=queries[None],
-            add_support_grid=True,
         )
 
     def validate_outputs(self, inputs: TrackingModelInputs, outputs: "TrackingWorkerOutput") -> tuple[bool, str]:

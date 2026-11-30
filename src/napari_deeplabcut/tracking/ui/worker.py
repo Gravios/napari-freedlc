@@ -1,7 +1,14 @@
+"""The tracking worker: runs a tracker off the main thread and reports back by signals.
+
+The worker must not do main-thread work: no ``viewer.add_*``, no ``viewer.layers``
+changes, no ``layer.data = ...``, no widget updates, no
+``QCoreApplication.processEvents()``, nothing vispy / OpenGL. It sends its result by
+``trackingFinished``, and the widget (on the main thread) makes the layer.
+"""
+
+import importlib
 import logging
 import threading
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 from qtpy.QtCore import QObject, QThread, Signal, Slot
 
@@ -17,39 +24,11 @@ TORCH_MISSING_MSG = (
     "TrackingWorker requires PyTorch to be installed. Please install with `pip install napari-deeplabcut[tracking]`."
 )
 try:
-    import importlib
-
-    # import torch
-    importlib.import_module("torch")
+    torch = importlib.import_module("torch")
 except ImportError as e:
     raise ImportError(TORCH_MISSING_MSG) from e
 
-"""Worker is not allowed to perform main thread operations, such as :
-- viewer.add_*
-- viewer.layers.*
-- layer.data = ...
-- QWidget updates
-- QCoreApplication.processEvents()
-- anything vispy / OpenGL / rendering-related
-
-Please be careful when editing this file.
-"""
-
-if TYPE_CHECKING:
-    pass
-
 logger = logging.getLogger(__name__)
-
-DEBUG = False
-if DEBUG:
-    logger.setLevel(logging.DEBUG)
-    import debugpy
-
-
-@dataclass
-class TorchHubModel:
-    org: str
-    model: str
 
 
 class TrackingWorker(QObject):
@@ -85,16 +64,6 @@ class TrackingWorker(QObject):
         self._stop_requested.clear()
 
         try:
-            if DEBUG:
-                debugpy.debug_this_thread()
-
-            logger.debug(
-                "TrackingWorker.track | python_thread=%s | qt_current_thread=%r | worker_thread=%r",
-                threading.current_thread().name,
-                QThread.currentThread(),
-                self.thread,
-            )
-
             self.trackingStarted.emit()
 
             model_name = cfg.tracker_name
@@ -141,11 +110,7 @@ class TrackingWorker(QObject):
 
         finally:
             try:
-                import torch
-
                 torch.cuda.empty_cache()
-            except ImportError:
-                logger.debug(f"Could not clear CUDA cache: {TORCH_MISSING_MSG}")
             except Exception:
                 logger.debug("Could not clear CUDA cache", exc_info=True)
 

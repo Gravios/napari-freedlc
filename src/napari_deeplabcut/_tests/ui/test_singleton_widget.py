@@ -24,14 +24,6 @@ class Wrapper:
             self.__wrapped__ = wrapped
 
 
-class DockWrapper:
-    def __init__(self, widget):
-        self._widget = widget
-
-    def widget(self):
-        return self._widget
-
-
 class TestSingleton(ViewerSingletonWidget):
     def __init__(self, napari_viewer):
         if not self._singleton_prepare_init(napari_viewer=napari_viewer):
@@ -168,17 +160,6 @@ def test_is_docked_true_when_widget_directly_registered(qtbot):
 
 
 @pytest.mark.usefixtures("qtbot")
-def test_is_docked_true_when_wrapper_returns_widget(qtbot):
-    viewer = DummyViewer()
-    widget = TestSingleton(viewer)
-    qtbot.addWidget(widget)
-
-    viewer.window.dock_widgets["a"] = DockWrapper(widget)
-
-    assert TestSingleton.is_docked(viewer, widget) is True
-
-
-@pytest.mark.usefixtures("qtbot")
 def test_is_docked_false_when_widget_not_present(qtbot):
     viewer = DummyViewer()
     widget = TestSingleton(viewer)
@@ -240,3 +221,12 @@ def test_singleton_touches_no_instance_attribute_before_qt_init(qtbot):
     again = StrictSingleton(viewer)
     assert again is first and first.init_count == 1
     assert first._viewer_singleton_key is viewer
+
+
+def test_the_existing_keypoint_controls_are_found_only_while_docked(viewer, keypoint_controls):
+    from napari_deeplabcut.widget_factory import get_existing_keypoint_controls
+
+    assert get_existing_keypoint_controls(viewer) is keypoint_controls
+    viewer.window.remove_dock_widget(keypoint_controls)
+    assert not type(keypoint_controls).is_docked(viewer, keypoint_controls)
+    assert get_existing_keypoint_controls(viewer) is None

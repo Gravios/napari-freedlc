@@ -17,6 +17,7 @@ from napari_deeplabcut.config.models import DLCHeaderModel
 from napari_deeplabcut.config.settings import set_auto_open_keypoint_controls
 from napari_deeplabcut.core import io as io
 from napari_deeplabcut.core import keypoints
+from napari_deeplabcut.napari_compat.window import main_window
 
 # os.environ["NAPARI_DLC_HIDE_TUTORIAL"] = "True" # no longer on by default
 
@@ -167,7 +168,7 @@ def viewer(make_napari_viewer_proxy):
         # proactively close dock widgets to drop any lingering Qt refs
         try:
             # close all added dock widgets (if any) before viewer is closed
-            for dw in list(viewer.window._qt_window.findChildren(QDockWidget)):
+            for dw in list(main_window(viewer).findChildren(QDockWidget)):
                 # defensive: some Qt objects can be None during shutdown
                 if hasattr(dw, "close"):
                     dw.close()

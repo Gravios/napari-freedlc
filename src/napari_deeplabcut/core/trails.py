@@ -597,6 +597,19 @@ class TrailsController:
         if checkbox_checked and self._trails is not None:
             self.update_style()
 
+    def on_points_data_changed(self, layer: Points, *, checkbox_checked: bool) -> None:
+        """Call when a managed points layer's points changed: trails on screen for it are redrawn.
+
+        Nothing happens for trails of another layer, hidden trails, or an edit that left
+        the trails' geometry as it was (a relabel the trails do not show, say).
+        """
+        if not checkbox_checked or self._trails is None or not self._trails.visible:
+            return
+        if (self._trails.metadata or {}).get("_source_points_layer_id") != id(layer):
+            return
+        if trails_geometry_signature(layer) != self._trails_geom_sig:
+            self.refresh()
+
     def on_points_layer_added_or_rewired(self, *, checkbox_checked: bool) -> None:
         """
         Call when a managed points layer becomes available or changes ownership.
@@ -614,7 +627,10 @@ class TrailsController:
 
     def on_tracks_layer_removed(self, layer: Tracks) -> bool:
         """
-        Returns True if the removed tracks layer was our trails layer.
+        Returns True if the user removed our trails layer (the checkbox then goes off).
+
+        The controller's own refresh removes the layer to rebuild it: that is not the
+        user's removal, and the trails stay on.
         """
         if self._trails is None:
             return False
@@ -624,7 +640,6 @@ class TrailsController:
                 self._trails = None
                 self._trails_geom_sig = None
                 self._trails_style_sig = None
-                return True
             return False
 
         if layer is self._trails:

@@ -11,7 +11,6 @@ import numpy as np
 from natsort import natsorted
 
 from napari_deeplabcut.core.project_paths import canonicalize_path
-from napari_deeplabcut.utils.deprecations import DeprecationMode, deprecated
 
 logger = logging.getLogger(__name__)
 # DEPRECATED: If another refactor occurs, please consider finalizing the deprecation of this file
@@ -23,24 +22,6 @@ class HeaderLike(Protocol):
     def bodyparts(self) -> list[str]: ...
     @property
     def individuals(self) -> list[str]: ...
-
-
-@deprecated(
-    since="napari-deeplabcut>0.2.1.8, DLC>3.0.0rc14",
-    mode=DeprecationMode.WARN,
-    details="This is no longer used by deeplabcut as of PR #3234 "
-    "'Run update check in separate thread' being merged and will be removed in a future release.",
-)
-def is_latest_version():
-    import json
-    import urllib.request
-
-    from napari_deeplabcut import __version__
-
-    url = "https://pypi.org/pypi/napari-deeplabcut/json"
-    contents = urllib.request.urlopen(url).read()
-    latest_version = json.loads(contents)["info"]["version"]
-    return __version__ == latest_version, latest_version
 
 
 def encode_categories(categories: Sequence, return_unique: bool = False, is_path: bool = True, do_sort: bool = True):

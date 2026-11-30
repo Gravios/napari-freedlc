@@ -551,3 +551,52 @@ def test_build_io_provenance_dict_excludes_none_fields(tmp_path: Path):
         dataset_key="df_with_missing",
     )
     assert "kind" not in d
+
+
+# -----------------------------------------------------------------------------
+# Legacy source_h5 provenance, and the image-metadata merge policies
+# -----------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [("CollectedData_Jane.h5", AnnotationKind.GT), ("machinelabels-iter0.h5", AnnotationKind.MACHINE)],
+)
+def test_legacy_source_h5_gives_provenance_beside_the_file(tmp_path, monkeypatch, name, kind):
+    def undiscoverable(path):
+        raise OSError("no project around it")
+
+    monkeypatch.setattr(metadata_mod, "infer_annotation_kind_for_file", undiscoverable)
+    source = tmp_path / "labeled-data" / "clip" / name
+    io = metadata_mod._build_io_from_source_h5(str(source))
+    assert io["kind"] is kind and io["dataset_key"] == "df_with_missing"
+    assert Path(io["project_root"]) == source.parent.resolve()
+    assert io["source_relpath_posix"].endswith(name)
+
+
+def test_legacy_source_h5_of_an_unknown_kind_has_no_kind(tmp_path, monkeypatch):
+    monkeypatch.setattr(metadata_mod, "infer_annotation_kind_for_file", lambda path: None)
+    io = metadata_mod._build_io_from_source_h5(str(tmp_path / "other.h5"))
+    assert io is not None and "kind" not in io
+
+
+@pytest.mark.parametrize(
+    ("policy", "expected"),
+    [
+        ("replace", {"name": "new"}),
+        ("merge", {"root": "old", "name": "new"}),
+        ("merge_missing", {"root": "old", "name": "kept"}),
+    ],
+)
+def test_image_metadata_merge_policies(policy, expected):
+    layer = DummyLayer(metadata={"root": "old", "name": "kept"})
+    result = metadata_mod.write_image_meta(layer, {"name": "new"}, policy, validate=False)
+    assert isinstance(result, ImageMetadata)
+    assert {k: layer.metadata.get(k) for k in ("root", "name") if k in layer.metadata} == expected
+
+
+def test_invalid_image_metadata_is_refused_and_left_unwritten():
+    layer = DummyLayer(metadata={"name": "kept"})
+    result = metadata_mod.write_image_meta(layer, {"shape": "not a shape"}, "merge")
+    assert isinstance(result, ValidationError) and layer.metadata == {"name": "kept"}
+    # without validation it is written, and the error still returned
+    result = metadata_mod.write_image_meta(layer, {"shape": "not a shape"}, "merge", validate=False)
+    assert isinstance(result, ValidationError) and layer.metadata["shape"] == "not a shape"

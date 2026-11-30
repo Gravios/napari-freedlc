@@ -436,3 +436,84 @@ def test_enrich_metadata_falls_back_to_project_labeled_data_image_name_folder(
 
     assert out["project"] == str(project_root)
     assert out["root"] == str(dataset_dir)
+
+
+# ---------------------------------------------------------------------
+# refusals: what cannot be saved says why
+# ---------------------------------------------------------------------
+class _Warnings:
+    """QMessageBox.warning and message boxes shown with exec(), recorded instead of shown."""
+
+    def __init__(self, monkeypatch):
+        self.shown = []
+        monkeypatch.setattr(
+            save_mod.QMessageBox,
+            "warning",
+            staticmethod(lambda parent, title, text, *a, **k: self.shown.append((title, text))),
+        )
+        monkeypatch.setattr(
+            save_mod.QMessageBox, "exec", lambda box: self.shown.append((box.windowTitle(), box.text()))
+        )
+
+
+@pytest.fixture
+def warnings_shown(monkeypatch):
+    return _Warnings(monkeypatch)
+
+
+def _ready_to_check(monkeypatch, wf, metadata):
+    """Get a layer through the steps before the overwrite check, with ``metadata`` to save."""
+    monkeypatch.setattr(wf, "_ensure_promotion_save_target", lambda layer: True)
+    monkeypatch.setattr(wf, "_maybe_prepare_project_path_override_metadata", lambda layer: (None, False))
+    monkeypatch.setattr(wf, "_enrich_points_metadata_for_save", lambda layer, md: dict(metadata))
+
+
+def test_labels_made_on_a_video_without_extracted_frames_are_not_saved(
+    workflow_factory, points_layer, monkeypatch, warnings_shown, qapp
+):
+    video = Image(np.zeros((3, 8, 8)), name="mouse.mp4")
+    viewer = DummyViewer(layers=[video])
+    viewer.layers.selection = DummySelection([video], active=video)
+    wf, *_ = workflow_factory(viewer=viewer)
+    _ready_to_check(monkeypatch, wf, {"project": "/nowhere"})
+    assert wf._is_video_context_layer(video)
+
+    outcome = wf._save_single_points_layer(points_layer)
+    assert not outcome.saved
+    ((title, text),) = warnings_shown.shown
+    assert title == "Cannot save labels from video directly" and "mouse.mp4" in text
+
+
+def test_a_layer_without_provenance_says_what_is_missing(workflow_factory, points_layer, monkeypatch, warnings_shown):
+    wf, *_ = workflow_factory()
+    _ready_to_check(monkeypatch, wf, {"paths": ["img0001.png"], "root": "/data/labeled-data/v"})
+
+    def no_provenance(data, attributes):
+        raise save_mod.MissingProvenanceError("no source")
+
+    monkeypatch.setattr(save_mod, "compute_overwrite_report_for_points_save", no_provenance)
+    assert not wf._save_single_points_layer(points_layer).saved
+    ((title, text),) = warnings_shown.shown
+    assert title == "Cannot save keypoints"
+    assert "Dataset folder (root): /data/labeled-data/v" in text and "Paths metadata: 1 item(s)" in text
+
+
+def test_a_failure_while_preparing_is_reported_and_nothing_saved(
+    workflow_factory, points_layer, monkeypatch, warnings_shown
+):
+    wf, viewer, *_ = workflow_factory()
+    _ready_to_check(monkeypatch, wf, {"paths": ["img0001.png"], "root": "/data/labeled-data/v"})
+    monkeypatch.setattr(
+        save_mod, "compute_overwrite_report_for_points_save", lambda *a: (_ for _ in ()).throw(OSError("disk gone"))
+    )
+    assert not wf._save_single_points_layer(points_layer).saved
+    ((_, text),) = warnings_shown.shown
+    assert "disk gone" in text
+
+
+def test_declining_the_overwrite_saves_nothing(workflow_factory, points_layer, monkeypatch, warnings_shown):
+    wf, viewer, *_ = workflow_factory()
+    _ready_to_check(monkeypatch, wf, {"paths": ["img0001.png"], "root": "/data/labeled-data/v"})
+    monkeypatch.setattr(save_mod, "compute_overwrite_report_for_points_save", lambda *a: object())
+    monkeypatch.setattr(save_mod, "maybe_confirm_overwrite", lambda **k: False)
+    assert not wf._save_single_points_layer(points_layer).saved and not viewer.layers.save_calls
