@@ -14,6 +14,7 @@ middle click on a marker    delete it, and make its bodypart (and individual) th
                             current keypoint, to place it again with Alt + click
 Ctrl + left drag            pan (Ctrl or Cmd on macOS)
 scroll wheel                zoom
+Ctrl + scroll wheel         next (down) / previous (up) keypoint to label
 ==========================  ======================================================
 
 The marker under the cursor is highlighted, so it is clear which one a click, drag
@@ -41,6 +42,7 @@ from collections.abc import Callable
 from contextlib import nullcontext
 
 import numpy as np
+from napari.components._viewer_mouse_bindings import dims_scroll
 from napari.layers import Points
 from napari.layers.base import ActionType
 from napari.layers.points._points_mouse_bindings import (
@@ -51,7 +53,7 @@ from napari.layers.points._points_mouse_bindings import (
 )
 
 from napari_deeplabcut.core.edit_history import history_of
-from napari_deeplabcut.events import event_bus
+from napari_deeplabcut.events import event_bus, unwrap
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +87,7 @@ def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
     ``store`` is the layer's :class:`~napari_deeplabcut.core.keypoints.KeypointStore`,
     whose current keypoint a middle click sets.
     """
+    layer = unwrap(layer)
     if layer in _installed:
         return
     _installed.add(layer)
@@ -92,9 +95,57 @@ def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
     store_ref = weakref.ref(store) if store is not None else (lambda: None)
     layer.mouse_drag_callbacks.append(_drag_callback(viewer_ref, store_ref))
     layer.mouse_move_callbacks.append(_hover)
+    layer.mouse_wheel_callbacks.append(_wheel_callback(store_ref))
+    _keep_ctrl_wheel_for_keypoints(viewer)
     _highlight_hovered_marker(layer)
     event_bus(viewer).subscribe_layer(layer, ("mode",), lambda event: _keep_scheme(event.layer), owner=layer)
     _keep_scheme(layer)
+
+
+def _keep_ctrl_wheel_for_keypoints(viewer) -> None:
+    """Stop napari's Ctrl + wheel frame scrolling while a keypoint layer is labeled with the scheme.
+
+    napari runs the viewer's wheel callbacks before the active layer's, and its
+    ``dims_scroll`` does not look at ``event.handled``, so it is replaced in the
+    viewer's callbacks by one that leaves Ctrl + wheel to the layer.
+    """
+    callbacks = unwrap(viewer).mouse_wheel_callbacks  # a plugin's viewer is a proxy
+    if _dims_scroll_unless_labeling in callbacks:
+        return
+    for i, callback in enumerate(callbacks):
+        if callback is dims_scroll:
+            callbacks[i] = _dims_scroll_unless_labeling
+            return
+    logger.debug("napari's dims_scroll is not among the viewer's wheel callbacks; Ctrl + wheel may also scroll")
+
+
+def _dims_scroll_unless_labeling(viewer, event):
+    layer = viewer.layers.selection.active
+    if layer is not None and layer in _installed and str(layer.mode) == SCHEME_MODE:
+        return None
+    return dims_scroll(viewer, event)
+
+
+def _wheel_callback(store_ref: Callable):
+    progress = [0.0]  # a trackpad scrolls in fractions of a step
+
+    def keypoint_wheel(layer: Points, event):
+        if str(layer.mode) != SCHEME_MODE or not set(event.modifiers) & _PAN_MODIFIERS:
+            return
+        event.handled = True
+        store = store_ref()
+        if store is None:
+            return
+        progress[0] += float(np.clip(event.delta[1], -1, 1))  # at most one step per event
+        while abs(progress[0]) >= 1:
+            if progress[0] > 0:  # wheel up: back through the keypoints
+                store.prev_keypoint()
+                progress[0] -= 1
+            else:
+                store.next_keypoint()
+                progress[0] += 1
+
+    return keypoint_wheel
 
 
 def _hover(layer: Points, event) -> None:

@@ -398,7 +398,7 @@ class Tutorial(QDialog):
                 "Corresponding layer controls can be found at the top left.\n"
                 "Alt + left click adds the current keypoint, left click selects a marker,\n"
                 "left drag selects, right drag moves, middle click deletes; Ctrl + left drag pans.\n"
-                "Ctrl+Z undoes an edit, Ctrl+Shift+Z redoes it.",
+                "Ctrl + wheel picks the keypoint to label; Ctrl+Z undoes an edit, Ctrl+Shift+Z redoes it.",
                 (0.1, 0.2),
             ),
             Tip(

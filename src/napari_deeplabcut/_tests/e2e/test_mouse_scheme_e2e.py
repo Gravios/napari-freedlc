@@ -184,3 +184,56 @@ def test_ctrl_left_drag_pans_and_keeps_the_grabbed_point_under_the_cursor(viewer
     after = np.asarray(viewer.camera.center, dtype=float)
     assert len(layer.data) == 3 and not layer.selected_data  # neither added nor selected
     assert not np.allclose(before[-2:], after[-2:])
+
+
+class _Native:
+    def inverted(self):
+        return False
+
+
+def _wheel(viewer, delta_y, modifiers=("Control",)):
+    """A wheel event through napari's order: the viewer's callbacks, then the active layer's."""
+    from napari.utils.interactions import mouse_wheel_callbacks
+
+    event = ReadOnlyWrapper(
+        Event(
+            "mouse_wheel",
+            native=_Native(),
+            modifiers=list(modifiers),
+            delta=(0.0, delta_y),
+            position=(0, 20.0, 20.0),
+            pos=np.array([200.0, 200.0]),
+            view_direction=None,
+            dims_displayed=[1, 2],
+        ),
+        exceptions=("handled",),
+    )
+    mouse_wheel_callbacks(unwrap(viewer), event)
+    active = viewer.layers.selection.active
+    if active is not None:
+        mouse_wheel_callbacks(unwrap(active), event)
+
+
+def test_ctrl_wheel_steps_through_the_keypoints_instead_of_the_frames(viewer, labeled):
+    layer, store = labeled
+    viewer.dims.set_current_step(0, 2)
+    store.current_keypoint = keypoints.Keypoint("snout", "")
+    _wheel(viewer, -1.0)  # down: next
+    assert store.current_keypoint.label == "paw" and viewer.dims.current_step[0] == 2
+    _wheel(viewer, -1.0)
+    assert store.current_keypoint.label == "tail"
+    _wheel(viewer, 1.0)  # up: previous
+    assert store.current_keypoint.label == "paw"
+    _wheel(viewer, 0.5)  # a trackpad: half a step, then the rest
+    assert store.current_keypoint.label == "paw"
+    _wheel(viewer, 0.5)
+    assert store.current_keypoint.label == "snout" and viewer.dims.current_step[0] == 2
+
+
+def test_ctrl_wheel_scrolls_the_frames_on_other_layers(viewer, labeled):
+    layer, store = labeled
+    viewer.dims.set_current_step(0, 2)
+    image = next(ly for ly in viewer.layers if ly is not layer and ly.name != "clip-01 proposals")
+    viewer.layers.selection.active = image
+    _wheel(viewer, -1.0)
+    assert viewer.dims.current_step[0] != 2
