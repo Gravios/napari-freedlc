@@ -48,6 +48,7 @@ from ...events import (
     event_bus,
 )
 from ...napari_compat import install_add_wrapper
+from ...napari_compat.window import keep_keys_on_canvas
 from ...tracking.core.data import TRACKING_LAYER_METADATA_KEY, is_tracking_result_points_layer
 from ...ui.base_widget._qt_timers import OwnedTimersMixin
 from ...ui.cropping import resolve_project_path_from_image_layer
@@ -220,6 +221,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             self.bus.subscribe(LayerInserted, self.on_insert, owner=self),
             self.bus.subscribe(LayerRemoved, self.on_remove, owner=self),
         ]
+        # a click on a control (layer controls, our panels) must not take the shortcuts away
+        keep_keys_on_canvas(self.viewer)
         self._attached = True
 
     def detach(self) -> None:
