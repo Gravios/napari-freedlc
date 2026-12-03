@@ -21,6 +21,8 @@ import numpy as np
 import pandas as pd
 from napari.layers import Points
 
+from napari_deeplabcut.core.layers import append_markers, keypoint_keys
+
 logger = logging.getLogger(__name__)
 
 __all__ = ["Clipboard", "clipboard", "copy_selected", "paste"]
@@ -63,12 +65,6 @@ def copy_selected(layer: Points) -> int:
     return len(rows)
 
 
-def _keys(features: pd.DataFrame) -> list[tuple[str, str]]:
-    labels = features["label"] if "label" in features else pd.Series([""] * len(features))
-    ids = features["id"] if "id" in features else pd.Series([""] * len(features))
-    return [(str(label), "" if pd.isna(i) else str(i)) for label, i in zip(labels, ids, strict=False)]
-
-
 def paste(layer: Points, viewer) -> int:
     """Paste the clipboard into ``layer`` on the frame on screen; return how many markers came."""
     held = clipboard()
@@ -81,8 +77,8 @@ def paste(layer: Points, viewer) -> int:
     for axis in range(min(data.shape[1] if data.ndim == 2 else 0, len(step))):
         if axis not in displayed:
             on_screen &= data[:, axis] == step[axis]
-    present = set(_keys(layer.features.iloc[np.flatnonzero(on_screen)])) if len(data) else set()
-    take = [key not in present for key in _keys(held.features)]
+    present = set(keypoint_keys(layer.features.iloc[np.flatnonzero(on_screen)])) if len(data) else set()
+    take = [key not in present for key in keypoint_keys(held.features)]
     if not any(take):
         return 0
     rows = held.data[np.asarray(take)].copy()
@@ -94,20 +90,8 @@ def paste(layer: Points, viewer) -> int:
         if axis not in displayed and axis < len(step):
             rows[:, axis] = step[axis]  # onto the frame on screen
 
-    before = len(data)
-    styles = {}
-    for name, values in held.styles.items():
-        current = np.asarray(getattr(layer, name))
-        if len(current) == before:
-            styles[name] = np.concatenate([current, values[np.asarray(take)]])
-    features = pd.concat(
-        [layer.features, held.features.iloc[np.flatnonzero(take)].reindex(columns=layer.features.columns)],
-        ignore_index=True,
-    )  # read before the data is set: napari resizes the features then
-    layer.data = np.vstack([data, rows]) if before else rows
-    layer.features = features
-    for name, values in styles.items():
-        setattr(layer, name, values)
-    layer.refresh_colors(update_color_mapping=False)
-    layer.selected_data = set(range(before, before + len(rows)))
-    return len(rows)
+    take_rows = np.flatnonzero(take)
+    styles = {name: values[take_rows] for name, values in held.styles.items()}
+    added = append_markers(layer, rows, held.features.iloc[take_rows], styles)
+    layer.selected_data = set(added)
+    return len(added)

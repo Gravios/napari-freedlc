@@ -10,7 +10,6 @@ import pytest
 from napari.layers import Points
 from qtpy.QtWidgets import QMessageBox
 
-from napari_deeplabcut.core.models import AnnotationKind
 from napari_deeplabcut.events import unwrap
 from napari_deeplabcut.ui import fdlc_panel
 
@@ -78,40 +77,86 @@ def test_the_button_shows_for_workspace_videos_only(viewer, keypoint_controls, q
     assert FRAMES[2] in panel.button.toolTip()
 
 
-def test_the_frame_on_screen_gets_proposals_and_open_edits_are_kept(
+def _on(layer, frame):
+    """The (bodypart, position) of each marker of ``layer`` on ``frame``."""
+    data = np.asarray(layer.data)
+    rows = np.flatnonzero(data[:, 0] == frame) if len(data) else []
+    return {str(layer.features["label"].iloc[i]): tuple(data[i, 1:]) for i in rows}
+
+
+def test_the_models_markers_go_into_the_labels_layer_as_one_undo_step(
     viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc
 ):
+    from napari_deeplabcut.core.edit_history import history_of
+
     panel = keypoint_controls.fdlc_panel
-    folder = make_workspace(tmp_path, labels=labels_long(FRAMES[:1]))
-    layers = _open(viewer, qtbot, folder)
-    viewer.layers.selection.active = layers["clip-01 labels"]
+    layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:1])))
+    labels = unwrap(layers["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    before = len(labels.data)
 
     _press(panel, qtbot, viewer, 2)
-    proposals = next(ly for ly in viewer.layers if ly.name == "clip-01 proposals")
-    assert proposals.metadata["io"]["kind"] is AnnotationKind.MACHINE
-    assert _frames_of(proposals) == [2]
-    assert unwrap(viewer.layers.selection.active) is unwrap(proposals)  # the viewer is a napari proxy
-    assert "proposed 3 marker(s)" in viewer.status
+    assert _on(labels, 2) == {"snout": (8.0, 5.0), "paw": (9.0, 6.0), "tail": (10.0, 7.0)}  # (y, x)
+    assert labels.selected_data == set(range(before, before + 3))
+    assert unwrap(viewer.layers.selection.active) is labels
+    assert not any(ly.name == "clip-01 proposals" for ly in viewer.layers)
+    assert "added 3 marker(s)" in viewer.status
 
-    moved = proposals.data.copy()  # an edit not saved yet
-    moved[:, 1:] += 4.0
-    proposals.data = moved
-    _press(panel, qtbot, viewer, 3)
-    assert len([ly for ly in viewer.layers if ly.name == "clip-01 proposals"]) == 1
+    qtbot.wait(1)  # the edit closes at the end of the event-loop turn
+    assert history_of(labels).undo() and _on(labels, 2) == {}  # one step takes them all back
+
+
+def test_a_partly_labeled_frame_gets_only_its_missing_keypoints(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+    panel = keypoint_controls.fdlc_panel
+    layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:1])))
+    labels = unwrap(layers["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    mine = _on(labels, 0)
+    keep = np.asarray(labels.features["label"]) != "tail"  # the tail not placed yet
+    features = labels.features[keep].reset_index(drop=True)
+    labels.data = np.asarray(labels.data)[keep]
+    labels.features = features
+
+    _press(panel, qtbot, viewer, 0)
+    placed = _on(labels, 0)
+    assert placed["snout"] == mine["snout"] and placed["paw"] == mine["paw"]  # mine stay
+    assert placed["tail"] == (10.0, 7.0)  # the model's
+    assert "added 1 marker(s)" in viewer.status
+
+
+def test_the_frame_leaves_an_open_proposals_layer(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+    panel = keypoint_controls.fdlc_panel
+    folder = make_workspace(
+        tmp_path, labels=labels_long(FRAMES[:1]), proposals=labels_long(FRAMES[2:4], likelihood=0.8)
+    )
+    layers = _open(viewer, qtbot, folder)
+    proposals = unwrap(next(ly for ly in viewer.layers if ly.name == "clip-01 proposals"))
     assert _frames_of(proposals) == [2, 3]
-    on_2 = np.asarray(proposals.data)[np.asarray(proposals.data)[:, 0] == 2]
-    np.testing.assert_allclose(on_2[:, 1:], moved[:, 1:])  # the edit is still there
-    labels_of_3 = np.asarray(proposals.features["label"])[np.asarray(proposals.data)[:, 0] == 3]
-    assert sorted(labels_of_3) == ["paw", "snout", "tail"]
+    viewer.layers.selection.active = layers["clip-01 labels"]
+    _press(panel, qtbot, viewer, 2)
+    assert _frames_of(proposals) == [3]  # frame 2's markers are in the labels now
+    assert set(_on(unwrap(layers["clip-01 labels"]), 2)) == {"snout", "paw", "tail"}
 
 
-def test_a_labeled_frame_is_not_sent_to_the_model(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+def test_a_fully_labeled_frame_is_not_sent_to_the_model(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
     panel = keypoint_controls.fdlc_panel
     layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:1])))
     viewer.layers.selection.active = layers["clip-01 labels"]
     _press(panel, qtbot, viewer, 0)
-    assert "already has labels" in viewer.status
-    assert not any(ly.name == "clip-01 proposals" for ly in viewer.layers)
+    assert "already has every keypoint" in viewer.status
+
+
+def test_with_the_labels_layer_closed_they_go_to_the_proposals_layer(
+    viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc
+):
+    panel = keypoint_controls.fdlc_panel
+    layers = _open(viewer, qtbot, make_workspace(tmp_path, proposals=labels_long(FRAMES[3:4], likelihood=0.8)))
+    viewer.layers.remove(layers["clip-01 labels"])
+    proposals = layers["clip-01 proposals"]
+    viewer.layers.selection.active = proposals
+    _press(panel, qtbot, viewer, 2)
+    assert _frames_of(proposals) == [2, 3]
+    assert "proposed 3 marker(s)" in viewer.status
 
 
 def test_a_failure_is_shown(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc, monkeypatch):
@@ -148,8 +193,7 @@ def test_shift_l_labels_the_frame_on_screen(viewer, keypoint_controls, qtbot, tm
     callback = unwrap(labels).keymap[coerce_keybinding("Shift+L")]
     callback(unwrap(labels))
     qtbot.waitUntil(lambda: panel._running is None, timeout=30_000)
-    proposals = next(ly for ly in viewer.layers if ly.name == "clip-01 proposals")
-    assert _frames_of(proposals) == [4]
+    assert set(_on(unwrap(labels), 4)) == {"snout", "paw", "tail"}
 
     input_prefs.set_bindings({"annotation.label_frame_with_fdlc": ["Ctrl+L"]})  # rebound: the tooltip follows
     assert "(Ctrl+L)" in panel.button.toolTip()

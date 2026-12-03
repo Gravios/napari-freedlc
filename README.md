@@ -34,8 +34,8 @@ Differences from upstream:
   extracts frames and opens the same folder;
 - for a workspace video, **Label frame with fdlc** in Keypoint controls (`Shift+L`) runs
   FreeDLC's latest model on the frame on screen (`fdlc propose`, in the background)
-  and adds its markers to the proposals layer, to correct and accept
-  (`ui/fdlc_panel.py`);
+  and adds its markers to the labels layer, for the keypoints the frame does not have
+  yet, as one undo step; correct them and save (`ui/fdlc_panel.py`);
 - it reads a workspace `project.toml` for the keypoint schema
   (`core/workspace_config.py`), including its `[display]` table. `project.toml` on
   its own names no video, so a layer opened from it alone is refused on save;
@@ -236,7 +236,7 @@ after that it is gone. On other keypoint layers `Delete` deletes the selected po
 - `E`: toggle edge coloring
 - `F`: toggle between individual and body-part coloring modes
 - `Shift+L`: label the frame on screen with FreeDLC's model (**Label frame with fdlc**,
-  for a FreeDLC workspace video)
+  for a FreeDLC workspace video; the markers go into the labels layer)
 - `V`: toggle visibility of the selected layer
 - `Backspace`: delete selected point(s) (napari's `1` does nothing on keypoint layers)
 - `Delete`: delete the frame on screen from a workspace video's annotation frames

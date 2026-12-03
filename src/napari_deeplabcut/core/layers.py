@@ -303,6 +303,43 @@ def set_uniform_point_size(layer: Points, size: int) -> None:
         layer.size = float(size)
 
 
+def keypoint_keys(features) -> list[tuple[str, str]]:
+    """``(bodypart, individual)`` of each row of a keypoint layer's features (individual "" when none)."""
+    import pandas as pd
+
+    labels = features["label"] if "label" in features else pd.Series([""] * len(features))
+    ids = features["id"] if "id" in features else pd.Series([""] * len(features))
+    return [(str(label), "" if pd.isna(i) else str(i)) for label, i in zip(labels, ids, strict=False)]
+
+
+def append_markers(layer: Points, rows: np.ndarray, features, styles: dict | None = None) -> range:
+    """Add markers to ``layer`` (positions ``rows``, their ``features``); return their indices.
+
+    ``styles`` maps a per-point array (``size``, ``symbol``, ...) to the new markers'
+    values; without it napari gives them the layer's current style. The features are
+    read before the data is set, because napari resizes them then. Done on a keypoint
+    layer in one event-loop turn, the addition is one step of the edit history.
+    """
+    import pandas as pd
+
+    data = np.asarray(layer.data)
+    before = len(data)
+    rows = np.asarray(rows, dtype=float)
+    kept_styles = {}
+    for name, values in (styles or {}).items():
+        current = np.asarray(getattr(layer, name))
+        if len(current) == before:
+            kept_styles[name] = np.concatenate([current, np.asarray(values)])
+    new_features = pd.DataFrame(features).reset_index(drop=True).reindex(columns=layer.features.columns)
+    combined = pd.concat([layer.features, new_features], ignore_index=True)
+    layer.data = np.vstack([data, rows]) if before else rows
+    layer.features = combined
+    for name, values in kept_styles.items():
+        setattr(layer, name, values)
+    layer.refresh_colors(update_color_mapping=False)
+    return range(before, before + len(rows))
+
+
 def apply_bodypart_sizes(layer: Points, indices=None) -> bool:
     """Size points by their bodypart's configured size; return False if none is configured.
 
