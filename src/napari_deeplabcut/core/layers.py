@@ -340,6 +340,33 @@ def append_markers(layer: Points, rows: np.ndarray, features, styles: dict | Non
     return range(before, before + len(rows))
 
 
+#: per-point arrays carried by row when markers are taken out (napari resizes them from the end)
+_PER_POINT = ("size", "symbol", "border_width", "shown")
+
+
+def replace_frame_markers(layer: Points, frame: int, rows: np.ndarray, features) -> range:
+    """Replace every marker of ``layer`` on ``frame`` with new ones; return the new markers' indices.
+
+    ``rows`` are full positions (frame first). The other markers keep their per-point
+    styles, carried by row. Done in one event-loop turn on a keypoint layer, the
+    replacement is one step of the edit history.
+    """
+    data = np.asarray(layer.data)
+    keep = data[:, 0].astype(int) != int(frame) if len(data) else np.zeros(0, dtype=bool)
+    if not keep.all():
+        styles = {}
+        for name in _PER_POINT:
+            values = np.asarray(getattr(layer, name))
+            if values.ndim >= 1 and len(values) == len(data):
+                styles[name] = values[keep]
+        features_kept = layer.features[keep].reset_index(drop=True)  # read before the data is set
+        layer.data = data[keep]
+        layer.features = features_kept
+        for name, values in styles.items():
+            setattr(layer, name, values)
+    return append_markers(layer, rows, features)
+
+
 def apply_bodypart_sizes(layer: Points, indices=None) -> bool:
     """Size points by their bodypart's configured size; return False if none is configured.
 

@@ -24,14 +24,16 @@ FAKE_FDLC = textwrap.dedent(
     import pandas as pd
 
     args = sys.argv[1:]
-    assert args[0] == "propose", args
+    assert args[0] == "propose" and "--relabel" in args, args
     video, image, root = args[1], args[args.index("--image") + 1], Path(args[args.index("--project") + 1])
     if image == "{fail}":
         print("cannot run the model: no torch")
         sys.exit(2)
     path = root / "sources" / "annotations" / video / "proposals.parquet"
+    unsure = image == "{unsure}"  # nothing reaches the pcutoff: no position placed
     rows = pd.DataFrame({{"image": image, "individual": "single", "bodypart": ["snout", "paw", "tail"],
-                         "x": [5.0, 6.0, 7.0], "y": [8.0, 9.0, 10.0], "likelihood": 0.9}})
+                         "x": [float("nan")] * 3 if unsure else [5.0, 6.0, 7.0],
+                         "y": [float("nan")] * 3 if unsure else [8.0, 9.0, 10.0], "likelihood": 0.9}})
     if path.is_file():
         earlier = pd.read_parquet(path)
         rows = pd.concat([earlier[earlier["image"] != image], rows], ignore_index=True)
@@ -44,7 +46,7 @@ FAKE_FDLC = textwrap.dedent(
 @pytest.fixture
 def fake_fdlc(tmp_path, monkeypatch):
     script = tmp_path / "fake_fdlc.py"
-    script.write_text(FAKE_FDLC.format(fail=FRAMES[5]))
+    script.write_text(FAKE_FDLC.format(fail=FRAMES[5], unsure=FRAMES[4]))
     monkeypatch.setattr(fdlc_panel, "fdlc_command", lambda: [sys.executable, str(script)])
     return script
 
@@ -100,28 +102,60 @@ def test_the_models_markers_go_into_the_labels_layer_as_one_undo_step(
     assert labels.selected_data == set(range(before, before + 3))
     assert unwrap(viewer.layers.selection.active) is labels
     assert not any(ly.name == "clip-01 proposals" for ly in viewer.layers)
-    assert "added 3 marker(s)" in viewer.status
+    assert "3 marker(s) on" in viewer.status
 
     qtbot.wait(1)  # the edit closes at the end of the event-loop turn
     assert history_of(labels).undo() and _on(labels, 2) == {}  # one step takes them all back
 
 
-def test_a_partly_labeled_frame_gets_only_its_missing_keypoints(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+def test_a_labeled_frames_markers_are_replaced_and_one_undo_brings_them_back(
+    viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc
+):
+    from napari_deeplabcut.core.edit_history import history_of
+
     panel = keypoint_controls.fdlc_panel
-    layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:1])))
+    layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:2])))
     labels = unwrap(layers["clip-01 labels"])
     viewer.layers.selection.active = labels
-    mine = _on(labels, 0)
-    keep = np.asarray(labels.features["label"]) != "tail"  # the tail not placed yet
-    features = labels.features[keep].reset_index(drop=True)
-    labels.data = np.asarray(labels.data)[keep]
-    labels.features = features
+    mine, other = _on(labels, 0), _on(labels, 1)
+    shown = np.asarray(labels.shown).copy()
+    hidden = int(np.flatnonzero(np.asarray(labels.data)[:, 0] == 1)[0])  # a marker on the other frame
+    shown[hidden] = False
+    labels.shown = shown
+    qtbot.wait(1)
 
     _press(panel, qtbot, viewer, 0)
-    placed = _on(labels, 0)
-    assert placed["snout"] == mine["snout"] and placed["paw"] == mine["paw"]  # mine stay
-    assert placed["tail"] == (10.0, 7.0)  # the model's
-    assert "added 1 marker(s)" in viewer.status
+    assert _on(labels, 0) == {"snout": (8.0, 5.0), "paw": (9.0, 6.0), "tail": (10.0, 7.0)}  # the model's
+    assert _on(labels, 1) == other  # the other frame as it was
+    on_1 = np.flatnonzero(np.asarray(labels.data)[:, 0] == 1)
+    assert not np.asarray(labels.shown)[on_1].all()  # and its hidden marker still hidden
+
+    qtbot.wait(1)
+    assert history_of(labels).undo()
+    assert _on(labels, 0) == mine
+
+
+def test_when_the_model_places_nothing_the_frame_is_unchanged(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+    panel = keypoint_controls.fdlc_panel
+    layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long([FRAMES[4]])))
+    labels = unwrap(layers["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    mine = _on(labels, 4)
+    _press(panel, qtbot, viewer, 4)
+    assert _on(labels, 4) == mine and "unchanged" in viewer.status
+
+
+def test_an_older_freedlc_is_named(viewer, keypoint_controls, qtbot, tmp_path, monkeypatch):
+    old = tmp_path / "old_fdlc.py"
+    old.write_text("import sys\nprint('fdlc: error: unrecognized arguments: --relabel')\nsys.exit(2)\n")
+    monkeypatch.setattr(fdlc_panel, "fdlc_command", lambda: [sys.executable, str(old)])
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]) or QMessageBox.StandardButton.Ok)
+    panel = keypoint_controls.fdlc_panel
+    layers = _open(viewer, qtbot, make_workspace(tmp_path))
+    viewer.layers.selection.active = layers["clip-01 labels"]
+    _press(panel, qtbot, viewer, 1)
+    assert shown and "update FreeDLC" in shown[0]
 
 
 def test_the_frame_leaves_an_open_proposals_layer(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
@@ -136,14 +170,6 @@ def test_the_frame_leaves_an_open_proposals_layer(viewer, keypoint_controls, qtb
     _press(panel, qtbot, viewer, 2)
     assert _frames_of(proposals) == [3]  # frame 2's markers are in the labels now
     assert set(_on(unwrap(layers["clip-01 labels"]), 2)) == {"snout", "paw", "tail"}
-
-
-def test_a_fully_labeled_frame_is_not_sent_to_the_model(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
-    panel = keypoint_controls.fdlc_panel
-    layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:1])))
-    viewer.layers.selection.active = layers["clip-01 labels"]
-    _press(panel, qtbot, viewer, 0)
-    assert "already has every keypoint" in viewer.status
 
 
 def test_with_the_labels_layer_closed_they_go_to_the_proposals_layer(
@@ -187,13 +213,13 @@ def test_shift_l_labels_the_frame_on_screen(viewer, keypoint_controls, qtbot, tm
     layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:1])))
     labels = layers["clip-01 labels"]
     viewer.layers.selection.active = labels
-    viewer.dims.set_current_step(0, 4)
+    viewer.dims.set_current_step(0, 3)
     assert "(Shift+L)" in panel.button.toolTip()
 
     callback = unwrap(labels).keymap[coerce_keybinding("Shift+L")]
     callback(unwrap(labels))
     qtbot.waitUntil(lambda: panel._running is None, timeout=30_000)
-    assert set(_on(unwrap(labels), 4)) == {"snout", "paw", "tail"}
+    assert set(_on(unwrap(labels), 3)) == {"snout", "paw", "tail"}
 
     input_prefs.set_bindings({"annotation.label_frame_with_fdlc": ["Ctrl+L"]})  # rebound: the tooltip follows
     assert "(Ctrl+L)" in panel.button.toolTip()

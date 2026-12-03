@@ -1,13 +1,15 @@
 """Label the frame on screen with a FreeDLC model: Keypoint controls' **Label frame with fdlc**.
 
 For a FreeDLC workspace video (see :mod:`napari_deeplabcut.core.workspace_reader`), the
-button runs ``fdlc propose <video> --image <frame>``: FreeDLC runs the project's latest
-model on that frame and writes its positions to ``proposals.parquet``. Those markers are
-then added to the video's labels layer on that frame, as one step of the edit history:
-keypoints the frame already has are left as they are, and the frame leaves an open
-proposals layer (saving the labels drops it from ``proposals.parquet`` too). Correct
-them there and save the labels. Only with no labels layer open (``proposals.parquet``
-opened on its own) do they go to the proposals layer, to be accepted by saving it.
+button runs ``fdlc propose <video> --image <frame> --relabel``: FreeDLC runs the
+project's latest model on that frame -- on the frame set the model was trained on, the
+processed frames by default -- and writes its positions, scaled to original pixels, to
+``proposals.parquet``, labeled frame or not. Those markers then replace the frame's
+markers in the video's labels layer, as one step of the edit history (Ctrl+Z brings
+the old ones back); when the model places none, the frame is left as it was. The frame
+leaves an open proposals layer (saving the labels drops it from ``proposals.parquet``
+too). Correct them and save the labels. Only with the labels layer closed do they go
+to the proposals layer, to be accepted by saving it.
 
 FreeDLC runs in a separate process (``QProcess``), so napari stays responsive while the
 model loads, and the plugin needs neither FreeDLC nor torch. The command is the
@@ -30,9 +32,8 @@ from qtpy.QtCore import QProcess
 from qtpy.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QWidget
 
 from napari_deeplabcut.config.input_prefs import input_preferences
-from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
-from napari_deeplabcut.core.layers import append_markers, apply_bodypart_sizes, keypoint_keys
+from napari_deeplabcut.core.layers import apply_bodypart_sizes, replace_frame_markers
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
@@ -135,49 +136,30 @@ def _drop_frame(layer: Points, frame: str) -> None:
 
 
 def add_frame_proposals_to_labels(viewer, annotation: WorkspaceAnnotation, frame: str) -> int | None:
-    """Add the model's markers on ``frame`` to ``annotation``'s labels layer; return how many.
+    """Replace ``frame``'s markers in ``annotation``'s labels layer with the model's; return how many.
 
-    Keypoints the frame already has in the layer are left as they are. The frame leaves an
-    open proposals layer. The added markers are selected. None when no labels layer shows
-    that frame (the caller then shows the proposals layer instead).
+    The model's markers are in original pixels, as the layer is. When it placed none,
+    the frame keeps its markers. The new markers are selected, and the frame leaves an
+    open proposals layer. None when no labels layer shows that frame (the caller then
+    shows the proposals layer instead).
     """
     labels = points_layer_of(viewer, annotation, LABELS_FILE)
     index = frame_index(labels, frame) if labels is not None else None
     if index is None:
         return None
     found = _frame_proposals(annotation, frame)
-    if found is None:
+    if found is None or not len(found[0]):
         return 0
     positions, features = found
-    data = np.asarray(labels.data)
-    on_frame = data[:, 0].astype(int) == index if len(data) else np.zeros(0, bool)
-    present = set(keypoint_keys(labels.features[on_frame])) if len(data) else set()
-    take = np.array([key not in present for key in keypoint_keys(features)], dtype=bool)
-    if take.any():
-        rows = np.column_stack([np.full(int(take.sum()), float(index)), positions[take]])
-        added = append_markers(labels, rows, features[take])
-        apply_bodypart_sizes(labels)  # each bodypart's size, not napari's current size
-        mark_layer_presentation_changed(labels)
-        labels.selected_data = set(added)
+    rows = np.column_stack([np.full(len(positions), float(index)), positions])
+    placed = replace_frame_markers(labels, index, rows, features)
+    apply_bodypart_sizes(labels)  # each bodypart's size, not napari's current size
+    mark_layer_presentation_changed(labels)
+    labels.selected_data = set(placed)
     proposals = points_layer_of(viewer, annotation, PROPOSALS_FILE)
     if proposals is not None:
         _drop_frame(proposals, frame)
-    return int(take.sum())
-
-
-def _all_keypoints_on(layer: Points, index: int) -> bool:
-    """Whether every keypoint of ``layer`` is already placed on frame ``index``."""
-    data = np.asarray(layer.data)
-    if not len(data):
-        return False
-    on_frame = data[:, 0].astype(int) == index
-    if not on_frame.any():
-        return False
-    store = keypoints.store_of(layer)
-    if store is None:
-        return True  # cannot tell what is missing: treat a labeled frame as done
-    wanted = {(kp.label, kp.id or "") for kp in store._keypoints}
-    return wanted <= set(keypoint_keys(layer.features[on_frame]))
+    return len(placed)
 
 
 class FdlcPanel(QWidget):
@@ -229,8 +211,8 @@ class FdlcPanel(QWidget):
         else:
             keys = input_preferences().effective_keys(COMMAND_ID)
             self.button.setToolTip(
-                f"Run the project's latest model on {frame or 'this frame'} and add its markers to the "
-                "labels, for the keypoints the frame does not have yet; correct them and save"
+                f"Run the project's latest model on {frame or 'this frame'} and replace the frame's markers "
+                "with its markers (Ctrl+Z brings them back); correct them and save the labels"
                 + (f" ({' or '.join(keys)})" if keys else "")
             )
 
@@ -242,11 +224,6 @@ class FdlcPanel(QWidget):
         annotation, layer = target
         frame = self.current_frame(layer)
         if frame is None:
-            return
-        labels = points_layer_of(self.viewer, annotation, LABELS_FILE)
-        index = frame_index(labels, frame) if labels is not None else None
-        if index is not None and _all_keypoints_on(labels, index):
-            self.viewer.status = f"{frame} already has every keypoint"
             return
         command = fdlc_command()
         if command is None:
@@ -260,7 +237,16 @@ class FdlcPanel(QWidget):
         self.button.setEnabled(False)
         self.button.setText(f"Labeling {frame}…")
         self.viewer.status = f"fdlc: running the model on {frame}…"
-        args = [*command[1:], "propose", annotation.video_id, "--image", frame, "--project", str(annotation.root)]
+        args = [
+            *command[1:],
+            "propose",
+            annotation.video_id,
+            "--image",
+            frame,
+            "--relabel",
+            "--project",
+            str(annotation.root),
+        ]
         logger.info("running %s %s", command[0], " ".join(args))
         process.start(command[0], args)
 
@@ -274,7 +260,10 @@ class FdlcPanel(QWidget):
         lines = [line for line in output.splitlines() if line.strip()]
         if exit_code != 0:
             logger.warning("fdlc propose failed (%s): %s", exit_code, output)
-            QMessageBox.warning(self, BUTTON_TEXT, f"fdlc could not label {frame}:\n\n" + "\n".join(lines[-12:]))
+            hint = ""
+            if "--relabel" in output:  # a FreeDLC from before `propose --relabel`
+                hint = "\n\nThis FreeDLC has no `fdlc propose --relabel`: update FreeDLC (Help > How to Update)."
+            QMessageBox.warning(self, BUTTON_TEXT, f"fdlc could not label {frame}:\n\n" + "\n".join(lines[-12:]) + hint)
             return
         added = add_frame_proposals_to_labels(self.viewer, annotation, frame)
         if added is None:  # no labels layer shows the frame: the proposals layer does
@@ -285,6 +274,6 @@ class FdlcPanel(QWidget):
             return
         self.viewer.layers.selection.active = points_layer_of(self.viewer, annotation, LABELS_FILE)
         if added:
-            self.viewer.status = f"fdlc: added {added} marker(s) to {frame}; correct them and save the labels"
-        else:  # FreeDLC's own words: below the pcutoff, or the frame's labels are saved
-            self.viewer.status = lines[-1] if lines else f"fdlc: no marker to add to {frame}"
+            self.viewer.status = f"fdlc: {added} marker(s) on {frame} from the model; correct them and save the labels"
+        else:  # FreeDLC's own words (no marker reached the pcutoff); the frame keeps its markers
+            self.viewer.status = (lines[-1] if lines else f"fdlc: no marker for {frame}") + "; the frame is unchanged"
