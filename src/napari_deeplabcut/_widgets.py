@@ -54,6 +54,7 @@ from .core.config_sync import (
     resolve_config_path_from_layer,
     save_point_size_to_config,
 )
+from .core.edit_history import viewer_history
 from .core.layer_lifecycle import (
     PlaceholderConfigAction,
     PointsLayerSetupRequest,
@@ -109,6 +110,8 @@ from .ui.debug_window import DebugTextWindow, make_issue_report_provider
 from .ui.dialogs import Shortcuts, Tutorial
 from .ui.edit_menu import install_edit_menu
 from .ui.fdlc_panel import FdlcPanel
+from .ui.frame_reload import ACTION_TEXT as RELOAD_ACTION_TEXT
+from .ui.frame_reload import reload_video_frames
 from .ui.input_prefs_dialog import InputPreferencesDialog
 from .ui.labels_and_dropdown import (
     DropdownMenu,
@@ -116,10 +119,15 @@ from .ui.labels_and_dropdown import (
 )
 from .ui.layer_stats import LayerStatusPanel
 from .ui.plots.trajectory import TrajectoryMatplotlibCanvas
+from .ui.skeleton_overlay import SkeletonOverlay
 from .ui.ui_dialogs.save import PointsLayerSaveWorkflow
 from .utils.debug import get_debug_recorder, install_debug_recorder, log_timing
 
 logger = logging.getLogger(__name__)
+
+
+#: the object name of File > Reload video frames (one per window)
+RELOAD_ACTION_NAME = "napari_freedlc_reload_frames"
 
 
 class KeypointControls(ViewerSingletonWidget):
@@ -234,11 +242,19 @@ class KeypointControls(ViewerSingletonWidget):
         self._show_traj_plot_cb.setChecked(False)
         self._show_traj_plot_cb.setEnabled(False)
         self._view_scheme_cb = QCheckBox("Show color scheme", parent=self)
+        self._skeleton_overlay = SkeletonOverlay(self.viewer)
+        self._skeleton_cb = QCheckBox("Show skeleton", parent=self)
+        self._skeleton_cb.setToolTip(
+            "Join the markers on the frame shown by the project's skeleton (its pairs of bodyparts), "
+            "so swapped markers show as crossed lines"
+        )
+        self._skeleton_cb.toggled.connect(self._skeleton_overlay.set_shown)
 
         grid.addWidget(self._confirm_overwrite_cb, 0, 0)
         grid.addWidget(self._show_traj_plot_cb, 1, 0)
         grid.addWidget(self._trail_cb, 2, 0)
         grid.addWidget(self._view_scheme_cb, 3, 0)
+        grid.addWidget(self._skeleton_cb, 4, 0)
 
         # UX / status panel (folder, progress, point size)
         self._layer_status_panel = LayerStatusPanel(self, viewer=self.viewer)
@@ -1074,6 +1090,16 @@ class KeypointControls(ViewerSingletonWidget):
     def _add_plugin_actions(self):
         install_edit_menu(self.viewer)  # Undo / Redo after File
 
+        # File > Reload video frames (frames extracted while the video is open)
+        file_menu = self.viewer.window.file_menu
+        if not any(action.objectName() == RELOAD_ACTION_NAME for action in file_menu.actions()):
+            reload_action = QAction(RELOAD_ACTION_TEXT, file_menu)
+            reload_action.setObjectName(RELOAD_ACTION_NAME)
+            reload_action.setToolTip("Open the active workspace video again, with the frames extracted since")
+            reload_action.triggered.connect(self._reload_video_frames)
+            file_menu.addSeparator()
+            file_menu.addAction(reload_action)
+
         # Help menu
         self.viewer.window.help_menu.addSeparator()
         # Add action to show the walkthrough again
@@ -1093,6 +1119,14 @@ class KeypointControls(ViewerSingletonWidget):
         show_debug_action.setToolTip("Show a debug report with recent plugin logs")
         show_debug_action.triggered.connect(self._show_debug_window)
         self.viewer.window.help_menu.addAction(show_debug_action)
+
+    def _has_unsaved_edits(self) -> bool:
+        """Edits made since the last save (``_is_saved`` alone is False from the start, before any edit)."""
+        history = viewer_history(self.viewer)
+        return not self._is_saved and history is not None and history.can_undo
+
+    def _reload_video_frames(self) -> bool:
+        return reload_video_frames(self.viewer, has_unsaved_edits=self._has_unsaved_edits, parent=self)
 
     def _ensure_keypoint_menu(self) -> KeypointsDropdownMenu:
         """The keypoint menu, made on first use; it resets the keypoint on frame changes."""

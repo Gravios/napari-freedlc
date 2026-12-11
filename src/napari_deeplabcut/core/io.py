@@ -162,6 +162,7 @@ def read_config(configname: str) -> list[LayerData]:
         likelihood=np.array([1]),
         bodypart_colors=config.get("bodypart_colors"),
         bodypart_sizes=config.get("bodypart_sizes"),
+        skeleton=config.get("skeleton"),
     )
     layer_props["name"] = f"CollectedData_{config['scorer']}"
     layer_props["ndim"] = 3
@@ -333,6 +334,7 @@ def points_layer_from_table(
         colormap=config_colormap,
         bodypart_colors=bodypart_colors,
         bodypart_sizes=bodypart_sizes,
+        skeleton=cfg.get("skeleton"),
     )
     layer_props["name"] = name or file.stem
     layer_props["metadata"]["root"] = str(file.parent)

@@ -247,6 +247,8 @@ after that it is gone. On other keypoint layers `Delete` deletes the selected po
 - `M`: cycle through sequential, quick, and cycle annotation modes
 - `E`: toggle edge coloring
 - `F`: toggle between individual and body-part coloring modes
+- `Shift+Right` / `Shift+Left`: the next / previous frame missing a keypoint (after or
+  before the one shown, wrapping; partly labeled frames count)
 - `Shift+L`: label the frame on screen with FreeDLC's model (**Label frame with fdlc**,
   for a FreeDLC workspace video; the model's markers replace the frame's markers)
 - `V`: toggle visibility of the selected layer
@@ -293,6 +295,10 @@ Additional dock controls include:
 - **Show trails**: display keypoint trails over time in the main viewer; they follow your edits (moves, additions, deletions, undo)
 - **Show trajectories**: open a trajectory plot in a separate dock widget
 - **Show color scheme**: display the active/configured color mapping reference
+- **Show skeleton**: join the markers on the frame shown by the project's skeleton (a
+  `skeleton` drawn only, in a Vectors layer), so swapped markers show as crossed lines
+- **File > Reload video frames**: open a workspace video again with the frames
+  `fdlc extract` added since (save the labels first); the frame on screen stays
 - **Video tools**: extract the current frame and store crop coordinates for videos
 
 ---

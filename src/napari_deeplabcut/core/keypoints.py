@@ -401,14 +401,39 @@ class KeypointStore:
         ind = (self.current_step + 1) % self.n_steps
         self.viewer.dims.set_current_step(0, ind)
 
-    def _find_first_unlabeled_frame(self, event):
+    def incomplete_frames(self) -> list[int]:
+        """The frames missing at least one of the layer's keypoints (bodypart and individual)."""
+        from napari_deeplabcut.core.layers import keypoint_keys
+
         layer = self.layer
-        inds = set(range(self.n_steps))
-        unlabeled_inds = inds.difference(layer.data[:, 0].astype(int))
-        if not unlabeled_inds:
-            self.viewer.dims.set_current_step(0, self.n_steps - 1)
+        expected = {(str(k.label), "" if k.id is None else str(k.id)) for k in self._keypoints}
+        placed: dict[int, set] = {}
+        data = np.asarray(layer.data)
+        if len(data):
+            for frame, key in zip(data[:, 0].astype(int), keypoint_keys(layer.features), strict=True):
+                placed.setdefault(int(frame), set()).add(key)
+        if not expected:  # no keypoint list: a frame with no marker at all
+            return [f for f in range(self.n_steps) if f not in placed]
+        return [f for f in range(self.n_steps) if not expected <= placed.get(f, set())]
+
+    def _jump_to_incomplete_frame(self, *, backward: bool) -> None:
+        """Go to the next (previous) frame missing a keypoint, after (before) the one shown, wrapping."""
+        frames = self.incomplete_frames()
+        if not frames:
+            self.viewer.status = "Every frame has all its keypoints"
+            return
+        here = self.current_step
+        if backward:
+            target = max((f for f in frames if f < here), default=frames[-1])
         else:
-            self.viewer.dims.set_current_step(0, min(unlabeled_inds))
+            target = min((f for f in frames if f > here), default=frames[0])
+        self.viewer.dims.set_current_step(0, target)
+
+    def _next_incomplete_frame(self, event=None) -> None:
+        self._jump_to_incomplete_frame(backward=False)
+
+    def _previous_incomplete_frame(self, event=None) -> None:
+        self._jump_to_incomplete_frame(backward=True)
 
     def _clear_stale_selection_if_off_frame(self) -> None:
         layer = self.layer

@@ -42,6 +42,7 @@ def populate_keypoint_layer_properties(
     colormap: str | None = "viridis",
     bodypart_colors: dict | None = None,
     bodypart_sizes: dict | None = None,
+    skeleton: Sequence[Sequence[str]] | None = None,
 ) -> dict:
     """
     Populate metadata and display properties for a keypoint Points layer.
@@ -54,6 +55,8 @@ def populate_keypoint_layer_properties(
     - Must accept empty labels/ids/likelihood and must not assume ≥ 1 entry.
     - ``bodypart_colors``/``bodypart_sizes`` (from the config) set a marker's color
       and size; they are kept in the metadata so recoloring and resizing honour them.
+    - ``skeleton`` (the config's pairs of bodyparts) is kept in the metadata for the
+      skeleton overlay (``ui/skeleton_overlay.py``).
     """
 
     if labels is None:
@@ -109,8 +112,18 @@ def populate_keypoint_layer_properties(
             "paths": paths or [],
             "bodypart_colors": dict(bodypart_colors or {}),
             "bodypart_sizes": {str(k): float(v) for k, v in (bodypart_sizes or {}).items()},
+            "skeleton": skeleton_edges(skeleton),
         },
     }
+
+
+def skeleton_edges(skeleton) -> list[list[str]]:
+    """A config's ``skeleton`` as pairs of bodypart names; entries that are not pairs are left out."""
+    edges = []
+    for edge in skeleton or []:
+        if isinstance(edge, (list, tuple)) and len(edge) == 2:
+            edges.append([str(edge[0]), str(edge[1])])
+    return edges
 
 
 def is_machine_layer(layer) -> bool:

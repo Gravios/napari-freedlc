@@ -17,18 +17,28 @@ def test_store_labels(store, fake_keypoints):
     assert store.labels == list(fake_keypoints.columns.get_level_values("bodyparts").unique())
 
 
-def test_store_find_first_unlabeled_frame(store):
-    # With all frames annotated, finder should pick the "last" frame by convention
-    store._find_first_unlabeled_frame(event=None)
-    assert store.current_step == store.n_steps - 1
+def test_store_jumps_to_the_next_and_previous_frame_missing_a_keypoint(store):
+    store.viewer.dims.set_current_step(0, 1)
+    store._next_incomplete_frame()  # every frame has all its keypoints: it stays
+    assert store.current_step == 1 and "all its keypoints" in store.viewer.status
 
-    # Remove all annotations for a specific frame -> it becomes the first "unlabeled" frame
-    ind_to_remove = 2
     data = store.layer.data
-    store.layer.data = data[data[:, 0] != ind_to_remove]
-    store._find_first_unlabeled_frame(event=None)
-    # Expect the navigation to jump to the first frame missing annotations
-    assert store.current_step == ind_to_remove
+    frames = data[:, 0].astype(int)
+    one_gone = np.flatnonzero(frames == 3)[0]  # frame 3 misses one keypoint
+    keep = (frames != 0) & (np.arange(len(data)) != one_gone)  # frame 0 misses them all
+    features = store.layer.features[keep].reset_index(drop=True)
+    store.layer.data = data[keep]
+    store.layer.features = features
+    assert store.incomplete_frames() == [0, 3]
+
+    store._next_incomplete_frame()
+    assert store.current_step == 3  # after the frame shown
+    store._next_incomplete_frame()
+    assert store.current_step == 0  # wrapping
+    store._previous_incomplete_frame()
+    assert store.current_step == 3  # back, wrapping
+    store._previous_incomplete_frame()
+    assert store.current_step == 0
 
 
 def test_store_keypoints(store, fake_keypoints):

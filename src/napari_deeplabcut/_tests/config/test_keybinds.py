@@ -78,7 +78,8 @@ def test_install_points_layer_keybindings_binds_registry_declared_shortcuts():
     store = SimpleNamespace(
         next_keypoint=object(),
         prev_keypoint=object(),
-        _find_first_unlabeled_frame=object(),
+        _next_incomplete_frame=object(),
+        _previous_incomplete_frame=object(),
     )
 
     keybinds.install_points_layer_keybindings(layer, controls, store)
@@ -116,7 +117,8 @@ def test_callback_resolvers_return_expected_methods():
     store = SimpleNamespace(
         next_keypoint=object(),
         prev_keypoint=object(),
-        _find_first_unlabeled_frame=object(),
+        _next_incomplete_frame=object(),
+        _previous_incomplete_frame=object(),
     )
     ctx = keybinds.BindingContext(controls=controls, store=store)
 
@@ -124,7 +126,8 @@ def test_callback_resolvers_return_expected_methods():
     assert keybinds._cycle_color_mode(ctx) is controls.cycle_through_color_modes
     assert keybinds._next_keypoint(ctx) is store.next_keypoint
     assert keybinds._prev_keypoint(ctx) is store.prev_keypoint
-    assert keybinds._jump_unlabeled_frame(ctx) is store._find_first_unlabeled_frame
+    assert keybinds._jump_unlabeled_frame(ctx) is store._next_incomplete_frame
+    assert keybinds._jump_unlabeled_frame_back(ctx) is store._previous_incomplete_frame
 
 
 def test_toggle_edge_color_shows_and_hides_the_plugins_borders():

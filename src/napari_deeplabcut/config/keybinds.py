@@ -53,6 +53,7 @@ class ShortcutAction(Enum):
     NEXT_KEYPOINT = auto()
     PREV_KEYPOINT = auto()
     JUMP_UNLABELED_FRAME = auto()
+    JUMP_UNLABELED_FRAME_BACK = auto()
     TOGGLE_EDGE_COLOR = auto()
     LABEL_FRAME_WITH_FDLC = auto()
     NEXT_FRAME = auto()
@@ -263,7 +264,11 @@ def _prev_keypoint(ctx: BindingContext):
 
 
 def _jump_unlabeled_frame(ctx: BindingContext):
-    return ctx.store._find_first_unlabeled_frame
+    return ctx.store._next_incomplete_frame
+
+
+def _jump_unlabeled_frame_back(ctx: BindingContext):
+    return ctx.store._previous_incomplete_frame
 
 
 def _step_history(ctx: BindingContext, *, redo: bool):
@@ -468,11 +473,20 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         overwrite=True,
     ),
     ShortcutSpec(
-        keys=("Shift+Right", "Shift+Left"),
+        keys=("Shift+Right",),
         id="navigation.jump_unlabeled_frame",
         action=ShortcutAction.JUMP_UNLABELED_FRAME,
         get_callback=_jump_unlabeled_frame,
-        description="Jump to first unlabeled frame",
+        description="Next frame missing a keypoint",
+        group="Navigation",
+        scope="points-layer",
+    ),
+    ShortcutSpec(
+        keys=("Shift+Left",),
+        id="navigation.jump_unlabeled_frame_back",
+        action=ShortcutAction.JUMP_UNLABELED_FRAME_BACK,
+        get_callback=_jump_unlabeled_frame_back,
+        description="Previous frame missing a keypoint",
         group="Navigation",
         scope="points-layer",
     ),
