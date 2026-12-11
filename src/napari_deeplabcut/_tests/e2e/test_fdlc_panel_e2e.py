@@ -8,6 +8,7 @@ import textwrap
 import numpy as np
 import pytest
 from napari.layers import Points
+from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QMessageBox
 
 from napari_deeplabcut.events import unwrap
@@ -17,7 +18,8 @@ from ..workspace_utils import FRAMES, labels_long, make_workspace
 
 FAKE_FDLC = textwrap.dedent(
     """
-    # stands in for `fdlc propose VIDEO --image NAME --relabel --pcutoff P --project ROOT`
+    # stands in for `fdlc propose VIDEO --image NAME... --relabel --pcutoff P [--model-id M] --project ROOT`
+    import json
     import sys
     from pathlib import Path
 
@@ -25,30 +27,47 @@ FAKE_FDLC = textwrap.dedent(
 
     args = sys.argv[1:]
     assert args[0] == "propose" and "--relabel" in args, args
-    video, image, root = args[1], args[args.index("--image") + 1], Path(args[args.index("--project") + 1])
-    if image == "{fail}":
+    video, root = args[1], Path(args[args.index("--project") + 1])
+    images = [args[i + 1] for i, arg in enumerate(args) if arg == "--image"]
+    (root / "fake_fdlc_calls.jsonl").open("a").write(json.dumps(args) + "\\n")
+    if "{fail}" in images:
         print("cannot run the model: no torch")
         sys.exit(2)
     path = root / "sources" / "annotations" / video / "proposals.parquet"
     pcutoff = float(args[args.index("--pcutoff") + 1])
-    likelihood = 0.4 if image == "{unsure}" else 0.9  # the model is unsure of every marker there
-    placed = likelihood >= pcutoff  # as FreeDLC: a marker below the pcutoff keeps no position
-    rows = pd.DataFrame({{"image": image, "individual": "single", "bodypart": ["snout", "paw", "tail"],
-                         "x": [5.0, 6.0, 7.0] if placed else [float("nan")] * 3,
-                         "y": [8.0, 9.0, 10.0] if placed else [float("nan")] * 3, "likelihood": likelihood}})
+    parts = []
+    for image in images:
+        # the model is unsure of every marker on one frame, and of the tail on another
+        likely = [0.4] * 3 if image == "{unsure}" else [0.9, 0.9, 0.5] if image == "{mixed}" else [0.9] * 3
+        placed = [p >= pcutoff for p in likely]  # as FreeDLC: a marker below the pcutoff keeps no position
+        parts.append(pd.DataFrame({{
+            "image": image, "individual": "single", "bodypart": ["snout", "paw", "tail"],
+            "x": [x if ok else float("nan") for x, ok in zip([5.0, 6.0, 7.0], placed)],
+            "y": [y if ok else float("nan") for y, ok in zip([8.0, 9.0, 10.0], placed)],
+            "likelihood": likely}}))
+    rows = pd.concat(parts, ignore_index=True)
     if path.is_file():
         earlier = pd.read_parquet(path)
-        rows = pd.concat([earlier[earlier["image"] != image], rows], ignore_index=True)
+        rows = pd.concat([earlier[~earlier["image"].isin(images)], rows], ignore_index=True)
     rows.to_parquet(path, index=False)
-    print(f"{{video}}: model m1 proposed 3 marker(s) on {{image}} -> {{path}}")
+    placed = int(rows[rows["image"].isin(images)]["x"].notna().sum())
+    print(f"{{video}}: model m1 proposed {{placed}} marker(s) on {{', '.join(images)}} -> {{path}}")
     """
 )
+
+
+def _calls(folder):
+    """The argument lists the stand-in fdlc was run with."""
+    import json
+
+    path = folder.parent.parent.parent / "fake_fdlc_calls.jsonl"  # <root>/sources/annotations/<video>
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.is_file() else []
 
 
 @pytest.fixture
 def fake_fdlc(tmp_path, monkeypatch):
     script = tmp_path / "fake_fdlc.py"
-    script.write_text(FAKE_FDLC.format(fail=FRAMES[5], unsure=FRAMES[4]))
+    script.write_text(FAKE_FDLC.format(fail=FRAMES[5], unsure=FRAMES[4], mixed=FRAMES[1]))
     monkeypatch.setattr(fdlc_panel, "fdlc_command", lambda: [sys.executable, str(script)])
     return script
 
@@ -229,6 +248,87 @@ def test_an_fdlc_that_does_not_start_is_named_and_frees_the_button(
     _press(panel, qtbot, viewer, 1)  # waits until the panel is free again
     assert shown and "did not start" in shown[0]
     assert panel.button.text() == fdlc_panel.BUTTON_TEXT and panel.button.isEnabled()
+
+
+def test_markers_placed_below_the_sure_level_are_rings_until_moved(
+    viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc
+):
+    from napari_deeplabcut.core.unsure_markers import UNSURE_SYMBOL, unsure_keys
+
+    from .test_mouse_scheme_e2e import RIGHT, _mouse
+
+    panel = keypoint_controls.fdlc_panel
+    layers = _open(viewer, qtbot, make_workspace(tmp_path))
+    labels = unwrap(layers["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    panel.pcutoff.setValue(0.3)
+    _press(panel, qtbot, viewer, 1)  # snout and paw at 0.9, the tail at 0.5
+
+    def symbols():
+        names = list(labels.features["label"].astype(str))
+        return {name: str(sym) for name, sym in zip(names, np.asarray(labels.symbol).astype(str), strict=True)}
+
+    assert unsure_keys(labels) == {(1, "tail", "")}
+    assert symbols()["tail"] == UNSURE_SYMBOL and symbols()["snout"] != UNSURE_SYMBOL
+    tail = next(i for i, name in enumerate(labels.features["label"]) if name == "tail")
+    _mouse(labels, RIGHT, labels.data[tail], labels.data[tail] + (0, 3.0, 3.0))  # checked and moved
+    qtbot.wait(1)
+    assert not unsure_keys(labels) and UNSURE_SYMBOL not in symbols().values()
+
+
+def test_the_model_can_be_chosen(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+    folder = make_workspace(tmp_path)
+    models = folder.parent.parent.parent / "models"
+    for model_id, error in (("20261001-100000-aaaaaa", 4.5), ("20261101-100000-bbbbbb", 2.25)):
+        (models / model_id).mkdir(parents=True)
+        (models / model_id / "model.toml").write_text(
+            f'model_id = "{model_id}"\narchitecture = "resnet_50"\nframes = "processed"\n'
+            f"[metrics]\nmean_error = {error}\n"
+        )
+    panel = keypoint_controls.fdlc_panel
+    layers = _open(viewer, qtbot, folder)
+    viewer.layers.selection.active = layers["clip-01 labels"]
+    items = [panel.model.itemText(i) for i in range(panel.model.count())]
+    assert items == ["latest model", "20261101-100000-bbbbbb", "20261001-100000-aaaaaa"]  # newest first
+    assert "mean error 2.25 px" in panel.model.itemData(1, Qt.ItemDataRole.ToolTipRole)
+
+    _press(panel, qtbot, viewer, 2)
+    assert "--model-id" not in _calls(folder)[-1]  # the latest
+    panel.model.setCurrentIndex(2)
+    _press(panel, qtbot, viewer, 3)
+    call = _calls(folder)[-1]
+    assert call[call.index("--model-id") + 1] == "20261001-100000-aaaaaa"
+    viewer.dims.set_current_step(0, 4)  # a refresh keeps the choice
+    assert panel.selected_model() == "20261001-100000-aaaaaa"
+
+
+def test_all_unlabeled_frames_are_labeled_in_one_run_and_one_undo(
+    viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc
+):
+    from napari_deeplabcut.core.edit_history import history_of
+
+    panel = keypoint_controls.fdlc_panel
+    folder = make_workspace(tmp_path, labels=labels_long([FRAMES[0], FRAMES[2], FRAMES[5]]))  # 5: fdlc fails there
+    layers = _open(viewer, qtbot, folder)
+    labels = unwrap(layers["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    mine = {f: _on(labels, f) for f in (0, 2, 5)}
+    unlabeled = [name for i, name in enumerate(FRAMES) if i not in (0, 2, 5)]
+    assert panel.unlabeled_frames(panel.target()[0]) == unlabeled and panel.all_button.isEnabled()
+
+    panel.all_button.click()
+    qtbot.waitUntil(lambda: panel._running is None, timeout=30_000)
+    call = _calls(folder)[-1]
+    assert [call[i + 1] for i, a in enumerate(call) if a == "--image"] == unlabeled  # one run
+    for i in range(len(FRAMES)):
+        if FRAMES[i] in unlabeled and FRAMES[i] != FRAMES[4]:  # 4: nothing reaches the default P
+            assert set(_on(labels, i)) == {"snout", "paw"} | ({"tail"} if i != 1 else set()), i
+    assert _on(labels, 4) == {} and {f: _on(labels, f) for f in (0, 2, 5)} == mine
+    assert "marker(s) on" in viewer.status
+
+    qtbot.wait(1)
+    assert history_of(labels).undo()  # one step takes them all back
+    assert all(_on(labels, i) == {} for i in range(len(FRAMES)) if FRAMES[i] in unlabeled)
 
 
 def test_the_command_is_fdlc_or_freedlc_in_this_python(monkeypatch):

@@ -38,9 +38,14 @@ Differences from upstream:
   the original pixels) and replaces the frame's markers in the labels layer with the
   model's, as one undo step. Only markers whose likelihood reaches **P ≥** (beside
   the button, 0.6 by default and kept between sessions; `--pcutoff`) are placed;
-  lower it for a model unsure of new animals, 0 places every marker. If the model
-  places nothing, the frame is left as it was and a message says so. Correct them and
-  save (`ui/fdlc_panel.py`; needs a FreeDLC with `--relabel`);
+  lower it for a model unsure of new animals, 0 places every marker. Markers placed
+  below 0.6 (only there because P was lowered) are drawn as rings until you move them
+  (`core/unsure_markers.py`). If the model places nothing, the frame is left as it was
+  and a message says so. Beside P, the model: the project's latest, or any model in
+  its `models/` (`--model-id`; `fdlc models --import` brings one from another
+  project). **Label all unlabeled frames** does the same for every frame with no
+  marker yet, in one run and one undo step. Correct them and save
+  (`ui/fdlc_panel.py`; needs a FreeDLC with `--relabel`);
 - it reads a workspace `project.toml` for the keypoint schema
   (`core/workspace_config.py`), including its `[display]` table. `project.toml` on
   its own names no video, so a layer opened from it alone is refused on save;
