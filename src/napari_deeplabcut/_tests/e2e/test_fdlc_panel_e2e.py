@@ -17,7 +17,7 @@ from ..workspace_utils import FRAMES, labels_long, make_workspace
 
 FAKE_FDLC = textwrap.dedent(
     """
-    # stands in for `fdlc propose VIDEO --image NAME --project ROOT`
+    # stands in for `fdlc propose VIDEO --image NAME --relabel --pcutoff P --project ROOT`
     import sys
     from pathlib import Path
 
@@ -30,10 +30,12 @@ FAKE_FDLC = textwrap.dedent(
         print("cannot run the model: no torch")
         sys.exit(2)
     path = root / "sources" / "annotations" / video / "proposals.parquet"
-    unsure = image == "{unsure}"  # nothing reaches the pcutoff: no position placed
+    pcutoff = float(args[args.index("--pcutoff") + 1])
+    likelihood = 0.4 if image == "{unsure}" else 0.9  # the model is unsure of every marker there
+    placed = likelihood >= pcutoff  # as FreeDLC: a marker below the pcutoff keeps no position
     rows = pd.DataFrame({{"image": image, "individual": "single", "bodypart": ["snout", "paw", "tail"],
-                         "x": [float("nan")] * 3 if unsure else [5.0, 6.0, 7.0],
-                         "y": [float("nan")] * 3 if unsure else [8.0, 9.0, 10.0], "likelihood": 0.9}})
+                         "x": [5.0, 6.0, 7.0] if placed else [float("nan")] * 3,
+                         "y": [8.0, 9.0, 10.0] if placed else [float("nan")] * 3, "likelihood": likelihood}})
     if path.is_file():
         earlier = pd.read_parquet(path)
         rows = pd.concat([earlier[earlier["image"] != image], rows], ignore_index=True)
@@ -135,14 +137,33 @@ def test_a_labeled_frames_markers_are_replaced_and_one_undo_brings_them_back(
     assert _on(labels, 0) == mine
 
 
-def test_when_the_model_places_nothing_the_frame_is_unchanged(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+def test_when_no_marker_reaches_p_the_frame_is_unchanged_and_a_message_says_so(
+    viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc, monkeypatch
+):
+    shown = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: shown.append(a[2]))
     panel = keypoint_controls.fdlc_panel
     layers = _open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long([FRAMES[4]])))
     labels = unwrap(layers["clip-01 labels"])
     viewer.layers.selection.active = labels
     mine = _on(labels, 4)
-    _press(panel, qtbot, viewer, 4)
+    _press(panel, qtbot, viewer, 4)  # every marker at 0.4, below the default P 0.6
     assert _on(labels, 4) == mine and "unchanged" in viewer.status
+    assert shown and "P ≥ 0.60" in shown[0] and "Lower P" in shown[0]
+
+
+def test_a_lower_p_places_the_unsure_markers_and_is_kept(
+    viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc, fdlc_pcutoff
+):
+    panel = keypoint_controls.fdlc_panel
+    assert panel.pcutoff.value() == 0.6
+    layers = _open(viewer, qtbot, make_workspace(tmp_path))
+    labels = unwrap(layers["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    panel.pcutoff.setValue(0.3)
+    assert fdlc_pcutoff["pcutoff"] == 0.3  # kept for the next session
+    _press(panel, qtbot, viewer, 4)
+    assert _on(labels, 4) == {"snout": (8.0, 5.0), "paw": (9.0, 6.0), "tail": (10.0, 7.0)}
 
 
 def test_an_older_freedlc_is_named(viewer, keypoint_controls, qtbot, tmp_path, monkeypatch):

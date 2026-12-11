@@ -1,12 +1,14 @@
 """Label the frame on screen with a FreeDLC model: Keypoint controls' **Label frame with fdlc**.
 
 For a FreeDLC workspace video (see :mod:`napari_deeplabcut.core.workspace_reader`), the
-button runs ``fdlc propose <video> --image <frame> --relabel``: FreeDLC runs the
-project's latest model on that frame -- on the frame set the model was trained on, the
-processed frames by default -- and writes its positions, scaled to original pixels, to
-``proposals.parquet``, labeled frame or not. Those markers then replace the frame's
-markers in the video's labels layer, as one step of the edit history (Ctrl+Z brings
-the old ones back); when the model places none, the frame is left as it was. The frame
+button runs ``fdlc propose <video> --image <frame> --relabel --pcutoff P``: FreeDLC runs
+the project's latest model on that frame -- on the frame set the model was trained on,
+the processed frames by default -- and writes its positions, scaled to original pixels,
+to ``proposals.parquet``, labeled frame or not. A marker whose likelihood is below ``P``
+(the **P ≥** box beside the button, kept between sessions; 0 places every marker) is
+left unplaced. Those markers then replace the frame's markers in the video's labels
+layer, as one step of the edit history (Ctrl+Z brings the old ones back); when the
+model places none, the frame is left as it was and a message says so. The frame
 leaves an open proposals layer (saving the labels drops it from ``proposals.parquet``
 too). Correct them and save the labels. Only with the labels layer closed do they go
 to the proposals layer, to be accepted by saving it.
@@ -29,9 +31,10 @@ import numpy as np
 import pandas as pd
 from napari.layers import Layer, Points
 from qtpy.QtCore import QProcess
-from qtpy.QtWidgets import QHBoxLayout, QMessageBox, QPushButton, QWidget
+from qtpy.QtWidgets import QDoubleSpinBox, QHBoxLayout, QMessageBox, QPushButton, QWidget
 
 from napari_deeplabcut.config.input_prefs import input_preferences
+from napari_deeplabcut.config.settings import get_fdlc_pcutoff, set_fdlc_pcutoff
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import apply_bodypart_sizes, replace_frame_markers
 from napari_deeplabcut.core.workspace_annotations import (
@@ -169,12 +172,24 @@ class FdlcPanel(QWidget):
         super().__init__(parent)
         self.viewer = viewer
         self._process: QProcess | None = None
-        self._running: tuple[WorkspaceAnnotation, str] | None = None
+        self._running: tuple[WorkspaceAnnotation, str, float] | None = None  # video, frame, P
         self.button = QPushButton(BUTTON_TEXT, self)
         self.button.clicked.connect(self.label_current_frame)
+        self.pcutoff = QDoubleSpinBox(self)
+        self.pcutoff.setPrefix("P ≥ ")
+        self.pcutoff.setRange(0.0, 1.0)
+        self.pcutoff.setDecimals(2)
+        self.pcutoff.setSingleStep(0.05)
+        self.pcutoff.setValue(get_fdlc_pcutoff())
+        self.pcutoff.setToolTip(
+            "The likelihood a model's marker needs to be placed (fdlc propose --pcutoff); "
+            "lower it to place less certain markers, 0 places every marker"
+        )
+        self.pcutoff.valueChanged.connect(set_fdlc_pcutoff)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.button)
+        layout.addWidget(self.button, 1)
+        layout.addWidget(self.pcutoff)
         bus = event_bus(viewer)
         bus.subscribe(ActiveLayerChanged, self.refresh, owner=self)
         bus.subscribe(FrameChanged, self.refresh, owner=self)
@@ -206,14 +221,15 @@ class FdlcPanel(QWidget):
         frame = self.current_frame(target[1])
         command = fdlc_command()
         self.button.setEnabled(command is not None and frame is not None)
+        self.pcutoff.setEnabled(command is not None)
         if command is None:
             self.button.setToolTip("FreeDLC's `fdlc` command was not found: install FreeDLC to label frames with it")
         else:
             keys = input_preferences().effective_keys(COMMAND_ID)
             self.button.setToolTip(
                 f"Run the project's latest model on {frame or 'this frame'} and replace the frame's markers "
-                "with its markers (Ctrl+Z brings them back); correct them and save the labels"
-                + (f" ({' or '.join(keys)})" if keys else "")
+                "with its markers reaching the likelihood P (Ctrl+Z brings them back); correct them and "
+                "save the labels" + (f" ({' or '.join(keys)})" if keys else "")
             )
 
     # ------------------------------------------------------------------ running
@@ -230,10 +246,11 @@ class FdlcPanel(QWidget):
             QMessageBox.information(self, BUTTON_TEXT, "FreeDLC's `fdlc` command was not found; install FreeDLC.")
             return
 
+        pcutoff = self.pcutoff.value()
         process = QProcess(self)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         process.finished.connect(self._on_finished)
-        self._process, self._running = process, (annotation, frame)
+        self._process, self._running = process, (annotation, frame, pcutoff)
         self.button.setEnabled(False)
         self.button.setText(f"Labeling {frame}…")
         self.viewer.status = f"fdlc: running the model on {frame}…"
@@ -244,6 +261,8 @@ class FdlcPanel(QWidget):
             "--image",
             frame,
             "--relabel",
+            "--pcutoff",
+            f"{pcutoff:g}",
             "--project",
             str(annotation.root),
         ]
@@ -251,7 +270,7 @@ class FdlcPanel(QWidget):
         process.start(command[0], args)
 
     def _on_finished(self, exit_code: int, exit_status=None) -> None:
-        process, (annotation, frame) = self._process, self._running
+        process, (annotation, frame, pcutoff) = self._process, self._running
         output = bytes(process.readAll()).decode(errors="replace").strip()
         self._process, self._running = None, None
         self.button.setText(BUTTON_TEXT)
@@ -275,5 +294,12 @@ class FdlcPanel(QWidget):
         self.viewer.layers.selection.active = points_layer_of(self.viewer, annotation, LABELS_FILE)
         if added:
             self.viewer.status = f"fdlc: {added} marker(s) on {frame} from the model; correct them and save the labels"
-        else:  # FreeDLC's own words (no marker reached the pcutoff); the frame keeps its markers
-            self.viewer.status = (lines[-1] if lines else f"fdlc: no marker for {frame}") + "; the frame is unchanged"
+            return
+        self.viewer.status = f"fdlc: no marker on {frame} reached P ≥ {pcutoff:.2f}; the frame is unchanged"
+        QMessageBox.information(
+            self,
+            BUTTON_TEXT,
+            f"The model placed no marker on {frame}: none reached the likelihood P ≥ {pcutoff:.2f}, so the "
+            "frame is unchanged.\n\nLower P (beside the button) to place less certain markers; 0 places "
+            "every marker.",
+        )

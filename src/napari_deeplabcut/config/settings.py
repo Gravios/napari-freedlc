@@ -11,6 +11,9 @@ DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP = "Set3"
 # UI settings
 _OVERWRITE_CONFIRM_ENABLED_KEY = "napari_deeplabcut/overwrite/confirm_enabled"
 AUTO_OPEN_KEYPOINT_CONTROLS_KEY = "napari_deeplabcut/ui/auto_open_keypoint_controls"
+## Label frame with fdlc: the likelihood a model's marker needs to be placed (FreeDLC's own default)
+FDLC_PCUTOFF_KEY = "napari_deeplabcut/fdlc/pcutoff"
+DEFAULT_FDLC_PCUTOFF = 0.6
 ## Shortcuts: see config/keybinds.py (the keys) and config/input_prefs.py (user changes)
 ## Trajectory plot
 _MIN_TRAJ_PLOT_WINDOW = 1
@@ -38,6 +41,17 @@ def set_overwrite_confirmation_enabled(enabled: bool) -> None:
     """Persist whether overwrite confirmation dialogs are enabled."""
     settings = QSettings()
     settings.setValue(_OVERWRITE_CONFIRM_ENABLED_KEY, bool(enabled))
+
+
+def get_fdlc_pcutoff() -> float:
+    """The likelihood a marker of Label frame with fdlc needs to be placed (0 to 1)."""
+    value = QSettings().value(FDLC_PCUTOFF_KEY, DEFAULT_FDLC_PCUTOFF, type=float)
+    return min(max(float(value), 0.0), 1.0)
+
+
+def set_fdlc_pcutoff(value: float) -> None:
+    """Persist the likelihood a marker of Label frame with fdlc needs to be placed."""
+    QSettings().setValue(FDLC_PCUTOFF_KEY, min(max(float(value), 0.0), 1.0))
 
 
 def get_auto_open_keypoint_controls() -> bool:

@@ -70,6 +70,17 @@ def disable_auto_open_keypoint_controls():
     set_auto_open_keypoint_controls(original_value)
 
 
+@pytest.fixture(autouse=True)
+def fdlc_pcutoff(monkeypatch):
+    """Label frame with fdlc's P kept in memory, so tests never write the user's QSettings."""
+    from napari_deeplabcut.ui import fdlc_panel
+
+    value = {"pcutoff": 0.6}
+    monkeypatch.setattr(fdlc_panel, "get_fdlc_pcutoff", lambda: value["pcutoff"])
+    monkeypatch.setattr(fdlc_panel, "set_fdlc_pcutoff", lambda v: value.update(pcutoff=float(v)))
+    return value
+
+
 class MemoryInputStore:
     """Input preferences kept in memory, so tests never read or write the user's QSettings."""
 
