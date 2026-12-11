@@ -341,7 +341,26 @@ def append_markers(layer: Points, rows: np.ndarray, features, styles: dict | Non
 
 
 #: per-point arrays carried by row when markers are taken out (napari resizes them from the end)
-_PER_POINT = ("size", "symbol", "border_width", "shown")
+#: per-point arrays napari resizes from the end when a layer's data changes length
+PER_POINT_STYLES = ("size", "symbol", "border_width", "shown")
+
+
+def per_point_styles(layer: Points) -> dict[str, np.ndarray]:
+    """Copies of ``layer``'s per-point arrays (:data:`PER_POINT_STYLES`) that hold one value per point."""
+    n = len(layer.data)
+    out = {}
+    for name in PER_POINT_STYLES:
+        values = np.asarray(getattr(layer, name, None))
+        if values.ndim >= 1 and len(values) == n:
+            out[name] = values.copy()
+    return out
+
+
+def set_per_point_styles(layer: Points, styles: dict[str, np.ndarray]) -> None:
+    """Set the per-point arrays in ``styles`` that fit ``layer``'s points."""
+    for name, values in styles.items():
+        if len(values) == len(layer.data):
+            setattr(layer, name, values)
 
 
 def replace_frame_markers(layer: Points, frame: int, rows: np.ndarray, features) -> range:
@@ -354,16 +373,12 @@ def replace_frame_markers(layer: Points, frame: int, rows: np.ndarray, features)
     data = np.asarray(layer.data)
     keep = data[:, 0].astype(int) != int(frame) if len(data) else np.zeros(0, dtype=bool)
     if not keep.all():
-        styles = {}
-        for name in _PER_POINT:
-            values = np.asarray(getattr(layer, name))
-            if values.ndim >= 1 and len(values) == len(data):
-                styles[name] = values[keep]
+        styles = {name: values[keep] for name, values in per_point_styles(layer).items()}
         features_kept = layer.features[keep].reset_index(drop=True)  # read before the data is set
+        layer.selected_data = set()  # the indices are about to mean other markers
         layer.data = data[keep]
         layer.features = features_kept
-        for name, values in styles.items():
-            setattr(layer, name, values)
+        set_per_point_styles(layer, styles)
     return append_markers(layer, rows, features)
 
 

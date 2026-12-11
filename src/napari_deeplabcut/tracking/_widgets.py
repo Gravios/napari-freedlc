@@ -156,7 +156,7 @@ class TrackingControls(ViewerSingletonWidget):
         self._build_layout()
         self._schedule_once("tracking_controls_initial_sync", 0, self._sync_from_viewer_dims)
 
-    def _set_model_info_tooltip(self, current_model_name: str = None):
+    def _set_model_info_tooltip(self, current_model_name: str | None = None):
         """Retrieves the display info for the selected model and sets it as tooltip for the model info button."""
         tracker_info = AVAILABLE_TRACKERS.get(current_model_name, None)
         tracker_info = tracker_info["class"].info_text if tracker_info is not None else None

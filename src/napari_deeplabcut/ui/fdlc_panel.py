@@ -250,6 +250,7 @@ class FdlcPanel(QWidget):
         process = QProcess(self)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         process.finished.connect(self._on_finished)
+        process.errorOccurred.connect(self._on_error)
         self._process, self._running = process, (annotation, frame, pcutoff)
         self.button.setEnabled(False)
         self.button.setText(f"Labeling {frame}…")
@@ -269,6 +270,25 @@ class FdlcPanel(QWidget):
         logger.info("running %s %s", command[0], " ".join(args))
         process.start(command[0], args)
 
+    def _on_error(self, error) -> None:
+        """The process could not start (Qt then never sends ``finished``): say so, and free the button."""
+        if error != QProcess.ProcessError.FailedToStart or self._process is None:
+            return  # a crash or a failed read ends in ``finished`` too
+        process, (_, frame, _) = self._process, self._running
+        self._process, self._running = None, None
+        self.button.setText(BUTTON_TEXT)
+        message = process.errorString()
+        program = process.program()
+        process.deleteLater()
+        self.refresh()
+        logger.warning("could not start %s: %s", program, message)
+        QMessageBox.warning(
+            self,
+            BUTTON_TEXT,
+            f"fdlc could not label {frame}: {program} did not start ({message}).\n\n"
+            "Check that FreeDLC is installed in this environment and that `fdlc --help` runs.",
+        )
+
     def _on_finished(self, exit_code: int, exit_status=None) -> None:
         process, (annotation, frame, pcutoff) = self._process, self._running
         output = bytes(process.readAll()).decode(errors="replace").strip()
@@ -281,7 +301,10 @@ class FdlcPanel(QWidget):
             logger.warning("fdlc propose failed (%s): %s", exit_code, output)
             hint = ""
             if "--relabel" in output:  # a FreeDLC from before `propose --relabel`
-                hint = "\n\nThis FreeDLC has no `fdlc propose --relabel`: update FreeDLC (Help > How to Update)."
+                hint = (
+                    "\n\nThis FreeDLC has no `fdlc propose --relabel`: update FreeDLC (in its clone: "
+                    "git pull, then pip install -e .)."
+                )
             QMessageBox.warning(self, BUTTON_TEXT, f"fdlc could not label {frame}:\n\n" + "\n".join(lines[-12:]) + hint)
             return
         added = add_frame_proposals_to_labels(self.viewer, annotation, frame)

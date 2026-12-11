@@ -83,6 +83,7 @@ from napari_deeplabcut.core.workspace_config import (
     workspace_project_root,
 )
 from napari_deeplabcut.utils.debug import log_timing
+from napari_deeplabcut.utils.files import write_whole
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +147,7 @@ def load_config(config_path: str):
             return yaml.safe_load(file)
     except yaml.YAMLError as e:
         logger.warning(f"Invalid YAML in config file {config_path}: {e}")
-        raise e
+        raise
 
 
 # Read config file and create keypoint layer metadata
@@ -186,8 +187,7 @@ def write_config(config_path: str | Path, params: dict[str, Any]) -> None:
     """
     if Path(config_path).suffix.lower() not in {".yaml", ".yml"}:
         raise ValueError(f"refusing to write a DLC config to {config_path}: only config.yaml files are written")
-    with open(str(config_path), "w", encoding="utf-8") as f:
-        yaml.safe_dump(params, f)
+    write_whole(config_path, lambda partial: partial.write_text(yaml.safe_dump(params), encoding="utf-8"))
 
 
 # =============================================================================
@@ -420,20 +420,11 @@ def _resolve_multianimalproject_for_write(
 
 
 def _atomic_to_hdf(df: pd.DataFrame, out_path: Path, key: str = DLC_CANONICAL_H5_KEY) -> None:
-    """Best-effort atomic write: write to temp and replace."""
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-
-    tmp = out_path.parent / f".{out_path.stem}.tmp{out_path.suffix}"
-
+    """Write ``df`` to ``out_path`` whole (:func:`~napari_deeplabcut.utils.files.write_whole`)."""
     try:
-        df.to_hdf(tmp, key=key, mode="w")
-        tmp.replace(out_path)
+        write_whole(out_path, lambda partial: df.to_hdf(partial, key=key, mode="w"))
     except Exception:
-        logger.exception("Failed atomic HDF write tmp=%s out=%s", tmp, out_path)
-        try:
-            tmp.unlink(missing_ok=True)
-        except Exception:
-            logger.debug("Failed to remove temporary HDF file %s", tmp, exc_info=True)
+        logger.exception("Failed atomic HDF write out=%s", out_path)
         raise
 
 
@@ -644,7 +635,7 @@ def write_hdf(path: str, data, attributes: dict) -> list[str]:
 
         csv_path = out.with_suffix(".csv")
         logger.debug("Writing CSV to %s", csv_path)
-        df_out.to_csv(csv_path)
+        write_whole(csv_path, df_out.to_csv)
 
         written = [str(out), str(csv_path)]
         logger.debug("write_hdf returning %r exists=%r", written, [(p, Path(p).exists()) for p in written])

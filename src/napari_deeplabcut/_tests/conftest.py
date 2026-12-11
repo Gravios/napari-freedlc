@@ -13,7 +13,7 @@ from napari.utils.events import Event
 from qtpy.QtWidgets import QApplication, QDockWidget
 from skimage.io import imsave
 
-from napari_deeplabcut.config.settings import set_auto_open_keypoint_controls
+from napari_deeplabcut.config.settings import get_auto_open_keypoint_controls, set_auto_open_keypoint_controls
 from napari_deeplabcut.core import io as io
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.models import DLCHeaderModel
@@ -65,7 +65,8 @@ def force_show(widget, qtbot, *, process_ms: int = 50):
 @pytest.fixture(autouse=True)
 def disable_auto_open_keypoint_controls():
     """Disable auto-opening of keypoint controls in tests by default."""
-    original_value = set_auto_open_keypoint_controls(False)
+    original_value = get_auto_open_keypoint_controls()  # the setter returns nothing
+    set_auto_open_keypoint_controls(False)
     yield
     set_auto_open_keypoint_controls(original_value)
 

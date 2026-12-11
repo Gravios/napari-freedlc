@@ -478,7 +478,7 @@ class ColorSchemePanel(QWidget):
             get_header_model=get_header_model,
         )
 
-        self._toggle = QCheckBox("Show all keypoints from config.yaml", self)
+        self._toggle = QCheckBox("Show all keypoints of the project", self)
         self._toggle.setToolTip(
             "If checked, show all configured categories from the target layer's "
             "DeepLabCut config.yaml when available.\n"

@@ -121,6 +121,38 @@ def test_cancelling_changes_nothing(viewer, video):
     assert image.data.shape[0] == len(FRAMES) and _names(labels) == FRAMES
 
 
+def test_a_removal_that_fails_halfway_puts_everything_back(viewer, video, monkeypatch):
+    from pathlib import Path
+
+    from qtpy.QtWidgets import QMessageBox
+
+    from napari_deeplabcut.core.edit_history import history_of
+
+    folder, image, labels, proposals, asked, _ = video
+    original = folder / "frames" / "original" / GONE
+    original_bytes = original.read_bytes()
+    proposal_rows = _rows(folder / "proposals.parquet")
+    unlink = Path.unlink
+
+    def failing_unlink(self, *args, **kwargs):
+        if self.parent.name == "processed" and self.name == GONE:  # after the original went
+            raise PermissionError(13, "Permission denied", str(self))
+        return unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]))
+
+    _press(labels, "Delete")
+
+    assert shown and "Permission denied" in shown[0]
+    assert original.read_bytes() == original_bytes  # put back
+    assert (folder / "frames" / "processed" / GONE).read_bytes() == b"processed frame"
+    pd.testing.assert_frame_equal(_rows(folder / "proposals.parquet"), proposal_rows)
+    assert _names(image) == FRAMES and _names(labels) == FRAMES
+    assert not history_of(labels).can_undo  # nothing to undo: nothing happened
+
+
 def test_unsaved_edits_stay_unsaved_and_are_undone_after_the_frame(qtbot, viewer, video):
     folder, image, labels, proposals, asked, _ = video
     viewer.dims.set_current_step(0, 3)

@@ -217,6 +217,20 @@ def test_a_failure_is_shown(viewer, keypoint_controls, qtbot, tmp_path, fake_fdl
     assert panel.button.text() == fdlc_panel.BUTTON_TEXT and panel.button.isEnabled()
 
 
+def test_an_fdlc_that_does_not_start_is_named_and_frees_the_button(
+    viewer, keypoint_controls, qtbot, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(fdlc_panel, "fdlc_command", lambda: [str(tmp_path / "no-such-fdlc")])
+    shown = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: shown.append(a[2]) or QMessageBox.StandardButton.Ok)
+    panel = keypoint_controls.fdlc_panel
+    layers = _open(viewer, qtbot, make_workspace(tmp_path))
+    viewer.layers.selection.active = layers["clip-01 labels"]
+    _press(panel, qtbot, viewer, 1)  # waits until the panel is free again
+    assert shown and "did not start" in shown[0]
+    assert panel.button.text() == fdlc_panel.BUTTON_TEXT and panel.button.isEnabled()
+
+
 def test_the_command_is_fdlc_or_freedlc_in_this_python(monkeypatch):
     monkeypatch.setattr(fdlc_panel.shutil, "which", lambda name: "/opt/env/bin/fdlc")
     assert fdlc_panel.fdlc_command() == ["/opt/env/bin/fdlc"]

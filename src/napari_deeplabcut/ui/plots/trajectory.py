@@ -70,7 +70,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         napari_viewer,
         parent=None,
         *,
-        layer_manager: LayerLifecycleManager = None,
+        layer_manager: LayerLifecycleManager | None = None,
         get_color_mode: callable = None,
     ):
         super().__init__(parent=parent)

@@ -15,12 +15,12 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
 
 from pydantic import ValidationError
 
 from napari_deeplabcut.core.models import FolderUIState, TrailsDisplayConfig
+from napari_deeplabcut.utils.files import write_whole
 
 logger = logging.getLogger(__name__)
 
@@ -54,33 +54,11 @@ def _read_sidecar_json(anchor: str | Path) -> dict[str, Any]:
 
 
 def _write_sidecar_json(anchor: str | Path, payload: dict[str, Any]) -> None:
-    """
-    Write raw sidecar JSON atomically-ish.
-
-    Notes
-    -----
-    - Ensures parent folder exists.
-    - Writes to a temp file in the same directory, then replaces.
-    """
-    p = sidecar_path(anchor)
-    p.parent.mkdir(parents=True, exist_ok=True)
-
+    """Write raw sidecar JSON whole (:func:`~napari_deeplabcut.utils.files.write_whole`)."""
     payload = dict(payload)
     payload.setdefault("schema_version", _SCHEMA_VERSION)
-
-    with NamedTemporaryFile(
-        mode="w",
-        encoding="utf-8",
-        dir=str(p.parent),
-        prefix=p.name + ".",
-        suffix=".tmp",
-        delete=False,
-    ) as tmp:
-        tmp_path = Path(tmp.name)
-        json.dump(payload, tmp, indent=2, sort_keys=True)
-        tmp.write("\n")
-
-    tmp_path.replace(p)
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"  # encoded before any file is touched
+    write_whole(sidecar_path(anchor), lambda partial: partial.write_text(text, encoding="utf-8"))
 
 
 # ---------------------------------------------------------------------

@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from napari_deeplabcut.core.workspace_config import WORKSPACE_MANIFEST_NAME, is_workspace_manifest
+from napari_deeplabcut.utils.files import write_whole
 
 if sys.version_info >= (3, 11):
     import tomllib
@@ -355,14 +356,7 @@ def wide_to_long(wide, *, likelihood: bool = False):
 
 # ---------------------------------------------------------------------------- writing
 def _write_parquet(long, path: Path) -> None:
-    """Write without a torn file: beside the target, then moved into place."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(f".{path.stem}.part{path.suffix}")
-    try:
-        long.to_parquet(partial, index=False)
-        partial.replace(path)
-    finally:
-        partial.unlink(missing_ok=True)
+    write_whole(path, lambda partial: long.to_parquet(partial, index=False))
 
 
 def write_table(long, path: Path) -> None:
@@ -381,10 +375,7 @@ def _write_labels_record(ann: WorkspaceAnnotation) -> None:
         "created": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "schema_version": SCHEMA_VERSION,
     }
-    partial = ann.labels_record.with_name(f".{LABELS_RECORD_FILE}.part")
-    with partial.open("wb") as fh:
-        tomli_w.dump(record, fh)
-    partial.replace(ann.labels_record)
+    write_whole(ann.labels_record, lambda partial: partial.write_text(tomli_w.dumps(record), encoding="utf-8"))
 
 
 def write_labels(ann: WorkspaceAnnotation, long) -> list[Path]:

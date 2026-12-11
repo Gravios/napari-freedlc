@@ -36,6 +36,7 @@ from qtpy.QtWidgets import QMessageBox
 
 from napari_deeplabcut.core.edit_history import history_of
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
+from napari_deeplabcut.core.layers import per_point_styles, set_per_point_styles
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
@@ -48,6 +49,7 @@ from napari_deeplabcut.core.workspace_layers import (
     points_layer_of,
     workspace_annotation_of,
 )
+from napari_deeplabcut.utils.files import write_whole
 
 logger = logging.getLogger(__name__)
 
@@ -73,31 +75,14 @@ class _File:
         return cls(path, data=path.read_bytes())
 
     def put_back(self) -> None:
+        """Restore the file (when it is not there), without a torn file if writing fails."""
+        if self.path.exists() or self.path.is_symlink():
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.link is not None:
             os.symlink(self.link, self.path)
-        else:
-            self.path.write_bytes(self.data)
-
-
-#: per-point arrays napari resizes from the end when a layer's data changes length
-_STYLES = ("size", "border_width", "symbol", "shown")
-
-
-def _styles(layer: Points) -> dict[str, np.ndarray]:
-    n = len(layer.data)
-    out = {}
-    for name in _STYLES:
-        values = np.asarray(getattr(layer, name, None))
-        if values.ndim >= 1 and len(values) == n:
-            out[name] = values.copy()
-    return out
-
-
-def _set_styles(layer: Points, styles: dict[str, np.ndarray]) -> None:
-    for name, values in styles.items():
-        if len(values) == len(layer.data):
-            setattr(layer, name, values)
+            return
+        write_whole(self.path, lambda partial: partial.write_bytes(self.data))
 
 
 @dataclass(frozen=True)
@@ -138,28 +123,40 @@ class FrameRemoval:
 
     # ------------------------------------------------------------------ doing
     def perform(self) -> int | None:
-        """Remove the frame; return its position in the open layers (None when it is not shown)."""
-        self._files = [_File.take(path) for path in self._frame_files()]
-        for file in self._files:
-            file.path.unlink()
-        self._rows = {}
-        for table in (self.annotation.labels, self.annotation.proposals):
-            removed = self._drop_rows(table)
-            if removed is not None:
-                self._rows[table] = removed
+        """Remove the frame; return its position in the open layers (None when it is not shown).
+
+        When a file cannot be deleted or a table written, what was done is put back
+        before the error is raised: the frame is either removed or left whole.
+        """
+        self._files, self._rows = [], {}
+        try:
+            for path in self._frame_files():
+                file = _File.take(path)
+                path.unlink()
+                self._files.append(file)  # only once it is gone
+            for table in (self.annotation.labels, self.annotation.proposals):
+                removed = self._drop_rows(table)
+                if removed is not None:
+                    self._rows[table] = removed
+        except BaseException:
+            self._put_back_files()
+            raise
         return self._remove_from_layers()
 
     def redo(self) -> None:
         self.perform()
 
     def undo(self) -> None:
+        self._put_back_files()
+        self._restore_layers()
+
+    def _put_back_files(self) -> None:
+        """The frame's images, and its rows in the tables, back on disk."""
         for file in self._files:
-            if not file.path.exists() and not file.path.is_symlink():
-                file.put_back()
+            file.put_back()
         for table, rows in self._rows.items():
             current = pd.read_parquet(table) if table.is_file() else rows.iloc[:0]
             write_table(pd.concat([current, rows], ignore_index=True).sort_values("image", kind="stable"), table)
-        self._restore_layers()
 
     def _frame_files(self) -> list[Path]:
         frames = self.annotation.dir / "frames"
@@ -214,7 +211,7 @@ class FrameRemoval:
             data, features = np.asarray(layer.data), layer.features
             frames = data[:, 0].astype(int) if len(data) else np.zeros(0, int)
             keep = frames != index
-            styles = _styles(layer)
+            styles = per_point_styles(layer)
             self._points.append(
                 _PointsBefore(
                     weakref.ref(layer),
@@ -232,7 +229,7 @@ class FrameRemoval:
             layer.metadata["paths"] = paths[:index] + paths[index + 1 :]
             layer.data = shifted
             layer.features = kept_features
-            _set_styles(layer, {name: values[keep] for name, values in styles.items()})
+            set_per_point_styles(layer, {name: values[keep] for name, values in styles.items()})
             layer.refresh_colors(update_color_mapping=False)
             mark_layer_presentation_changed(layer)
 
@@ -254,7 +251,7 @@ class FrameRemoval:
             layer = before.layer()
             if layer is None:
                 continue
-            kept = _styles(layer)  # the rows that stayed, as they are now (a size changed since stays)
+            kept = per_point_styles(layer)  # the rows that stayed, as they are now (a size changed since stays)
             layer.selected_data = set()
             layer.metadata["paths"] = list(before.paths)
             layer.data = before.data.copy()
@@ -267,7 +264,7 @@ class FrameRemoval:
                 full = np.empty(len(before.keep), dtype=np.result_type(now, removed))
                 full[before.keep], full[~before.keep] = now, removed
                 styles[name] = full
-            _set_styles(layer, styles)
+            set_per_point_styles(layer, styles)
             layer.refresh_colors(update_color_mapping=False)
             mark_layer_presentation_changed(layer)
         self._make_room_in_later_layers()
