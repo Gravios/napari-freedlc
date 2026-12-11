@@ -40,11 +40,19 @@ def apply_points_layer_ui_tweaks(viewer, layer, *, dropdown_cls, plt_module) -> 
                 exc_info=True,
             )
 
-    # keypoint layers are labeled with the plugin's mouse scheme, which has no modes (ui/mouse_scheme.py)
-    for name in ("addition_button", "select_button", "panzoom_button", "transform_button"):
+    # keypoint layers are labeled with the plugin's mouse scheme, which has no modes
+    # (ui/mouse_scheme.py): the row of mode buttons goes, with napari's delete button
+    # (the middle button and Backspace delete markers)
+    for name in ("delete_button", "addition_button", "select_button", "panzoom_button", "transform_button"):
         button = getattr(point_controls, name, None)
         if button is not None and hasattr(button, "hide"):
             button.hide()
+    button_grid = getattr(point_controls, "button_grid", None)
+    try:
+        if button_grid is not None:
+            point_controls.layout().setRowVisible(button_grid, False)  # and the row's spacing
+    except Exception:
+        logger.debug("Failed to hide the mode button row in point controls", exc_info=True)
 
     try:
         cmap_source = plt_module.colormaps

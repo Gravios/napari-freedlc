@@ -41,7 +41,17 @@ from napari_deeplabcut.events import event_bus
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["Action", "EditHistory", "MAX_BYTES", "MAX_STEPS", "history_of", "install_edit_history", "not_an_edit"]
+__all__ = [
+    "Action",
+    "EditHistory",
+    "MAX_BYTES",
+    "MAX_STEPS",
+    "history_of",
+    "install_edit_history",
+    "not_an_edit",
+    "step_history",
+    "viewer_history",
+]
 
 MAX_STEPS = 200
 MAX_BYTES = 512 * 1024**2
@@ -103,6 +113,24 @@ def history_of(layer) -> EditHistory | None:
         return _by_layer.get(layer)
     except TypeError:  # not weak-referenceable
         return None
+
+
+def viewer_history(viewer) -> EditHistory | None:
+    """The edit history of ``viewer``'s keypoint layers, once one of them has been opened."""
+    try:
+        return _by_viewer.get(viewer)
+    except TypeError:  # not weak-referenceable
+        return None
+
+
+def step_history(history: EditHistory | None, *, redo: bool, viewer=None) -> bool:
+    """Undo (or redo) one step of ``history`` and say so in ``viewer``'s status bar."""
+    word = "Redo" if redo else "Undo"
+    done = history is not None and (history.redo() if redo else history.undo())
+    if viewer is not None:
+        left = (history.redo_count if redo else history.undo_count) if history is not None else 0
+        viewer.status = f"{word}: {left} more" if done else f"Nothing to {word.lower()}"
+    return done
 
 
 @contextmanager

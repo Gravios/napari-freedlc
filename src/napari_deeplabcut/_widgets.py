@@ -107,6 +107,7 @@ from .ui.cropping import (
 )
 from .ui.debug_window import DebugTextWindow, make_issue_report_provider
 from .ui.dialogs import Shortcuts, Tutorial
+from .ui.edit_menu import install_edit_menu
 from .ui.fdlc_panel import FdlcPanel
 from .ui.input_prefs_dialog import InputPreferencesDialog
 from .ui.labels_and_dropdown import (
@@ -1071,6 +1072,8 @@ class KeypointControls(ViewerSingletonWidget):
     # UI setup
     # ------------------------------------------------------------------
     def _add_plugin_actions(self):
+        install_edit_menu(self.viewer)  # Undo / Redo after File
+
         # Help menu
         self.viewer.window.help_menu.addSeparator()
         # Add action to show the walkthrough again

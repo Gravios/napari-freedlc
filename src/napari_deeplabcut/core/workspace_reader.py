@@ -9,6 +9,8 @@ The layers are the ones a ``labeled-data`` folder gives (see
 * the proposals (``proposals.parquet``), when there are any, as a machine Points layer.
   Saving it merges its markers into the labels -- its save target is preset to
   ``labels.parquet`` -- and the images labeled then are dropped from the proposals.
+
+The labels layer is added last, over the proposals, so it is the active one.
 """
 
 from __future__ import annotations
@@ -54,7 +56,10 @@ def _empty_long():
 
 
 def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
-    """The image, labels and (if any) proposals layers of ``annotation``.
+    """The image, proposals (if any) and labels layers of ``annotation``.
+
+    The labels come last, so they are drawn over the proposals and napari makes
+    them the active layer: the video opens ready to label.
 
     Raises:
         OSError: if the video has no extracted frames.
@@ -81,11 +86,12 @@ def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
         labels = read_long(annotation.labels, space=read_labels_space(annotation))
     else:
         labels = _empty_long()
-    layers = [*images, _points_layer(annotation, labels, config, kind=AnnotationKind.GT)]
     proposals = read_proposals_layer(annotation, config=config)
-    if proposals is not None:
-        layers.append(proposals)
-    return layers
+    return [
+        *images,
+        *([proposals] if proposals is not None else []),
+        _points_layer(annotation, labels, config, kind=AnnotationKind.GT),
+    ]
 
 
 def read_proposals_layer(annotation: WorkspaceAnnotation, *, config: dict | None = None):

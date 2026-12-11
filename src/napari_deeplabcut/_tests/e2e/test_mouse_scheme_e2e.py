@@ -99,9 +99,8 @@ def test_a_keypoint_layer_is_labeled_in_the_scheme_only(viewer, labeled):
         assert str(layer.mode) == "pan_zoom" and not layer.mouse_pan and layer.mouse_zoom
         assert layer.cursor == "crosshair"
     controls = layer_controls_of(viewer, layer)
-    for name in ("addition_button", "select_button", "panzoom_button", "transform_button"):
-        assert getattr(controls, name).isHidden(), name
-    assert not controls.delete_button.isHidden()
+    for name in ("delete_button", "addition_button", "select_button", "panzoom_button", "transform_button"):
+        assert getattr(controls, name).isHidden(), name  # the middle button and Backspace delete
 
 
 def test_alt_click_adds_the_current_keypoint_even_on_a_marker(viewer, labeled):

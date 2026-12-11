@@ -55,9 +55,10 @@ Differences from upstream:
   selects with a box, right drag moves, middle click deletes and makes that keypoint
   the one to place next, the wheel picks the keypoint to label, Ctrl + wheel zooms,
   Ctrl + left drag pans (`ui/mouse_scheme.py`; see *Tools and shortcuts*). napari's
-  add, select and transform modes are not used on keypoint layers;
-- edits of the keypoint layers can be undone and redone (`Ctrl+Z`, `Ctrl+Shift+Z`;
-  `core/edit_history.py`);
+  add, select and transform modes are not used on keypoint layers, and their layer
+  controls have no mode buttons;
+- edits of the keypoint layers can be undone and redone (`Ctrl+Z`, `Ctrl+Shift+Z`,
+  or *Edit > Undo* / *Redo*; `core/edit_history.py`, `ui/edit_menu.py`);
 - for a workspace video, `Delete` removes the frame on screen from the annotation
   set: its extracted image is deleted, with any labels or proposals on it, after
   asking (`ui/frame_removal.py`). For frames extraction picked that show no animal;
@@ -205,8 +206,9 @@ A keypoint layer is labeled without switching modes. The shipped mouse bindings
 The marker under the cursor is highlighted, so it is clear which one a click, drag
 or middle click will take. A trackpad pinch zooms as in napari, and so does a wheel
 chord the scheme has no command for. On macOS either `Ctrl` or `Cmd` pans, and `Alt` is
-`Option`. napari's mode keys (`2`/`3`/`4`/`5`) and mode buttons do nothing on
-keypoint layers: the layer stays in this scheme.
+`Option`. napari's mode keys (`2`/`3`/`4`/`5`) do nothing on keypoint layers: the
+layer stays in this scheme, and its layer controls show no mode buttons. A workspace
+video opens with its labels layer active (over its proposals), ready to label.
 
 > [!NOTE]
 > Some Linux desktops (Xfce, Cinnamon, MATE) move windows on `Alt` + drag and keep
@@ -217,7 +219,7 @@ keypoint layers: the layer stays in this scheme.
 Each edit of the keypoint layers -- an added keypoint, a drag, a deletion, a paste,
 a deleted frame -- is a step of the viewer's history: `Ctrl+Z` undoes the last one,
 whichever keypoint layer is active, `Ctrl+Shift+Z` redoes it, and both go to the
-frame the edit was made on. Selecting is not an edit. The history keeps the last
+frame the edit was made on. *Edit > Undo* and *Redo* do the same, from any layer. Selecting is not an edit. The history keeps the last
 200 steps.
 
 `Delete` removes the frame on screen from a FreeDLC workspace video's annotation

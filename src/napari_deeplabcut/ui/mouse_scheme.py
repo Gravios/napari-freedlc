@@ -33,7 +33,7 @@ and wheel callbacks do the rest. napari's own zooming stays on for a trackpad pi
 a wheel turn the scheme takes is marked handled, which napari passes back to the
 canvas before its camera would zoom on it, so an unbound wheel chord zooms as in
 napari. napari's other modes (add, select,
-transform) are not used: their buttons are hidden
+transform) are not used: the layer controls' row of mode buttons is hidden
 (``napari_compat.points_layer.apply_points_layer_ui_tweaks``), and a layer put in one
 -- by napari's keys 2, 3, 5 or from code -- is put back.
 

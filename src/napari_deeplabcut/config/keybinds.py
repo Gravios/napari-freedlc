@@ -268,17 +268,12 @@ def _jump_unlabeled_frame(ctx: BindingContext):
 
 def _step_history(ctx: BindingContext, *, redo: bool):
     """Undo or redo the active keypoint layer's last edit (core/edit_history.py)."""
-    from napari_deeplabcut.core.edit_history import history_of
+    from napari_deeplabcut.core.edit_history import history_of, step_history
 
     def callback(layer):
         history = history_of(layer)
-        if history is None:
-            return
-        done = history.redo() if redo else history.undo()
-        if ctx.viewer is not None:
-            left = history.redo_count if redo else history.undo_count
-            word = "Redo" if redo else "Undo"
-            ctx.viewer.status = f"{word}: {left} more" if done else f"Nothing to {word.lower()}"
+        if history is not None:
+            step_history(history, redo=redo, viewer=ctx.viewer)
 
     return callback
 
