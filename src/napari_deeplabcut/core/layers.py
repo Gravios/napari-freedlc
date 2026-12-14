@@ -349,8 +349,38 @@ def append_markers(layer: Points, rows: np.ndarray, features, styles: dict | Non
     layer.features = combined
     for name, values in kept_styles.items():
         setattr(layer, name, values)
+    if str(layer.face_color_mode) != "cycle":
+        recolor_by_bodypart(layer)
     layer.refresh_colors(update_color_mapping=False)
     return range(before, before + len(rows))
+
+
+def recolor_by_bodypart(layer: Points) -> None:
+    """Color ``layer``'s points from its bodypart (or individual) color cycles again.
+
+    A keypoint layer opened with no points is left in napari's ``direct`` color mode,
+    since there are no values to cycle through. Points napari adds by a click take the
+    current color; points added by setting the data -- a model's markers, a paste --
+    would stay transparent. With points to color, this puts the layer back on its
+    cycles, as the Keypoint controls' color mode says when the layer has them.
+    """
+    from napari_deeplabcut.core.keypoints import controls_of
+
+    controls = controls_of(layer)
+    if controls is not None and hasattr(controls, "_apply_points_coloring_from_metadata"):
+        controls._apply_points_coloring_from_metadata(layer)
+        if str(layer.face_color_mode) == "cycle":
+            return
+    cycles = (layer.metadata or {}).get("face_color_cycles") or {}
+    features = layer.features
+    prop = "label"
+    if "id" in cycles and "id" in features and any(str(v) not in ("", "nan", "None") for v in features["id"]):
+        prop = "id"
+    if not cycles.get(prop) or prop not in features or features[prop].isna().any():
+        return
+    layer.face_color = prop
+    layer.face_color_cycle = cycles[prop]
+    layer.face_color_mode = "cycle"
 
 
 #: per-point arrays carried by row when markers are taken out (napari resizes them from the end)
@@ -442,17 +472,23 @@ def share_current_style(layer: Points) -> None:
 
     napari applies them to the selected points only (and to points added later); a
     keypoint layer's markers are sized and shaped together. Markers sized 0 stay hidden.
+    Selecting markers also sets the current size and symbol, to the selected markers'
+    own, with napari's property updates blocked; that is not a choice, and leaves the
+    markers as they are (bodypart sizes, rings of unsure markers).
     """
     if layer in _styles_shared:
         return
     _styles_shared.add(layer)
 
+    def _chosen(_layer) -> bool:
+        return bool(len(_layer.data)) and getattr(_layer, "_update_properties", True)
+
     def _on_size(event=None, _layer=layer):
-        if len(_layer.data):
+        if _chosen(_layer):
             _layer.size = (np.asarray(_layer.size) > 0) * float(_layer.current_size)
 
     def _on_symbol(event=None, _layer=layer):
-        if len(_layer.data):
+        if _chosen(_layer):
             _layer.symbol = _layer.current_symbol
 
     layer.events.current_size.connect(_on_size)

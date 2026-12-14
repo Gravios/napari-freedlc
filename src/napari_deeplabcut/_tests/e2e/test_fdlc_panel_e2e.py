@@ -276,6 +276,47 @@ def test_markers_placed_below_the_sure_level_are_rings_until_moved(
     assert not unsure_keys(labels) and UNSURE_SYMBOL not in symbols().values()
 
 
+def test_on_a_frame_of_a_video_with_no_labels_yet_the_markers_are_drawn_in_their_colors(
+    viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc
+):
+    # An empty labels layer opens in napari's direct color mode; the model's markers were
+    # added transparent there: selectable, but not drawn.
+    panel = keypoint_controls.fdlc_panel
+    labels = unwrap(_open(viewer, qtbot, make_workspace(tmp_path))["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    assert not len(labels.data)
+    panel.pcutoff.setValue(0.1)
+    _press(panel, qtbot, viewer, 4)  # every marker unsure: rings
+    _press(panel, qtbot, viewer, 2)
+    faces = np.asarray(labels.face_color)
+    assert len(faces) == 6 and (faces[:, 3] == 1.0).all()
+    from napari.utils.colormaps.standardize_color import transform_color
+
+    cycle = labels.metadata["face_color_cycles"]["label"]
+    for name, face in zip(labels.features["label"], faces, strict=True):
+        assert np.allclose(face, transform_color(cycle[name])[0])
+
+
+def test_rings_stay_when_another_frame_is_labeled_or_markers_are_selected(
+    viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc
+):
+    from napari_deeplabcut.core.unsure_markers import UNSURE_SYMBOL, unsure_keys
+
+    panel = keypoint_controls.fdlc_panel
+    labels = unwrap(_open(viewer, qtbot, make_workspace(tmp_path))["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    panel.pcutoff.setValue(0.3)
+    _press(panel, qtbot, viewer, 4)  # all three unsure
+    _press(panel, qtbot, viewer, 2)  # all three sure; selecting them set the current symbol
+    assert unsure_keys(labels) == {(4, "snout", ""), (4, "paw", ""), (4, "tail", "")}
+    labels.selected_data = {0}
+    labels.selected_data = {3}
+    assert len(unsure_keys(labels)) == 3
+    symbols = np.asarray(labels.symbol).astype(str)
+    frames = np.asarray(labels.data)[:, 0]
+    assert (symbols[frames == 4] == UNSURE_SYMBOL).all() and (symbols[frames == 2] != UNSURE_SYMBOL).all()
+
+
 def test_the_model_can_be_chosen(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
     folder = make_workspace(tmp_path)
     models = folder.parent.parent.parent / "models"

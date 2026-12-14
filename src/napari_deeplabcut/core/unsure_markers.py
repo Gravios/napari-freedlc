@@ -69,8 +69,13 @@ def clear_unsure(layer: Points) -> None:
 
 def _clear(ref) -> None:
     layer = ref()
-    if layer is not None:
-        clear_unsure(layer)
+    if layer is None:
+        return
+    # Selecting markers sets the layer's current symbol to theirs, with napari's property
+    # updates blocked; that is not a symbol chosen, and must leave the other marks be.
+    if not getattr(layer, "_update_properties", True):
+        return
+    clear_unsure(layer)
 
 
 def _follow(ref) -> None:
