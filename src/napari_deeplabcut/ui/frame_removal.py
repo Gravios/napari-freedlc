@@ -36,7 +36,7 @@ from qtpy.QtWidgets import QMessageBox
 
 from napari_deeplabcut.core.edit_history import history_of
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
-from napari_deeplabcut.core.layers import per_point_styles, set_per_point_styles
+from napari_deeplabcut.core.layers import per_point_styles, set_features, set_per_point_styles
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
@@ -228,7 +228,7 @@ class FrameRemoval:
             layer.selected_data = set()
             layer.metadata["paths"] = paths[:index] + paths[index + 1 :]
             layer.data = shifted
-            layer.features = kept_features
+            set_features(layer, kept_features)
             set_per_point_styles(layer, {name: values[keep] for name, values in styles.items()})
             layer.refresh_colors(update_color_mapping=False)
             mark_layer_presentation_changed(layer)
@@ -255,7 +255,7 @@ class FrameRemoval:
             layer.selected_data = set()
             layer.metadata["paths"] = list(before.paths)
             layer.data = before.data.copy()
-            layer.features = before.features.copy()
+            set_features(layer, before.features.copy())
             styles = {}
             for name, removed in before.removed_styles.items():
                 now = kept.get(name)
@@ -290,7 +290,7 @@ class FrameRemoval:
             features = layer.features.copy()  # read before the data is set
             layer.metadata["paths"] = paths[: self._index] + [self._entry] + paths[self._index :]
             layer.data = data
-            layer.features = features
+            set_features(layer, features)
             layer.refresh_colors(update_color_mapping=False)
             mark_layer_presentation_changed(layer)
 

@@ -369,11 +369,11 @@ class EditHistory:
 
 
 def _restore(layer: Points, state: _State) -> None:
-    from napari_deeplabcut.core.layers import apply_bodypart_sizes
+    from napari_deeplabcut.core.layers import apply_bodypart_sizes, set_features
 
     layer.selected_data = set()
     layer.data = state.data.copy()
     # after the data: napari resizes the features (and sizes, colors) from the end
-    layer.features = state.features.copy()
+    set_features(layer, state.features.copy())
     layer.refresh_colors(update_color_mapping=False)
     apply_bodypart_sizes(layer)  # the sizes follow the rows' bodyparts again (no-op without any)

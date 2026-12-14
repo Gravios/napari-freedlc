@@ -406,6 +406,19 @@ def set_per_point_styles(layer: Points, styles: dict[str, np.ndarray]) -> None:
             setattr(layer, name, values)
 
 
+def set_features(layer: Points, features) -> None:
+    """Set ``layer``'s features after its data, as napari wants, without napari's empty-table error.
+
+    Setting a points layer's features to an empty table makes napari take NaN as the
+    current value of the color property, and a layer colored by a color cycle then
+    fails on it (``KeyError: nan``, raised as the features are set). With no points
+    left the data setter has already emptied the features, keeping the current values,
+    so an empty table is left unset.
+    """
+    if len(features) or len(layer.features):
+        layer.features = features
+
+
 def replace_frame_markers(layer: Points, frame: int, rows: np.ndarray, features) -> range:
     """Replace every marker of ``layer`` on ``frame`` with new ones; return the new markers' indices.
 
@@ -420,7 +433,7 @@ def replace_frame_markers(layer: Points, frame: int, rows: np.ndarray, features)
         features_kept = layer.features[keep].reset_index(drop=True)  # read before the data is set
         layer.selected_data = set()  # the indices are about to mean other markers
         layer.data = data[keep]
-        layer.features = features_kept
+        set_features(layer, features_kept)
         set_per_point_styles(layer, styles)
     return append_markers(layer, rows, features)
 

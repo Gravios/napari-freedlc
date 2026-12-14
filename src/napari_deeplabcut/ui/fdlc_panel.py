@@ -43,7 +43,7 @@ from qtpy.QtWidgets import QComboBox, QDoubleSpinBox, QGridLayout, QMessageBox, 
 from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.config.settings import get_fdlc_pcutoff, set_fdlc_pcutoff
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
-from napari_deeplabcut.core.layers import apply_bodypart_sizes, keypoint_keys, replace_frame_markers
+from napari_deeplabcut.core.layers import apply_bodypart_sizes, keypoint_keys, replace_frame_markers, set_features
 from napari_deeplabcut.core.unsure_markers import SURE_LIKELIHOOD, mark_unsure
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
@@ -118,7 +118,7 @@ def show_frame_proposals(viewer, annotation: WorkspaceAnnotation, names) -> Poin
     features = pd.concat([existing.features[keep], new_features], ignore_index=True)
     data = np.vstack([np.asarray(existing.data)[keep], new_data]) if len(new_data) else np.asarray(existing.data)[keep]
     existing.data = data
-    existing.features = features
+    set_features(existing, features)
     existing.refresh_colors(update_color_mapping=False)
     apply_bodypart_sizes(existing)  # napari resized the per-point sizes from the end
     mark_layer_presentation_changed(existing)
@@ -154,7 +154,7 @@ def _drop_frame(layer: Points, frame: str) -> None:
         return
     features = layer.features[keep].reset_index(drop=True)  # read before the data is set
     layer.data = np.asarray(layer.data)[keep]
-    layer.features = features
+    set_features(layer, features)
     layer.refresh_colors(update_color_mapping=False)
     apply_bodypart_sizes(layer)
     mark_layer_presentation_changed(layer)
@@ -453,7 +453,16 @@ class FdlcPanel(QWidget):
                 self, BUTTON_TEXT, f"fdlc could not label {run.what}:\n\n" + "\n".join(lines[-12:]) + hint
             )
             return
-        counts = add_proposals_to_labels(self.viewer, run.annotation, run.frames)
+        try:
+            counts = add_proposals_to_labels(self.viewer, run.annotation, run.frames)
+        except Exception as err:  # in a Qt slot an exception would only reach the log: say so
+            logger.exception("putting fdlc's markers for %s into the labels failed", run.what)
+            self.viewer.status = f"fdlc: the model's markers for {run.what} could not be placed"
+            QMessageBox.warning(
+                self, BUTTON_TEXT, f"fdlc labeled {run.what}, but its markers could not be placed:\n\n"
+                f"{type(err).__name__}: {err}\n\nThey are in proposals.parquet; the log has the details."
+            )
+            return
         if counts is None or (not run.all_unlabeled and frame_index_of_labels(self.viewer, run) is None):
             # no labels layer shows the frames: the proposals layer does
             layer = show_frame_proposals(self.viewer, run.annotation, run.frames)

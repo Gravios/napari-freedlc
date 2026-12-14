@@ -19,6 +19,9 @@ from qtpy.QtWidgets import (
 
 from napari_deeplabcut.ui.icons import apply_help_info_icon
 
+#: the largest point size the Point size slider offers (larger sizes cover the frame)
+MAX_POINT_SIZE = 32
+
 if TYPE_CHECKING:
     from napari_deeplabcut.core.layers import LabelProgress
 
@@ -68,7 +71,7 @@ class LayerStatusPanel(QGroupBox):
         progress_row.addWidget(self._progress_info, stretch=0, alignment=Qt.AlignmentFlag.AlignTop)
 
         self._size_slider = QSlider(Qt.Orientation.Horizontal, self)
-        self._size_slider.setRange(1, 100)
+        self._size_slider.setRange(1, MAX_POINT_SIZE)
         self._size_slider.setSingleStep(1)
         self._size_slider.setPageStep(2)
         self._size_slider.setValue(6)

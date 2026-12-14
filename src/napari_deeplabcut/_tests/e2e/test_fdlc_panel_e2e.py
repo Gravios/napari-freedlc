@@ -297,6 +297,48 @@ def test_on_a_frame_of_a_video_with_no_labels_yet_the_markers_are_drawn_in_their
         assert np.allclose(face, transform_color(cycle[name])[0])
 
 
+def test_the_only_labeled_frame_is_relabeled_and_undone(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+    # Emptying a cycle-colored layer's features made napari fail (KeyError: nan) inside the
+    # button's slot: the button flashed and nothing happened.
+    from napari_deeplabcut.core.edit_history import history_of
+
+    panel = keypoint_controls.fdlc_panel
+    labels = unwrap(_open(viewer, qtbot, make_workspace(tmp_path, labels=labels_long(FRAMES[:1])))["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    before = _on(labels, 0)
+    assert before and _frames_of(labels) == [0]
+    _press(panel, qtbot, viewer, 0)
+    assert _on(labels, 0) == {"snout": (8.0, 5.0), "paw": (9.0, 6.0), "tail": (10.0, 7.0)}
+    assert "3 marker(s) on" in viewer.status
+    qtbot.wait(1)
+    assert history_of(labels).undo() and _on(labels, 0) == before
+
+
+def test_an_open_proposals_layer_can_lose_its_last_frame(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+    from napari_deeplabcut.ui.fdlc_panel import show_frame_proposals
+
+    panel = keypoint_controls.fdlc_panel
+    folder = make_workspace(tmp_path)
+    labels = unwrap(_open(viewer, qtbot, folder)["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    _press(panel, qtbot, viewer, 2)  # proposals.parquet now holds frame 2
+    proposals = show_frame_proposals(viewer, panel.target()[0], [FRAMES[2]])
+    assert proposals is not None and _frames_of(proposals) == [2]
+    viewer.layers.selection.active = labels
+    _press(panel, qtbot, viewer, 2)  # its markers go into the labels; the proposals layer is left empty
+    assert not len(proposals.data) and _frames_of(labels) == [2]
+    assert "3 marker(s) on" in viewer.status
+
+
+def test_the_point_size_slider_stops_at_32(keypoint_controls):
+    from napari_deeplabcut.ui.layer_stats import MAX_POINT_SIZE
+
+    slider = keypoint_controls._layer_status_panel._size_slider
+    assert MAX_POINT_SIZE == 32 and slider.maximum() == 32
+    keypoint_controls._layer_status_panel.set_point_size(80)
+    assert slider.value() == 32
+
+
 def test_rings_stay_when_another_frame_is_labeled_or_markers_are_selected(
     viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc
 ):
