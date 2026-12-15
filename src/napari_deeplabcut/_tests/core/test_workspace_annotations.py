@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from napari_deeplabcut.core import workspace_annotations as wa
+from napari_deeplabcut.core.models import AnnotationKind
 from napari_deeplabcut.core.workspace_config import workspace_config_as_dict
+from napari_deeplabcut.core.workspace_reader import _points_layer
 
 from ..workspace_utils import BODYPARTS, FRAMES, INDIVIDUALS, VIDEO_ID, labels_long, make_workspace, placed
 
@@ -55,45 +59,50 @@ def test_processed_labels_without_a_scale_cannot_be_shown():
         wa.LabelsSpace("processed", 0.0, 0.0).to_original()
 
 
+def test_keypoint_slots_follow_the_project():
+    single = {"bodyparts": ["snout", "tail"], "uniquebodyparts": ["arena"]}
+    assert wa.keypoint_slots(single) == [("single", "snout"), ("single", "tail"), ("single", "arena")]
+    multi = {
+        "multianimalproject": True,
+        "individuals": ["a", "b"],
+        "multianimalbodyparts": ["snout"],
+        "uniquebodyparts": ["arena"],
+    }
+    assert wa.keypoint_slots(multi) == [("a", "snout"), ("b", "snout"), ("single", "arena")]
+
+
 @pytest.mark.parametrize("multi", [False, True])
-def test_long_and_wide_round_trip(tmp_path, multi):
+def test_a_labels_layer_holds_every_placed_marker(tmp_path, multi):
     individuals = INDIVIDUALS if multi else ["single"]
     long = labels_long(FRAMES[:3], individuals=individuals)
     if multi:  # a unique bodypart sits under "single"
         long = pd.concat([long, labels_long(FRAMES[:3], individuals=["single"], bodyparts=["arena"])])
     folder = make_workspace(tmp_path, multi=multi, unique=("arena",) if multi else (), labels=long)
     ann = wa.find_workspace_annotation(folder)
-    config = workspace_config_as_dict(ann.manifest)
+    data, props, _ = _points_layer(ann, long, workspace_config_as_dict(ann.manifest), kind=AnnotationKind.GT)
+    assert [Path(p).name for p in props["metadata"]["paths"]][:3] == FRAMES[:3]
+    shown = pd.DataFrame(
+        {
+            "image": [Path(props["metadata"]["paths"][int(f)]).name for f in data[:, 0]],
+            "individual": props["properties"]["id"] if multi else ["single"] * len(data),
+            "bodypart": props["properties"]["label"],
+            "x": data[:, 2],
+            "y": data[:, 1],
+        }
+    ).set_index(["image", "individual", "bodypart"])
+    pd.testing.assert_frame_equal(shown.sort_index(), long.set_index(["image", "individual", "bodypart"]).sort_index())
 
-    wide = wa.long_to_wide(long, config, ann, scorer="gravio")
-    assert list(wide.index) == [("frames", "original", name) for name in FRAMES[:3]]
-    levels = ["scorer", "individuals", "bodyparts", "coords"] if multi else ["scorer", "bodyparts", "coords"]
-    assert list(wide.columns.names) == levels
-    back = wa.wide_to_long(wide).set_index(["image", "individual", "bodypart"]).sort_index()
-    pd.testing.assert_frame_equal(back[["x", "y"]], long.set_index(["image", "individual", "bodypart"]).sort_index())
 
-
-def test_markers_the_project_lacks_are_left_out_with_a_warning(tmp_path, caplog):
+def test_markers_the_project_does_not_have_are_left_out(tmp_path, caplog):
     long = labels_long(FRAMES[:1], bodyparts=[*BODYPARTS, "whisker"])
     folder = make_workspace(tmp_path, labels=long)
     ann = wa.find_workspace_annotation(folder)
-    wide = wa.long_to_wide(long, workspace_config_as_dict(ann.manifest), ann, scorer="s")
-    assert "whisker" not in set(wide.columns.get_level_values("bodyparts"))
+    _, props, _ = _points_layer(ann, long, workspace_config_as_dict(ann.manifest), kind=AnnotationKind.GT)
+    assert "whisker" not in set(props["properties"]["label"])
     assert "whisker" in caplog.text
 
 
-def test_napari_single_animal_tables_name_the_individual_single():
-    columns = pd.MultiIndex.from_tuples(
-        [("s", "", "snout", "x"), ("s", "", "snout", "y")], names=["scorer", "individuals", "bodyparts", "coords"]
-    )
-    wide = pd.DataFrame([[1.0, 2.0]], index=["frames/original/img0002.png"], columns=columns)
-    long = wa.wide_to_long(wide)
-    assert long.to_dict("records") == [
-        {"image": "img0002.png", "individual": "single", "bodypart": "snout", "x": 1.0, "y": 2.0}
-    ]
-
-
-def test_read_long_and_read_wide_put_processed_labels_in_original_pixels(tmp_path):
+def test_read_long_puts_processed_labels_in_original_pixels(tmp_path):
     long = labels_long(FRAMES[:1])
     folder = make_workspace(
         tmp_path,
@@ -103,8 +112,6 @@ def test_read_long_and_read_wide_put_processed_labels_in_original_pixels(tmp_pat
     ann = wa.find_workspace_annotation(folder)
     shown = wa.read_long(ann.labels, space=wa.read_labels_space(ann))
     np.testing.assert_allclose(shown[["x", "y"]], long[["x", "y"]])
-    wide = wa.read_wide(ann.labels)
-    assert wide.loc[("frames", "original", FRAMES[0]), ("gravio", "snout", "x")] == long.loc[0, "x"]
 
 
 def test_write_labels_records_original_pixels_and_spends_proposals(tmp_path):

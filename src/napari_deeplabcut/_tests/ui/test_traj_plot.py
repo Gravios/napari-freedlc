@@ -277,20 +277,23 @@ def test_a_tracking_result_plots_its_features_and_keeps_extra_properties(viewer,
     assert list(canvas._plot_properties_for_layer(plain)["label"]) == ["paw"]
 
 
-def test_the_frame_axis_comes_from_the_layer_then_the_index_then_row_positions(viewer, qtbot):
+def test_the_plot_table_has_a_row_per_frame_and_a_column_per_marker(viewer, qtbot):
     canvas = _make_canvas(viewer, qtbot, layer_manager=DummyTrajectoryLayerManager(viewer))
-    layer = viewer.add_points(np.array([[2, 1.0, 1.0], [5, 2.0, 2.0], [5, 3.0, 3.0]]))
+    layer = viewer.add_points(
+        np.array([[2, 1.0, 1.0], [5, 2.0, 2.0], [5, 3.0, 3.0], [5, 4.0, 4.0]]),
+        properties={"label": ["nose", "nose", "tail", "tail"], "id": ["a", "a", "a", "a"]},
+    )
+    table = canvas._y_by_frame(layer, layer.properties)
+    assert list(table.index) == [2.0, 5.0]
+    assert list(table.columns) == [("a", "nose"), ("a", "tail")]
+    np.testing.assert_array_equal(table[("a", "nose")].to_numpy(), [1.0, 2.0])
+    np.testing.assert_array_equal(table[("a", "tail")].to_numpy(), [np.nan, 4.0])  # the last marker counts
 
-    two_rows = pd.DataFrame({"x": [1.0, 2.0]}, index=[10, 11])
-    np.testing.assert_array_equal(canvas._frame_values_from_layer_data(layer, two_rows), [2.0, 5.0])
+    empty = viewer.add_points(np.empty((0, 3)), properties={"label": np.array([], dtype=str)})
+    assert canvas._y_by_frame(empty, empty.properties).empty
 
-    three_rows = pd.DataFrame({"x": [1.0, 2.0, 3.0]}, index=[7, 8, 9])  # frames do not match: the index
-    np.testing.assert_array_equal(canvas._frame_values_from_layer_data(layer, three_rows), [7.0, 8.0, 9.0])
-
-    named = pd.DataFrame({"x": [1.0, 2.0, 3.0]}, index=["a", "b", "c"])  # nor the index: row positions
-    np.testing.assert_array_equal(canvas._frame_values_from_layer_data(layer, named), [0.0, 1.0, 2.0])
-
-    assert canvas._frame_values_from_layer_data(None, two_rows).size == 0
+    with pytest.raises(KeyError):  # not a keypoint layer
+        canvas._y_by_frame(layer, {})
 
 
 # -----------------------------------------------------------------------------

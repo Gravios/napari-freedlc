@@ -20,11 +20,9 @@ which ``labels.toml`` records -- and writes original pixels on the way out, with
 ``labels.toml`` saying so. Converting to the processed frames stays with FreeDLC,
 which does it when it trains or evaluates.
 
-The plugin's keypoint machinery works on DLC's wide ``CollectedData`` tables, so the
-reader turns the long form into one (:func:`long_to_wide`) and the writer turns it back
-(:func:`wide_to_long`). Its rows are keyed ``frames/original/<image>``, the same
-trailing path components an image layer of ``frames/original/`` gets, so labels and
-frames line up as they do in a ``labeled-data`` folder.
+A labels or proposals layer is made straight from the long form; its frame axis is
+keyed ``frames/original/<image>``, the same trailing path components an image layer of
+``frames/original/`` gets, so labels and frames line up.
 
 Qt-free; pandas is imported lazily, and reading or writing Parquet needs pyarrow.
 """
@@ -59,10 +57,8 @@ __all__ = [
     "find_workspace_annotation",
     "is_workspace_table",
     "read_labels_space",
+    "keypoint_slots",
     "read_long",
-    "read_wide",
-    "long_to_wide",
-    "wide_to_long",
     "labeled_images",
     "write_labels",
     "write_table",
@@ -256,136 +252,25 @@ def read_long(path: Path, *, space: LabelsSpace | None = None):
     return long
 
 
-def read_wide(path: str | Path, *, scorer: str | None = None):
-    """A workspace ``labels.parquet`` or ``proposals.parquet`` as a wide DLC table, in original pixels.
-
-    Proposals keep their likelihood. ``scorer`` names the scorer level (default: the
-    project's first experimenter).
-    """
-    from napari_deeplabcut.core.workspace_config import workspace_config_as_dict
-
-    path = Path(path)
-    ann = find_workspace_annotation(path)
-    if ann is None:
-        raise ValueError(f"{path} is not in a FreeDLC workspace video's annotation folder")
-    config = workspace_config_as_dict(ann.manifest)
-    proposals = path.name == PROPOSALS_FILE
-    long = read_long(path, space=None if proposals else read_labels_space(ann))
-    return long_to_wide(long, config, ann, scorer=scorer or config["scorer"], likelihood=proposals)
-
-
 def labeled_images(long) -> set[str]:
     """Images that hold at least one placed marker."""
     return set(long.loc[long["x"].notna() & long["y"].notna(), "image"])
 
 
-def long_to_wide(
-    long,
-    config: dict[str, Any],
-    ann: WorkspaceAnnotation,
-    *,
-    scorer: str,
-    likelihood: bool = False,
-    images: Iterable[str] | None = None,
-):
-    """The wide DLC table for long-form labels, rows keyed by :meth:`WorkspaceAnnotation.row_key`.
+def keypoint_slots(config: dict[str, Any]) -> list[tuple[str, str]]:
+    """The project's markers as ``(individual, bodypart)`` pairs, in the order napari shows them.
 
-    With ``images`` (frame names) every one of them gets a row, with no marker when it
-    has none, so a layer made from the table has all the video's frames, not only the
-    ones its markers are on.
-
-    Columns follow the project's markers (``config`` as from
-    :func:`~napari_deeplabcut.core.workspace_config.workspace_config_as_dict`):
-    ``scorer/bodyparts/coords``, or ``scorer/individuals/bodyparts/coords`` for a
-    multi-animal project, whose unique bodyparts sit under the ``single`` individual.
-    With ``likelihood`` the coords are ``x, y, likelihood``. Markers the project does
-    not have are dropped, with a warning.
+    ``config`` is as from :func:`~napari_deeplabcut.core.workspace_config.workspace_config_as_dict`.
+    A single-animal project's markers are all under ``single``; a multi-animal project's
+    are every individual's bodyparts, then its unique bodyparts under ``single``.
     """
-    import numpy as np
-    import pandas as pd
-
-    coords = ("x", "y", "likelihood") if likelihood else ("x", "y")
     multi = bool(config.get("multianimalproject"))
     bodyparts = [str(b) for b in config.get("multianimalbodyparts" if multi else "bodyparts") or []]
     unique = [str(u) for u in config.get("uniquebodyparts") or []]
     if multi:
         slots = [(str(i), b) for i in config.get("individuals") or [] for b in bodyparts]
-        slots += [(SINGLE_INDIVIDUAL, u) for u in unique]
-        columns = pd.MultiIndex.from_tuples(
-            [(scorer, i, b, c) for i, b in slots for c in coords],
-            names=["scorer", "individuals", "bodyparts", "coords"],
-        )
-    else:
-        slots = [(SINGLE_INDIVIDUAL, b) for b in [*bodyparts, *unique]]
-        columns = pd.MultiIndex.from_tuples(
-            [(scorer, b, c) for _, b in slots for c in coords],
-            names=["scorer", "bodyparts", "coords"],
-        )
-    images = sorted({str(i) for i in long["image"]} | {str(i) for i in (images or ())})
-    row = {name: k for k, name in enumerate(images)}
-    width = len(coords)
-    col = {slot: width * k for k, slot in enumerate(slots)}
-    values = np.full((len(images), len(columns)), np.nan)
-    unknown: set[tuple[str, str]] = set()
-    if likelihood and "likelihood" not in long.columns:
-        long = long.assign(likelihood=np.nan)
-    for entry in long[["image", "individual", "bodypart", *coords]].itertuples(index=False):
-        image, individual, bodypart, *numbers = entry
-        key = (str(individual) if multi else SINGLE_INDIVIDUAL, str(bodypart))
-        if key not in col:
-            if not all(pd.isna(numbers[:2])):
-                unknown.add(key)
-            continue
-        values[row[str(image)], col[key] : col[key] + width] = numbers
-    if unknown:
-        logger.warning("%s: markers the project does not have were left out: %s", ann.dir, sorted(unknown))
-    keys = [ann.row_key(name) for name in images]
-    index = pd.MultiIndex.from_arrays([[k[level] for k in keys] for level in range(3)])  # empty-safe
-    return pd.DataFrame(values, index=index, columns=columns)
-
-
-def _image_name(key: Any) -> str:
-    if isinstance(key, tuple):
-        return str(key[-1])
-    return Path(str(key)).name
-
-
-def wide_to_long(wide, *, likelihood: bool = False):
-    """Long-form labels from a wide DLC table (the inverse of :func:`long_to_wide`).
-
-    The scorer level is dropped. An empty individual (napari's single-animal form) is
-    written as ``single``, as FreeDLC writes it. Every slot of every row is kept, NaN
-    where unplaced, in the table's column order.
-    """
-    import numpy as np
-    import pandas as pd
-
-    names = list(wide.columns.names)
-    images = [_image_name(k) for k in wide.index]
-    groups: dict[tuple[str, str], dict[str, Any]] = {}
-    for column in wide.columns:
-        fields = dict(zip(names, column, strict=True))
-        individual = str(fields.get("individuals", "") or SINGLE_INDIVIDUAL)
-        coord = fields["coords"]
-        if coord in ("x", "y", "likelihood"):
-            groups.setdefault((individual, str(fields["bodyparts"])), {})[coord] = column
-    nan = np.full(len(wide), np.nan)
-    columns = [*_LONG_COLUMNS, *(["likelihood"] if likelihood else [])]
-    parts = []
-    for (individual, bodypart), found in groups.items():
-        part = {
-            "image": images,
-            "individual": individual,
-            "bodypart": bodypart,
-            "x": wide[found["x"]].to_numpy(dtype=float) if "x" in found else nan,
-            "y": wide[found["y"]].to_numpy(dtype=float) if "y" in found else nan,
-        }
-        if likelihood:
-            part["likelihood"] = wide[found["likelihood"]].to_numpy(dtype=float) if "likelihood" in found else nan
-        parts.append(pd.DataFrame(part))
-    if not parts:
-        return pd.DataFrame(columns=columns)
-    return pd.concat(parts, ignore_index=True)[columns]
+        return slots + [(SINGLE_INDIVIDUAL, u) for u in unique]
+    return [(SINGLE_INDIVIDUAL, b) for b in [*bodyparts, *unique]]
 
 
 # ---------------------------------------------------------------------------- writing

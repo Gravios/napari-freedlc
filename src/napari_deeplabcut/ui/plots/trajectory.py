@@ -27,7 +27,6 @@ from napari_deeplabcut.config.settings import (
     DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP,
     DEFAULT_SINGLE_ANIMAL_CMAP,
 )
-from napari_deeplabcut.core.dataframes import form_df
 from napari_deeplabcut.core.keypoints import build_color_cycles
 from napari_deeplabcut.core.layer_lifecycle import LayerLifecycleManager, get_or_create_layer_manager
 from napari_deeplabcut.core.layers import (
@@ -379,45 +378,39 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
 
         return out
 
-    def _frame_values_from_layer_data(self, points_layer: Points, df: pd.DataFrame) -> np.ndarray:
+    def _y_by_frame(self, points_layer: Points, props: dict) -> pd.DataFrame:
+        """Each marker's y position per frame: rows are the frames markers are on (sorted),
+        columns ``(individual, bodypart)``, NaN where a marker is not placed.
+
+        Columns follow the layer's header, so a marker never placed still gets one;
+        markers the header does not list follow in the order they appear.
         """
-        Return x-axis frame values from the napari Points layer data.
-
-        Fallbacks
-        ---------
-        - if unique frames from layer.data match len(df), use them
-        - else try a simple numeric DataFrame index
-        - else fall back to row positions
-        """
-        if df is None or points_layer is None:
-            return np.empty((0,), dtype=float)
-
-        # Preferred path: derive frame values from raw napari points data
-        try:
-            data = np.asarray(points_layer.data)
-            if data.ndim == 2 and data.shape[1] >= 1:
-                frames = np.asarray(data[:, 0], dtype=float).ravel()
-                if frames.size:
-                    x = np.unique(frames)
-                    x.sort()
-                    if x.size == len(df):
-                        return x
-        except Exception:
-            logger.debug("Trajectory plot: failed to derive frame values from points layer data", exc_info=True)
-
-        # Conservative fallback: only use a flat numeric DataFrame index
-        try:
-            idx = df.index
-            if not isinstance(idx, pd.MultiIndex):
-                x = pd.to_numeric(pd.Index(idx), errors="raise").to_numpy(dtype=float, copy=False)
-                if x.size == len(df):
-                    return x
-        except Exception:
-            logger.debug("Trajectory plot: failed to use flat DataFrame index as frame values", exc_info=True)
-
-        # Final fallback: row positions
-        logger.debug("Trajectory plot: falling back to row-position x-axis")
-        return np.arange(len(df), dtype=float)
+        if "label" not in props:
+            raise KeyError("label")  # not a keypoint layer
+        data = np.asarray(points_layer.data, dtype=float).reshape(-1, points_layer.ndim)
+        n = len(data)
+        raw = list(np.asarray(props["label"], dtype=object))[:n]
+        if not all(isinstance(v, str) and v for v in raw):
+            raise KeyError("label")  # a marker with no bodypart: not keypoints this plot can draw
+        labels = [str(v) for v in raw]
+        ids = props.get("id")
+        ids = [self._normalized_individual_name(v) for v in ids][:n] if ids is not None else [""] * n
+        if len(labels) != n or len(ids) != n:
+            raise KeyError("label")  # properties out of step with the data
+        header = LayerLifecycleManager.get_header_model_from_metadata(points_layer.metadata or {})
+        name = self._normalized_individual_name
+        listed = [(name(i), str(b)) for i, b in header.form_individual_bodypart_pairs()] if header else []
+        columns = list(dict.fromkeys([*listed, *zip(ids, labels, strict=True)]))
+        index = pd.MultiIndex.from_tuples(columns or [("", "")], names=["individual", "bodypart"])[: len(columns)]
+        if n == 0:
+            return pd.DataFrame(index=pd.Index([], dtype=float), columns=index, dtype=float)
+        markers = pd.DataFrame({"frame": data[:, 0], "individual": ids, "bodypart": labels, "y": data[:, 1]})
+        table = (
+            markers.groupby(["frame", "individual", "bodypart"], sort=True)["y"]
+            .last()
+            .unstack(["individual", "bodypart"])
+        )
+        return table.reindex(columns=index).astype(float)  # the last marker of a pair on a frame counts
 
     def _image_height_from_viewer(self) -> float | None:
         """Return image height for y-axis inversion, if available."""
@@ -466,17 +459,11 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         """
         Build the DataFrame and explicit render state for the selected Points layer.
 
-        The DataFrame remains a widget-local intermediate representation for now.
-        The dataclass should model render state only.
+        The DataFrame (:meth:`_y_by_frame`) is the widget's intermediate; the dataclass
+        holds render state only.
         """
-        effective_props = self._plot_properties_for_layer(points_layer)
-        df = form_df(
-            points_layer.data,
-            layer_metadata=points_layer.metadata,
-            layer_properties=effective_props,
-        )
-
-        x = self._frame_values_from_layer_data(points_layer, df)
+        df = self._y_by_frame(points_layer, self._plot_properties_for_layer(points_layer))
+        x = df.index.to_numpy(dtype=float)
         image_height = self._image_height_from_viewer()
         frame_min, frame_max = self._frame_bounds_from_x(x)
 
@@ -893,38 +880,8 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         return bodypart
 
     def _iter_series(self, df: pd.DataFrame):
-        if df is None:
-            return
-
-        cols = df.columns
-        names = list(cols.names)
-
-        has_inds = "individuals" in names
-        if has_inds:
-            individuals = [self._normalized_individual_name(v) for v in cols.get_level_values("individuals").unique()]
-            # preserve order while removing duplicates
-            seen = set()
-            individuals = [v for v in individuals if not (v in seen or seen.add(v))]
-        else:
-            individuals = [""]
-
-        for individual in individuals:
-            for bodypart in cols.get_level_values("bodyparts").unique():
-                mask = cols.get_level_values("bodyparts") == bodypart
-                mask &= cols.get_level_values("coords") == "y"
-
-                if has_inds:
-                    mask &= cols.get_level_values("individuals") == individual
-
-                y_df = df.loc[:, mask]
-                if y_df.shape[1] == 0:
-                    continue
-
-                y = np.asarray(y_df.iloc[:, 0].to_numpy(), dtype=float).ravel()
-                if y.size == 0:
-                    continue
-
-                yield self._normalized_individual_name(individual), str(bodypart), y
+        for individual, bodypart in df.columns:
+            yield individual, str(bodypart), df[(individual, bodypart)].to_numpy(dtype=float)
 
     def _apply_toolbar_stylesheet(self) -> None:
         """

@@ -35,7 +35,6 @@ from typing import Any
 import cv2
 import dask.array as da
 import numpy as np
-import pandas as pd
 import yaml
 from dask import delayed
 from dask_image.imread import imread
@@ -48,13 +47,9 @@ from napari_deeplabcut.config.settings import (
     VIDEO_READER_MIN_CHUNK_SIZE,
 )
 from napari_deeplabcut.config.supported_files import SUPPORTED_IMAGES, SUPPORTED_VIDEOS
-from napari_deeplabcut.core.dataframes import (
-    merge_multiple_scorers,
-)
 from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, stamp
 from napari_deeplabcut.core.layers import populate_keypoint_layer_properties
-from napari_deeplabcut.core.metadata import attach_source_and_io_to_layer_kwargs
-from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel
+from napari_deeplabcut.core.models import DLCHeaderModel
 from napari_deeplabcut.core.project_paths import (
     canonicalize_path,
 )
@@ -180,113 +175,6 @@ def write_config(config_path: str | Path, params: dict[str, Any]) -> None:
 # =============================================================================
 # NOTE: This reader returns a napari Points layer (data + metadata + "points")
 # and attaches provenance via attach_source_and_io_to_layer_kwargs.
-
-
-def points_layer_from_table(
-    temp: pd.DataFrame,
-    *,
-    file: Path,
-    config: dict | None,
-    kind: AnnotationKind | None = None,
-    name: str | None = None,
-) -> LayerData:
-    """A Points layer from a wide DLC table (``scorer/[individuals]/bodyparts/coords``).
-
-    ``file`` is where the table came from: it names the layer (unless ``name``) and
-    anchors its provenance, which decides where the layer saves. ``config`` is the
-    project's config dict, for the colormap and marker styles (None for defaults).
-    ``kind`` is the annotation kind when known, else inferred from the file name.
-    """
-    temp = merge_multiple_scorers(temp)
-    header = DLCHeaderModel(columns=temp.columns)
-    temp = temp.droplevel("scorer", axis=1)
-    logger.debug("READ_HDF file=%s", file)
-    logger.debug("READ_HDF raw column names=%s", getattr(temp.columns, "names", None))
-    logger.debug("READ_HDF raw first columns=%s", list(temp.columns[:10]))
-    logger.debug("READ_HDF header.bodyparts=%s", header.bodyparts)
-
-    # Colormap and marker styles come from the config when there is one (a YAML that is
-    # empty, or not a mapping, gives the defaults).
-    cfg = config if isinstance(config, dict) else {}
-    config_colormap = str(cfg.get("colormap", DEFAULT_SINGLE_ANIMAL_CMAP))
-    bodypart_colors, bodypart_sizes = cfg.get("bodypart_colors"), cfg.get("bodypart_sizes")
-    dotsize = cfg.get("dotsize")
-    # Handle legacy/single-animal column layout by inserting empty "individuals" level.
-    if "individuals" not in temp.columns.names:
-        old_idx = temp.columns.to_frame()
-        old_idx.insert(0, "individuals", "")
-        temp.columns = pd.MultiIndex.from_frame(old_idx)
-
-    # If the on-disk index is a MultiIndex (path parts), collapse it to string paths.
-    if isinstance(temp.index, pd.MultiIndex):
-        temp.index = [str(Path(*row)) for row in temp.index]
-
-    df = (
-        temp.stack(["individuals", "bodyparts"])
-        .reindex(header.individuals, level="individuals")
-        .reindex(header.bodyparts, level="bodyparts")
-        .reset_index()
-    )
-
-    nrows = df.shape[0]
-    data = np.empty((nrows, 3))
-    image_paths = df["level_0"]
-
-    # Convert image keys to integer indices when they are already numeric,
-    # otherwise encode category paths deterministically.
-    if pd.api.types.is_numeric_dtype(getattr(image_paths, "dtype", np.asarray(image_paths).dtype)):
-        image_inds = image_paths.values
-        paths2inds = []
-    else:
-        image_inds, paths2inds = encode_categories(
-            image_paths,
-            is_path=True,
-            return_unique=True,
-            do_sort=True,
-        )
-
-    data[:, 0] = image_inds
-    data[:, 1:] = df[["y", "x"]].to_numpy()
-    finite = np.isfinite(data).all(axis=1)
-    # Keep only finite coords in data, but keep all rows in df for metadata completeness.
-    data = data[finite]
-    df = df.loc[finite].reset_index(drop=True)
-
-    logger.debug("STACKED df bodyparts unique=%s", list(dict.fromkeys(df["bodyparts"].astype(str)))[:30])
-    logger.debug("STACKED df individuals unique=%s", list(dict.fromkeys(df["individuals"].astype(str)))[:30])
-    layer_props = populate_keypoint_layer_properties(
-        header,
-        labels=df["bodyparts"],
-        ids=df["individuals"],
-        likelihood=df.get("likelihood"),
-        paths=list(paths2inds),
-        colormap=config_colormap,
-        bodypart_colors=bodypart_colors,
-        bodypart_sizes=bodypart_sizes,
-        skeleton=cfg.get("skeleton"),
-    )
-    layer_props["name"] = name or file.stem
-    layer_props["metadata"]["root"] = str(file.parent)
-    layer_props["metadata"]["name"] = layer_props["name"]
-    layer_props["metadata"]["config_colormap"] = config_colormap
-    if dotsize is not None:
-        layer_props["metadata"]["dotsize"] = float(dotsize)
-    if bodypart_sizes:
-        default = float(dotsize) if dotsize is not None else float(layer_props["size"])
-        layer_props["size"] = np.array([float(bodypart_sizes.get(str(b), default)) for b in df["bodyparts"]])
-
-    # Attach provenance. If explicit kind provided, we store it directly.
-    if kind is not None:
-        meta = layer_props.setdefault("metadata", {})
-        # Keep legacy source fields too
-        attach_source_and_io_to_layer_kwargs(layer_props, file)
-        # Override kind in io with explicit kind arg
-        if isinstance(meta.get("io"), dict):
-            meta["io"]["kind"] = kind  # stored as actual enum, not value
-    else:
-        attach_source_and_io_to_layer_kwargs(layer_props, file)
-
-    return (data, layer_props, "points")
 
 
 # =============================================================================

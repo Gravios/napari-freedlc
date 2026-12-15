@@ -57,14 +57,11 @@ def test_the_sample_folder_reads_as_freedlc_wrote_it(tmp_path):
     ann = _sample(tmp_path)
     assert [p.name for p in ann.frames()] == ["img0000.png", "img0005.png", "img0010.png"]
     assert wa.read_labels_space(ann) == wa.LabelsSpace()
-    labels = wa.read_wide(ann.labels)
-    assert list(labels.index.get_level_values(-1)) == ["img0000.png", "img0005.png"]
-    proposals = wa.read_wide(ann.proposals)
-
-    def cell(bodypart, coord):
-        return proposals.xs((bodypart, coord), level=("bodyparts", "coords"), axis=1).iloc[0, 0]
-
-    assert cell("snout", "likelihood") == 0.95 and np.isnan(cell("paw", "x"))  # below the cutoff: unplaced
+    labels = wa.read_long(ann.labels)
+    assert sorted(wa.labeled_images(labels)) == ["img0000.png", "img0005.png"]
+    proposals = wa.read_long(ann.proposals).set_index(["image", "bodypart"])
+    assert proposals.loc[("img0010.png", "snout"), "likelihood"] == 0.95
+    assert np.isnan(proposals.loc[("img0010.png", "paw"), "x"])  # below the cutoff: unplaced
     config = workspace_config_as_dict(ann.manifest)
     assert config["bodyparts"] == ["snout", "paw"] and config["dotsize"] == 6
     layers = read_workspace_annotation(ann)
@@ -189,5 +186,5 @@ def test_the_labels_and_proposals_layers_have_all_the_video_s_frames(tmp_path):
         assert [Path(p).name for p in props["metadata"]["paths"]] == frames
     assert sorted(set(labels[0][:, 0].astype(int))) == [0, 1]  # img0000, img0005
     assert sorted(set(proposals[0][:, 0].astype(int))) == [2]  # img0010
-    wa.write_labels(ann, wa.wide_to_long(wa.read_wide(ann.labels)))
+    wa.write_labels(ann, wa.read_long(ann.labels))
     assert set(pd.read_parquet(ann.labels)["image"]) == {"img0000.png", "img0005.png"}  # no rows of NaN

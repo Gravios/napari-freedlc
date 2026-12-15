@@ -1,4 +1,4 @@
-"""Shared helpers: path categories, scorer merging, MultiIndex rows, color cycles, headers, cycling enums."""
+"""Shared helpers: path categories, color cycles, headers, cycling enums."""
 
 from pathlib import Path
 
@@ -6,7 +6,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from napari_deeplabcut.core.dataframes import guarantee_multiindex_rows, merge_multiple_scorers
 from napari_deeplabcut.core.io import encode_categories, load_config
 from napari_deeplabcut.core.keypoints import CycleEnum, build_color_cycle
 from napari_deeplabcut.core.models import DLCHeaderModel
@@ -229,50 +228,6 @@ def test_encode_categories_parametric_explicit(categories, is_path, do_sort, exp
     inds, unique = encode_categories(categories, return_unique=True, is_path=is_path, do_sort=do_sort)
     assert unique == expected_unique
     assert list(inds) == expected_inds
-
-
-# ----------------------------
-# merge_multiple_scorers tests
-# ----------------------------
-def test_merge_multiple_scorers_no_likelihood(fake_keypoints):
-    temp = fake_keypoints.copy(deep=True)
-    temp.columns = temp.columns.set_levels(["you"], level="scorer")
-    df = fake_keypoints.merge(temp, left_index=True, right_index=True)
-    df = merge_multiple_scorers(df)
-    pd.testing.assert_frame_equal(df, fake_keypoints)
-
-
-def test_merge_multiple_scorers(fake_keypoints):
-    new_columns = pd.MultiIndex.from_product(
-        fake_keypoints.columns.levels[:-1] + [["x", "y", "likelihood"]],
-        names=fake_keypoints.columns.names,
-    )
-    fake_keypoints = fake_keypoints.reindex(new_columns, axis=1)
-    fake_keypoints.loc(axis=1)[:, :, :, "likelihood"] = 1
-    temp = fake_keypoints.copy(deep=True)
-    temp.columns = temp.columns.set_levels(["you"], level="scorer")
-    fake_keypoints.iloc[:5] = np.nan
-    temp.iloc[5:] = np.nan
-    df = fake_keypoints.merge(temp, left_index=True, right_index=True)
-    df = merge_multiple_scorers(df)
-    pd.testing.assert_index_equal(df.columns, fake_keypoints.columns)
-    assert not df.isna().any(axis=None)
-
-
-# ----------------------------
-# guarantee_multiindex_rows tests
-# ----------------------------
-def test_guarantee_multiindex_rows():
-    fake_index = [f"labeled-data/subfolder_{i}/image_{j}" for i in range(3) for j in range(10)]
-    df = pd.DataFrame(index=fake_index)
-    guarantee_multiindex_rows(df)
-    assert isinstance(df.index, pd.MultiIndex)
-
-    # Substitute index with frame numbers
-    frame_numbers = list(range(df.shape[0]))
-    df.index = frame_numbers
-    guarantee_multiindex_rows(df)
-    assert df.index.to_list() == frame_numbers
 
 
 # ----------------------------
