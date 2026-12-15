@@ -139,6 +139,9 @@ def workspace_config_as_dict(path: str | Path) -> dict[str, Any]:
     populated so either branch of ``DLCHeaderModel.from_config`` is satisfied.
     """
     manifest = read_workspace_manifest(path)
+    from napari_deeplabcut.core.workspace_contract import check_schema_version
+
+    check_schema_version(manifest, path)
     if manifest.get("multi_animal") and not manifest.get("individuals"):
         raise ValueError(
             f"{path}: a multi-animal project needs individuals, and this one lists none "

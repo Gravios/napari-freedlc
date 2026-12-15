@@ -1332,6 +1332,18 @@ class KeypointControls(ViewerSingletonWidget):
         self._is_saved = True
         if outcome.status_message:
             self.viewer.status = outcome.status_message
+        from .core.workspace_annotations import pop_save_notes
+
+        notes = pop_save_notes()  # changes made on disk meanwhile (FreeDLC), kept by the save's merge
+        if notes:
+            self.viewer.status = " ".join(notes)
+            box = QMessageBox(QMessageBox.Icon.Information, "Labels saved", "\n".join(notes), parent=self)
+            box.setInformativeText(
+                "labels.parquet had changed since napari read it; those changes were kept, and only what you "
+                "changed here was written over them."
+            )
+            box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            box.open()
         self.last_saved_label.setText(f"Last saved at {str(datetime.now().time()).split('.')[0]}")
         self.last_saved_label.show()
 

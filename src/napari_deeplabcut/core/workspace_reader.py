@@ -27,6 +27,7 @@ from napari_deeplabcut.core.workspace_annotations import (
     long_to_wide,
     read_labels_space,
     read_long,
+    remember_base,
 )
 from napari_deeplabcut.core.workspace_config import workspace_config_as_dict
 
@@ -81,11 +82,21 @@ def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
         },
     )
 
+    missing = annotation.missing_frames()
+    if missing:
+        logger.warning(
+            "%s: %d frame(s) cannot be read (links to files that are gone or not mounted), so napari does not "
+            "show them: %s",
+            annotation.video_id,
+            len(missing),
+            ", ".join(missing[:8]) + (" ..." if len(missing) > 8 else ""),
+        )
     config = workspace_config_as_dict(annotation.manifest)
     if annotation.labels.is_file():
         labels = read_long(annotation.labels, space=read_labels_space(annotation))
     else:
         labels = _empty_long()
+    remember_base(annotation, labels)  # a save merges against what was read (workspace_annotations.write_labels)
     proposals = read_proposals_layer(annotation, config=config)
     return [
         *images,

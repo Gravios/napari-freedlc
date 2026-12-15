@@ -7,6 +7,10 @@ viewer's :class:`VideoSessions` makes and keeps them, from napari's own layer ev
 
 * a layer of a video is registered in that video's session when it is inserted, and
   forgotten when it is removed (by the user, Reload video frames, anything);
+* while a session holds layers, the video's folder holds FreeDLC's annotator lock
+  (``.napari.lock``, :class:`~.workspace_contract.AnnotatorLock`), so FreeDLC's commands
+  that would rewrite the labels refuse meanwhile; it goes when the last layer does, or
+  when napari exits;
 * opening a video that is already open does not add a second set of its layers: the
   ones added again are taken out on the next turn of the event loop, and the status
   bar says how to read the video again (File > Reload video frames);
@@ -23,6 +27,7 @@ taking the first matching layer in the layer list.
 
 from __future__ import annotations
 
+import atexit
 import logging
 import weakref
 from pathlib import Path
@@ -46,6 +51,17 @@ ROLES = (IMAGE, LABELS_FILE, PROPOSALS_FILE)
 _ROLE_NAMES = {IMAGE: "frames", LABELS_FILE: "labels", PROPOSALS_FILE: "proposals"}
 
 _by_viewer: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+#: the annotator locks this process holds: released when it exits, whatever closed the videos
+_held_locks: set = set()
+
+
+def _release_all() -> None:
+    for lock in list(_held_locks):
+        lock.release()
+    _held_locks.clear()
+
+
+atexit.register(_release_all)
 
 
 def _key(annotation: WorkspaceAnnotation) -> tuple[str, str]:
@@ -79,9 +95,14 @@ class VideoSession:
     """The open layers of one workspace video."""
 
     def __init__(self, viewer, annotation: WorkspaceAnnotation):
+        from napari_deeplabcut.core.workspace_contract import AnnotatorLock
+
         self._viewer = weakref.ref(viewer)
         self.annotation = annotation
         self._layers: dict[str, weakref.ref] = {}
+        #: tells FreeDLC the video is open (its commands that rewrite the labels refuse meanwhile)
+        self.lock = AnnotatorLock(annotation.dir)
+        self.other_annotator = None  # another napari's lock, when it had the video open first
 
     def __repr__(self) -> str:
         held = {role: getattr(self._live(role), "name", None) for role in ROLES}
@@ -189,6 +210,8 @@ class VideoSessions:
         viewer = self._viewer()
         if found is None and create and viewer is not None:
             found = self._sessions[key] = VideoSession(viewer, annotation)
+            found.other_annotator = found.lock.acquire()
+            _held_locks.add(found.lock)
         return found
 
     def session_of(self, layer) -> VideoSession | None:
@@ -230,6 +253,8 @@ class VideoSessions:
                     session._layers.pop(role, None)
             if session.empty:
                 self._sessions.pop(key, None)
+                session.lock.release()
+                _held_locks.discard(session.lock)
 
     def _schedule(self) -> None:
         if self._scheduled:

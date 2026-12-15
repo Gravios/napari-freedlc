@@ -67,19 +67,32 @@ __all__ = [
     "write_labels",
     "write_table",
     "prune_proposals",
+    "remember_base",
+    "base_of",
+    "pop_save_notes",
+    "three_way_merge",
 ]
 
-#: the individual of a single-animal project's markers, and of unique bodyparts
-SINGLE_INDIVIDUAL = "single"
-LABELS_FILE = "labels.parquet"
-LABELS_RECORD_FILE = "labels.toml"
-PROPOSALS_FILE = "proposals.parquet"
-#: frames are annotated at the video's original resolution
-FRAMES_KIND = "original"
-#: the version of FreeDLC's manifests this writes (``labels.toml``)
-SCHEMA_VERSION = 1
+# the annotation contract with FreeDLC (core/workspace_contract.py): the files, their columns,
+# the individual of a single-animal project's markers (and of unique bodyparts), the frames
+# annotated (the video's original resolution), and the manifest version written (labels.toml)
+from napari_deeplabcut.core.workspace_contract import (  # noqa: E402
+    FRAMES_KIND,
+    LABELS_FILE,
+    LABELS_RECORD_FILE,
+    PROPOSALS_FILE,
+    SCHEMA_VERSION,
+    SINGLE_INDIVIDUAL,
+    check_schema_version,
+    file_lock,
+)
+from napari_deeplabcut.core.workspace_contract import LABEL_COLUMNS as _LONG_COLUMNS  # noqa: E402
 
-_LONG_COLUMNS = ["image", "individual", "bodypart", "x", "y"]
+_KEY = ["image", "individual", "bodypart"]
+#: the labels as napari last read or wrote them, by labels.parquet: the base of a save's merge
+_bases: dict[str, Any] = {}
+#: what the last saves found and kept (changes made on disk meanwhile), for the save to report
+_save_notes: list[str] = []
 
 
 @dataclass(frozen=True)
@@ -118,6 +131,12 @@ class WorkspaceAnnotation:
         if not self.frames_dir.is_dir():
             return []
         return sorted(p for p in self.frames_dir.iterdir() if p.suffix.lower() == ".png" and p.is_file())
+
+    def missing_frames(self) -> list[str]:
+        """Frames FreeDLC counts that cannot be read: links to files that are gone (or not mounted)."""
+        if not self.frames_dir.is_dir():
+            return []
+        return sorted(p.name for p in self.frames_dir.iterdir() if p.suffix.lower() == ".png" and not p.exists())
 
     def row_key(self, image: str) -> tuple[str, str, str]:
         """A wide table's row key for ``image``: its trailing path components, as napari keys frames."""
@@ -208,6 +227,7 @@ def read_labels_space(ann: WorkspaceAnnotation) -> LabelsSpace:
             record = _read_toml(ann.labels_record)
         except (OSError, tomllib.TOMLDecodeError) as err:
             raise ValueError(f"could not read {ann.labels_record}: {err}") from err
+        check_schema_version(record, ann.labels_record)
         space = str(record.get("space", FRAMES_KIND))
         if space not in (FRAMES_KIND, "processed"):
             raise ValueError(f"{ann.labels_record}: unknown label space {space!r}")
@@ -378,15 +398,93 @@ def _write_labels_record(ann: WorkspaceAnnotation) -> None:
     write_whole(ann.labels_record, lambda partial: partial.write_text(tomli_w.dumps(record), encoding="utf-8"))
 
 
+def remember_base(ann: WorkspaceAnnotation, long) -> None:
+    """Remember ``long`` (original pixels) as the labels napari has of ``ann``: what a save merges against."""
+    _bases[str(ann.labels.resolve())] = long[_LONG_COLUMNS].copy() if long is not None else None
+
+
+def base_of(ann: WorkspaceAnnotation):
+    """The labels napari last read or wrote for ``ann`` (None when it never read them)."""
+    return _bases.get(str(ann.labels.resolve()))
+
+
+def pop_save_notes() -> list[str]:
+    """What the saves since the last call found changed on disk and kept; then forget it."""
+    notes = list(_save_notes)
+    _save_notes.clear()
+    return notes
+
+
+def _cells(long):
+    import pandas as pd
+
+    if long is None or not len(long):
+        return pd.DataFrame(columns=["x", "y"], index=pd.MultiIndex.from_arrays([[], [], []], names=_KEY), dtype=float)
+    table = long[_LONG_COLUMNS].astype({"image": str, "individual": str, "bodypart": str})
+    return table.drop_duplicates(_KEY, keep="last").set_index(_KEY)[["x", "y"]].astype(float)
+
+
+def three_way_merge(base, disk, mine):
+    """Merge napari's labels (``mine``) with ``disk``'s, given what napari read (``base``).
+
+    Each marker (image, individual, bodypart) is napari's when napari changed it since
+    it read the labels, and the file's otherwise -- so markers added, moved or removed on
+    disk meanwhile (``fdlc import labels``, ``fdlc purge``, another napari) are kept, and
+    napari's own edits are written. A marker changed on both sides keeps napari's.
+    Images left with no marker placed are not written. Returns the merged long table
+    and ``(kept, conflicts)``: how many markers came from the disk's changes, and how
+    many changed on both sides.
+    """
+    import numpy as np
+
+    b, d, m = _cells(base), _cells(disk), _cells(mine)
+    keys = d.index.union(m.index).union(b.index)
+    b, d, m = (t.reindex(keys) for t in (b, d, m))
+
+    def same(p, q):
+        return ((p.isna() & q.isna()) | ((p - q).abs() < 1e-6)).all(axis=1).to_numpy()
+
+    mine_changed, disk_changed = ~same(m, b), ~same(d, b)
+    merged = d.copy()
+    merged[mine_changed] = m[mine_changed]
+    kept = int((disk_changed & ~mine_changed).sum())
+    conflicts = int((mine_changed & disk_changed & ~same(m, d)).sum())
+    long = merged.reset_index()
+    placed = long["x"].notna() & long["y"].notna()
+    labeled = set(long.loc[placed, "image"])
+    long = long[long["image"].isin(labeled)]
+    long = long.sort_values(_KEY, kind="stable").reset_index(drop=True)[_LONG_COLUMNS]
+    long[["x", "y"]] = long[["x", "y"]].astype(np.float64)
+    return long, (kept, conflicts)
+
+
 def write_labels(ann: WorkspaceAnnotation, long) -> list[Path]:
     """Write ``long`` as ``ann``'s labels, in original pixels, and record that space.
 
+    When napari read the labels earlier (:func:`remember_base`), the file is merged
+    rather than replaced (:func:`three_way_merge`): what changed on disk since -- FreeDLC
+    importing or purging, another napari -- is kept, and only napari's own changes are
+    written over it; what was kept is noted for the save to report (:func:`pop_save_notes`).
     Frames that now hold labels are dropped from the proposals (:func:`prune_proposals`).
     Returns the files written.
     """
     long = long[_LONG_COLUMNS].reset_index(drop=True)
+    base = base_of(ann)
+    if base is not None and ann.labels.is_file():
+        disk = read_long(ann.labels, space=read_labels_space(ann))
+        long, (kept, conflicts) = three_way_merge(base, disk, long)
+        if kept or conflicts:
+            note = f"{ann.video_id}: kept {kept} marker(s) changed in labels.parquet since napari read it"
+            if conflicts:
+                note += f"; {conflicts} changed there and here too: yours were saved"
+            logger.warning("%s", note)
+            _save_notes.append(note)
+    else:
+        labeled = labeled_images(long)
+        long = long[long["image"].isin(labeled)].reset_index(drop=True)
     _write_parquet(long, ann.labels)
     _write_labels_record(ann)
+    remember_base(ann, long)
     written = [ann.labels, ann.labels_record]
     if prune_proposals(ann, labeled_images(long)):
         written.append(ann.proposals)
@@ -404,14 +502,17 @@ def prune_proposals(ann: WorkspaceAnnotation, labeled: Iterable[str]) -> int:
     if not ann.proposals.is_file():
         return 0
     labeled = set(labeled)
-    proposals = pd.read_parquet(ann.proposals)
-    spent = proposals["image"].isin(labeled)
-    dropped = int(proposals.loc[spent, "image"].nunique())
-    if not dropped:
-        return 0
-    if spent.all():
-        ann.proposals.unlink()
-    else:
-        _write_parquet(proposals.loc[~spent].reset_index(drop=True), ann.proposals)
+    with file_lock(ann.proposals):  # FreeDLC may be writing proposals (Label all unlabeled frames)
+        if not ann.proposals.is_file():
+            return 0
+        proposals = pd.read_parquet(ann.proposals)
+        spent = proposals["image"].isin(labeled)
+        dropped = int(proposals.loc[spent, "image"].nunique())
+        if not dropped:
+            return 0
+        if spent.all():
+            ann.proposals.unlink()
+        else:
+            _write_parquet(proposals.loc[~spent].reset_index(drop=True), ann.proposals)
     logger.info("%s: %d labeled image(s) dropped from the proposals", ann.dir, dropped)
     return dropped
