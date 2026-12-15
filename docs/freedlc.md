@@ -53,8 +53,9 @@ that saves last keeps its change.
 
 ## Saving: what FreeDLC changed is kept
 
-napari remembers the labels it read. Saving the labels layer merges, marker by
-marker (image, individual, bodypart):
+napari remembers the labels it read, per window: two napari windows with the same
+video open each remember their own. Saving the labels layer merges, marker by marker
+(image, individual, bodypart):
 
 - a marker you changed in napari is written as you left it;
 - a marker you did not touch keeps what `labels.parquet` holds now, so labels that

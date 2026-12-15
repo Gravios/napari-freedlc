@@ -35,7 +35,6 @@ from napari_deeplabcut.core.workspace_annotations import (
     keypoint_slots,
     read_labels_space,
     read_long,
-    remember_base,
 )
 from napari_deeplabcut.core.workspace_config import workspace_config_as_dict
 
@@ -109,7 +108,6 @@ def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
         labels = read_long(annotation.labels, space=read_labels_space(annotation))
     else:
         labels = _empty_long()
-    remember_base(annotation, labels)  # a save merges against what was read (workspace_annotations.write_labels)
     proposals = read_proposals_layer(annotation, config=config)
     return [
         *images,

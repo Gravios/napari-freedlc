@@ -104,23 +104,22 @@ def test_the_merge_keeps_changes_made_on_disk_and_writes_napari_s():
 
 def test_a_save_merges_with_what_changed_on_disk_and_notes_it(tmp_path, caplog):
     ann = _sample(tmp_path)
-    read_workspace_annotation(ann)  # remembers what napari read
-    wa.pop_save_notes()
+    baseline = wa.SaveBaseline.read(ann)  # what napari read (the video session keeps it)
     disk = pd.read_parquet(ann.labels)
     imported = _long([("img0010.png", "single", "snout", 4.0, 4.0)])
     pd.concat([disk, imported]).to_parquet(ann.labels, index=False)  # fdlc import labels meanwhile
     mine = disk.copy()
     mine.loc[0, "x"] = 7.0
     with caplog.at_level(logging.WARNING):
-        wa.write_labels(ann, mine)
+        wa.write_labels(ann, mine, baseline=baseline)
     saved = pd.read_parquet(ann.labels)
     assert set(saved["image"]) == {"img0000.png", "img0005.png", "img0010.png"}
     assert saved.loc[(saved["image"] == "img0000.png") & (saved["bodypart"] == "snout"), "x"].item() == 7.0
-    assert wa.pop_save_notes() == ["clip: kept 1 marker(s) changed in labels.parquet since napari read it"]
+    assert baseline.pop_notes() == ["clip: kept 1 marker(s) changed in labels.parquet since napari read it"]
     assert "since napari read it" in caplog.text
     assert not ann.proposals.exists()  # img0010 is labeled now: its proposal is spent
-    wa.write_labels(ann, saved)  # the base moved on: nothing to note
-    assert wa.pop_save_notes() == []
+    wa.write_labels(ann, saved, baseline=baseline)  # the base moved on: nothing to note
+    assert baseline.pop_notes() == []
 
 
 def test_proposals_are_pruned_under_freedlcs_lock(tmp_path):

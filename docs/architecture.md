@@ -58,6 +58,15 @@ lives in `ui/` and follows the bus or napari itself:
 The lifecycle manager reaches the widget only through bus events and the decision
 provider it is handed; nothing in `core` calls the widget.
 
+## Per-viewer state
+
+`core/viewer_context.py` keeps one `ViewerContext` per viewer: its edit history, its
+open workspace videos (each with the save baseline its labels layer merges against), its
+layer lifecycle manager and its held-key timers. Each owner makes its part on first use.
+What is per layer stays in weak tables beside the layer; what is per process is the
+clipboard, the annotator locks this process holds, the application bus and the keyboard
+preferences.
+
 ## Layer metadata
 
 What a layer is and what the plugin knows about it live in the layer's `metadata` dict.

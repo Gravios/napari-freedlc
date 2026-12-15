@@ -22,6 +22,7 @@ from napari_deeplabcut.config.input_prefs import Command, input_preferences
 from napari_deeplabcut.core.clipboard import copy_selected, paste
 from napari_deeplabcut.core.edit_history import history_of, step_history
 from napari_deeplabcut.core.layer_record import keypoint_schema
+from napari_deeplabcut.core.viewer_context import viewer_context
 from napari_deeplabcut.ui.errors import reports_errors
 from napari_deeplabcut.ui.frame_removal import remove_current_frame
 
@@ -95,12 +96,6 @@ class _FrameRepeatState:
     elapsed: QElapsedTimer
 
 
-_frame_repeat_states: dict[
-    tuple[int, str],
-    _FrameRepeatState,
-] = {}
-
-
 def _repeat_interval_for_elapsed(
     elapsed_ms: int,
 ) -> int:
@@ -147,13 +142,10 @@ def _make_repeating_viewer_callback(
         if viewer is None:
             return
 
-        timer_key = (
-            id(viewer),
-            repeat_id,
-        )
+        held = viewer_context(viewer).frame_repeat  # this viewer's held keys (core/viewer_context.py)
 
         # Ignore duplicate press events while this key is already held.
-        if timer_key in _frame_repeat_states:
+        if repeat_id in held:
             return
 
         # A tap always moves exactly one frame.
@@ -170,7 +162,7 @@ def _make_repeating_viewer_callback(
             repeat_timer=repeat_timer,
             elapsed=elapsed,
         )
-        _frame_repeat_states[timer_key] = state
+        held[repeat_id] = state
 
         def repeat_once():
             action(viewer)
@@ -204,10 +196,7 @@ def _make_repeating_viewer_callback(
             delay_timer.deleteLater()
             repeat_timer.deleteLater()
 
-            _frame_repeat_states.pop(
-                timer_key,
-                None,
-            )
+            held.pop(repeat_id, None)
 
     return callback
 

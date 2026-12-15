@@ -21,6 +21,7 @@ from napari.utils.history import get_save_history
 from qtpy.QtWidgets import QFileDialog, QMessageBox
 
 from ...core.layer_record import LayerRole, record_of
+from ...core.video_sessions import save_baseline
 from ...core.workspace_config import WORKSPACE_SAVE_MESSAGE, workspace_project_root
 from ...core.workspace_save import (
     accept_proposals_layer,
@@ -50,6 +51,7 @@ NO_VIDEO_MESSAGE = (
 class SaveOutcome:
     saved: bool
     status_message: str | None = None
+    notes: tuple[str, ...] = ()  # what the save found changed on disk meanwhile and kept
 
 
 class PointsLayerSaveWorkflow:
@@ -105,7 +107,8 @@ class PointsLayerSaveWorkflow:
     def _save_workspace_labels(self, layer: Points, annotation) -> SaveOutcome:
         """Write the layer into its video's ``labels.parquet`` (core/workspace_save.py)."""
         try:
-            report = preview_labels_save(layer, annotation)
+            baseline = save_baseline(self.viewer, annotation)
+            report = preview_labels_save(layer, annotation, baseline)
         except Exception as e:
             self.logger.exception("Failed to prepare the save of %r", layer.name)
             QMessageBox.warning(
@@ -118,14 +121,15 @@ class PointsLayerSaveWorkflow:
         if report is not None and not maybe_confirm_overwrite(parent=self.parent, report=report):
             self.logger.debug("Save cancelled.")
             return SaveOutcome(saved=False)
-        written = save_labels_layer(layer, annotation)
+        written = save_labels_layer(layer, annotation, baseline)
         self.logger.debug("Saved %r to %s", layer.name, written)
         self._persist_folder_ui_state_for_layers([layer])
-        return SaveOutcome(saved=True, status_message="Data successfully saved")
+        notes = tuple(baseline.pop_notes()) if baseline is not None else ()
+        return SaveOutcome(saved=True, status_message="Data successfully saved", notes=notes)
 
     def _accept_proposals(self, layer: Points, annotation) -> SaveOutcome:
         """Saving the proposals layer accepts its markers as the video's labels."""
-        written = accept_proposals_layer(layer, annotation)
+        written = accept_proposals_layer(layer, annotation, save_baseline(self.viewer, annotation))
         self.logger.debug("Accepted the proposals of %r into %s", layer.name, written)
         return SaveOutcome(saved=True, status_message="Proposals saved as labels")
 

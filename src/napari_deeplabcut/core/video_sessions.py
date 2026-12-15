@@ -20,6 +20,10 @@ viewer's :class:`VideoSessions` makes and keeps them, from napari's own layer ev
   ``paths`` metadata then equals the image's, and marker *n*'s frame is the image's
   slice *n*.
 
+A session also keeps its labels layer's :class:`~.workspace_annotations.SaveBaseline`, read
+when the layer registers: a save merges against what *this* viewer shows, so two
+viewers with the same video do not share it.
+
 Everything that needs "the labels layer of this video" asks the session
 (:func:`napari_deeplabcut.core.workspace_layers.points_layer_of` does), instead of
 taking the first matching layer in the layer list.
@@ -39,9 +43,11 @@ from napari_deeplabcut.core.edit_history import not_an_edit
 from napari_deeplabcut.core.layer_record import LayerRole, frame_names, frame_paths, record_of, set_frame_paths
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import per_point_styles, set_markers
+from napari_deeplabcut.core.viewer_context import viewer_context
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
+    SaveBaseline,
     WorkspaceAnnotation,
 )
 from napari_deeplabcut.core.workspace_contract import AnnotatorLock
@@ -49,13 +55,12 @@ from napari_deeplabcut.events import unwrap
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["IMAGE", "VideoSession", "VideoSessions", "install_video_sessions", "video_sessions"]
+__all__ = ["IMAGE", "VideoSession", "VideoSessions", "install_video_sessions", "save_baseline", "video_sessions"]
 
 IMAGE = "image"
 ROLES = (IMAGE, LABELS_FILE, PROPOSALS_FILE)
 _ROLE_NAMES = {IMAGE: "frames", LABELS_FILE: "labels", PROPOSALS_FILE: "proposals"}
 
-_by_viewer: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 #: the annotator locks this process holds: released when it exits, whatever closed the videos
 _held_locks: set = set()
 
@@ -118,6 +123,8 @@ class VideoSession:
         #: tells FreeDLC the video is open (its commands that rewrite the labels refuse meanwhile)
         self.lock = AnnotatorLock(annotation.dir)
         self.other_annotator = None  # another napari's lock, when it had the video open first
+        #: what this viewer's labels layer holds of labels.parquet: what its saves merge against
+        self.baseline: SaveBaseline | None = None
 
     def __repr__(self) -> str:
         held = {role: getattr(self._live(role), "name", None) for role in ROLES}
@@ -250,6 +257,8 @@ class VideoSessions:
         if held is not None and held is not layer:
             return "duplicate"
         session._layers[role] = weakref.ref(layer)
+        if role == LABELS_FILE:  # a labels layer just read shows the file: its saves merge against that
+            session.baseline = SaveBaseline.read(annotation)
         return "new"
 
     def _on_inserted(self, event) -> None:
@@ -319,14 +328,21 @@ class VideoSessions:
 def install_video_sessions(viewer) -> VideoSessions:
     """The viewer's :class:`VideoSessions`, made on the first call."""
 
-    viewer = unwrap(viewer)
-    found = _by_viewer.get(viewer)
-    if found is None:
-        found = _by_viewer[viewer] = VideoSessions(viewer)
-    return found
+    context = viewer_context(unwrap(viewer))
+    if context.sessions is None:
+        context.sessions = VideoSessions(context.viewer)
+    return context.sessions
+
+
+def save_baseline(viewer, annotation: WorkspaceAnnotation) -> SaveBaseline | None:
+    """The baseline the viewer's labels layer of ``annotation`` saves against (None when it has none open)."""
+    sessions = video_sessions(viewer)
+    session = sessions.session(annotation) if sessions is not None else None
+    return session.baseline if session is not None else None
 
 
 def video_sessions(viewer) -> VideoSessions | None:
     """The viewer's :class:`VideoSessions`, when installed (the Keypoint controls install it)."""
 
-    return _by_viewer.get(unwrap(viewer)) if viewer is not None else None
+    context = viewer_context(viewer, create=False)
+    return context.sessions if context is not None else None

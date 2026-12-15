@@ -7,7 +7,7 @@ import pandas as pd
 from napari.layers import Points
 
 from napari_deeplabcut._tests.workspace_utils import BODYPARTS, FRAMES, labels_long, make_workspace, placed
-from napari_deeplabcut.core.workspace_annotations import find_workspace_annotation, read_long, remember_base
+from napari_deeplabcut.core.workspace_annotations import SaveBaseline, find_workspace_annotation, read_long
 from napari_deeplabcut.core.workspace_save import labels_of_layer, preview_labels_save, save_labels_layer
 
 
@@ -52,10 +52,10 @@ def test_individuals_are_kept_by_name():
 def test_saving_writes_labels_parquet_and_no_dlc_file(tmp_path):
     folder = make_workspace(tmp_path, labels=labels_long(FRAMES[:1]))
     annotation = find_workspace_annotation(folder)
-    remember_base(annotation, read_long(annotation.labels))
+    baseline = SaveBaseline.read(annotation)
     layer = _layer([(0, bp, 5.0 + i, 6.0 + i) for i, bp in enumerate(BODYPARTS)] + [(3, "paw", 7.0, 8.0)])
     before = {p.name for p in folder.rglob("*")}
-    written = save_labels_layer(layer, annotation)
+    written = save_labels_layer(layer, annotation, baseline)
     assert [p.name for p in written][0] == "labels.parquet"
     assert {p.name for p in folder.rglob("*")} - before <= {"labels.toml"}
     assert not list(tmp_path.rglob("*.h5")) and not list(tmp_path.rglob("CollectedData*"))
@@ -66,7 +66,7 @@ def test_the_preview_names_only_what_napari_moves_or_deletes(tmp_path):
     folder = make_workspace(tmp_path, labels=labels_long(FRAMES[:2]))
     annotation = find_workspace_annotation(folder)
     disk = read_long(annotation.labels)
-    remember_base(annotation, disk)
+    baseline = SaveBaseline.read(annotation)
     rows = [
         (FRAMES.index(r.image), r.bodypart, r.x, r.y)
         for r in disk.dropna(subset=["x"]).itertuples()
@@ -77,13 +77,13 @@ def test_the_preview_names_only_what_napari_moves_or_deletes(tmp_path):
     # FreeDLC adds a frame on disk meanwhile: the save keeps it, the preview leaves it out
     pd.concat([disk, labels_long([FRAMES[4]])]).to_parquet(annotation.labels, index=False)
 
-    report = preview_labels_save(layer, annotation)
+    report = preview_labels_save(layer, annotation, baseline)
     assert (report.n_overwrites, report.n_deletions, report.n_frames) == (1, 1, 2)
     assert [(e.frame_label, e.keypoints, e.deleted_keypoints) for e in report.entries] == [
         (FRAMES[0], ("snout",), ()),
         (FRAMES[1], (), ("tail",)),
     ]
-    save_labels_layer(layer, annotation)
+    save_labels_layer(layer, annotation, baseline)
     assert FRAMES[4] in set(placed(folder / "labels.parquet").index.get_level_values("image"))
 
 
@@ -91,6 +91,6 @@ def test_nothing_to_confirm_when_the_save_changes_nothing_on_disk(tmp_path):
     folder = make_workspace(tmp_path, labels=labels_long(FRAMES[:1]))
     annotation = find_workspace_annotation(folder)
     disk = read_long(annotation.labels)
-    remember_base(annotation, disk)
+    baseline = SaveBaseline.read(annotation)
     rows = [(0, r.bodypart, r.x, r.y) for r in disk.dropna(subset=["x"]).itertuples()] + [(2, "paw", 1.0, 1.0)]
-    assert preview_labels_save(_layer(rows), annotation) is None  # adding a marker overwrites nothing
+    assert preview_labels_save(_layer(rows), annotation, baseline) is None  # adding a marker overwrites nothing

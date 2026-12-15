@@ -4,6 +4,9 @@ The layer's markers become long-form labels (image, individual, bodypart, x, y; 
 pixels, as the layer shows them) and :func:`~.workspace_annotations.write_labels` merges
 them with what changed on disk since napari read the file. No DeepLabCut table, h5 file
 or napari writer is involved.
+
+Each function takes the labels layer's :class:`~.workspace_annotations.SaveBaseline` (the
+video session keeps it, core/video_sessions.py): without one, a save replaces the file.
 """
 
 from __future__ import annotations
@@ -21,14 +24,12 @@ from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
     SINGLE_INDIVIDUAL,
+    SaveBaseline,
     WorkspaceAnnotation,
-    base_of,
     read_labels_space,
     read_long,
-    remember_base,
     three_way_merge,
     write_labels,
-    written_of,
 )
 from napari_deeplabcut.core.workspace_layers import workspace_annotation_of
 
@@ -84,16 +85,15 @@ def labels_of_layer(layer: Points) -> pd.DataFrame:
     return long.reset_index(drop=True)[_COLUMNS]
 
 
-def _merged(layer: Points, annotation: WorkspaceAnnotation):
+def _merged(layer: Points, annotation: WorkspaceAnnotation, baseline: SaveBaseline | None):
     """What saving ``layer`` writes, and the file as it is now (both long, original pixels)."""
     mine = labels_of_layer(layer)
     if not annotation.labels.is_file():
         return mine, pd.DataFrame(columns=_COLUMNS)
     disk = read_long(annotation.labels, space=read_labels_space(annotation))
-    base = base_of(annotation)
-    if base is None:
+    if baseline is None:
         return mine, disk
-    merged, _ = three_way_merge(base, disk, mine, written=written_of(annotation))
+    merged, _ = three_way_merge(baseline.base, disk, mine, written=baseline.written)
     return merged, disk
 
 
@@ -105,14 +105,16 @@ def _cells(long: pd.DataFrame) -> dict[tuple[str, str, str], tuple[float, float]
     }
 
 
-def preview_labels_save(layer: Points, annotation: WorkspaceAnnotation) -> OverwriteConflictReport | None:
+def preview_labels_save(
+    layer: Points, annotation: WorkspaceAnnotation, baseline: SaveBaseline | None = None
+) -> OverwriteConflictReport | None:
     """What a save of ``layer`` changes of the markers already in ``labels.parquet``.
 
     Only napari's own edits count: markers FreeDLC added on disk meanwhile are kept by
     the save (:func:`~.workspace_annotations.three_way_merge`). ``None`` when the save
     moves or deletes nothing that is on disk.
     """
-    merged, disk = _merged(layer, annotation)
+    merged, disk = _merged(layer, annotation, baseline)
     before, after = _cells(disk), _cells(merged)
     moved: dict[str, list[str]] = defaultdict(list)
     deleted: dict[str, list[str]] = defaultdict(list)
@@ -141,19 +143,24 @@ def preview_labels_save(layer: Points, annotation: WorkspaceAnnotation) -> Overw
     )
 
 
-def save_labels_layer(layer: Points, annotation: WorkspaceAnnotation) -> list[Path]:
+def save_labels_layer(
+    layer: Points, annotation: WorkspaceAnnotation, baseline: SaveBaseline | None = None
+) -> list[Path]:
     """Write ``layer``'s labels into ``annotation``'s ``labels.parquet`` (merged; see the module)."""
-    return write_labels(annotation, labels_of_layer(layer))
+    return write_labels(annotation, labels_of_layer(layer), baseline=baseline)
 
 
-def accept_proposals_layer(layer: Points, annotation: WorkspaceAnnotation) -> list[Path]:
+def accept_proposals_layer(
+    layer: Points, annotation: WorkspaceAnnotation, baseline: SaveBaseline | None = None
+) -> list[Path]:
     """Accept the proposals layer's markers as labels: saving the proposals layer does this.
 
     Every placed marker of the layer (as the person left it) goes into ``labels.parquet``
     over what the file holds for that marker; the other labels stay. The frames that now
     hold labels drop out of ``proposals.parquet``. The video's labels layer does not show
     the accepted markers until it is opened again, so its next save merges against what
-    it shows, not against the file: the accepted markers stay.
+    it shows, not against the file: the accepted markers stay. ``baseline`` is the labels
+    layer's, when it is open.
     """
     accepted = labels_of_layer(layer)
     if annotation.labels.is_file():
@@ -164,11 +171,7 @@ def accept_proposals_layer(layer: Points, annotation: WorkspaceAnnotation) -> li
         combined = pd.concat([disk[_COLUMNS], accepted], ignore_index=True)
     else:
         combined = accepted
-    shown = base_of(annotation)  # what the labels layer holds, if it was read
     written = write_labels(annotation, combined)
-    remember_base(
-        annotation,
-        shown if shown is not None else pd.DataFrame(columns=_COLUMNS),
-        written=read_long(annotation.labels, space=read_labels_space(annotation)),
-    )
+    if baseline is not None:  # the labels layer still shows what it showed; the file has the accepted markers
+        baseline.remember(baseline.base, written=read_long(annotation.labels, space=read_labels_space(annotation)))
     return written

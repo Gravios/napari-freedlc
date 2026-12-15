@@ -45,7 +45,7 @@ def test_an_edit_after_saving_is_unsaved_again(
     monkeypatch.setattr(
         keypoint_controls._save_workflow,
         "save_layers",
-        lambda selected=False: SimpleNamespace(saved=True, status_message=None),
+        lambda selected=False: SimpleNamespace(saved=True, status_message=None, notes=()),
     )
     keypoint_controls._save_layers_dialog(selected=True)
     asked = _answer_close(monkeypatch, QMessageBox.StandardButton.No)

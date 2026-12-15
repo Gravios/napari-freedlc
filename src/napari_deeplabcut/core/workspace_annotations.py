@@ -32,7 +32,7 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -52,6 +52,7 @@ __all__ = [
     "LABELS_FILE",
     "LABELS_RECORD_FILE",
     "PROPOSALS_FILE",
+    "SaveBaseline",
     "WorkspaceAnnotation",
     "LabelsSpace",
     "find_workspace_annotation",
@@ -63,10 +64,6 @@ __all__ = [
     "write_labels",
     "write_table",
     "prune_proposals",
-    "remember_base",
-    "base_of",
-    "written_of",
-    "pop_save_notes",
     "three_way_merge",
 ]
 
@@ -86,11 +83,6 @@ from napari_deeplabcut.core.workspace_contract import (  # noqa: E402
 from napari_deeplabcut.core.workspace_contract import LABEL_COLUMNS as _LONG_COLUMNS  # noqa: E402
 
 _KEY = ["image", "individual", "bodypart"]
-#: the labels as napari last read or wrote them, by labels.parquet: the base of a save's merge
-_bases: dict[str, Any] = {}  # what napari's layer holds of a video's labels: what a save merges against
-_written: dict[str, Any] = {}  # what napari last read or wrote in labels.parquet: what a save notes as kept
-#: what the last saves found and kept (changes made on disk meanwhile), for the save to report
-_save_notes: list[str] = []
 
 
 @dataclass(frozen=True)
@@ -293,33 +285,41 @@ def _write_labels_record(ann: WorkspaceAnnotation) -> None:
     write_whole(ann.labels_record, lambda partial: partial.write_text(tomli_w.dumps(record), encoding="utf-8"))
 
 
-def remember_base(ann: WorkspaceAnnotation, long, *, written=None) -> None:
-    """Remember ``long`` (original pixels) as the labels napari has of ``ann``: what a save merges against.
+@dataclass
+class SaveBaseline:
+    """What napari's labels layer of a video holds of its labels.parquet: what a save merges against.
 
-    ``written``: what labels.parquet holds now, when that differs from napari's labels
-    (a save that kept markers FreeDLC added, which napari's layer does not show);
-    ``long`` otherwise.
+    One per open video and viewer (core/video_sessions.py keeps it in the video's session),
+    so two viewers with the same video each merge against what *they* show.
+
+    ``base``: the layer's labels as last read or saved (long, original pixels).
+    ``written``: labels.parquet as napari last read or wrote it -- more than ``base`` when a
+    save kept markers FreeDLC added, which the layer does not show.
+    ``notes``: what saves found changed on disk and kept, until the save reports them.
     """
-    key = str(ann.labels.resolve())
-    _bases[key] = long[_LONG_COLUMNS].copy() if long is not None else None
-    written = long if written is None else written
-    _written[key] = written[_LONG_COLUMNS].copy() if written is not None else None
 
+    base: Any
+    written: Any
+    notes: list[str] = field(default_factory=list)
 
-def written_of(ann: WorkspaceAnnotation):
-    return _written.get(str(ann.labels.resolve()))
+    @classmethod
+    def read(cls, ann: WorkspaceAnnotation) -> SaveBaseline:
+        """The baseline of a labels layer just read from ``ann``'s labels.parquet."""
+        long = read_long(ann.labels, space=read_labels_space(ann)) if ann.labels.is_file() else None
+        if long is None:
+            import pandas as pd
 
+            long = pd.DataFrame(columns=_LONG_COLUMNS)
+        return cls(long[_LONG_COLUMNS].copy(), long[_LONG_COLUMNS].copy())
 
-def base_of(ann: WorkspaceAnnotation):
-    """The labels napari last read or wrote for ``ann`` (None when it never read them)."""
-    return _bases.get(str(ann.labels.resolve()))
+    def remember(self, long, *, written=None) -> None:
+        """``long`` is what the layer holds now; ``written`` what labels.parquet holds (default: ``long``)."""
+        self.base = long[_LONG_COLUMNS].copy()
+        self.written = (long if written is None else written)[_LONG_COLUMNS].copy()
 
-
-def pop_save_notes() -> list[str]:
-    """What the saves since the last call found changed on disk and kept; then forget it."""
-    notes = list(_save_notes)
-    _save_notes.clear()
-    return notes
+    def pop_notes(self) -> list[str]:
+        notes, self.notes = self.notes, []
+        return notes
 
 
 def _cells(long):
@@ -374,37 +374,38 @@ def _placed(long):
     return long[placed].reset_index(drop=True)
 
 
-def write_labels(ann: WorkspaceAnnotation, long) -> list[Path]:
+def write_labels(ann: WorkspaceAnnotation, long, *, baseline: SaveBaseline | None = None) -> list[Path]:
     """Write ``long`` as ``ann``'s labels, in original pixels, and record that space.
 
-    When napari read the labels earlier (:func:`remember_base`), the file is merged
+    With the labels layer's ``baseline`` (:class:`SaveBaseline`), the file is merged
     rather than replaced (:func:`three_way_merge`): what changed on disk since -- FreeDLC
     importing or purging, another napari -- is kept, and only napari's own changes are
-    written over it; what was kept is noted for the save to report (:func:`pop_save_notes`).
+    written over it; what was kept goes into ``baseline.notes`` for the save to report,
+    and the baseline then holds what was saved.
     Frames that now hold labels are dropped from the proposals (:func:`prune_proposals`).
     Returns the files written.
     """
     long = long[_LONG_COLUMNS].reset_index(drop=True)
-    base = base_of(ann)
-    if base is not None and ann.labels.is_file():
+    if baseline is not None and ann.labels.is_file():
         disk = read_long(ann.labels, space=read_labels_space(ann))
         mine = long
-        long, (kept, conflicts) = three_way_merge(base, disk, mine, written=written_of(ann))
+        long, (kept, conflicts) = three_way_merge(baseline.base, disk, mine, written=baseline.written)
         if kept or conflicts:
             note = f"{ann.video_id}: kept {kept} marker(s) changed in labels.parquet since napari read it"
             if conflicts:
                 note += f"; {conflicts} changed there and here too: yours were saved"
             logger.warning("%s", note)
-            _save_notes.append(note)
+            baseline.notes.append(note)
     else:
         mine = long
         labeled = labeled_images(long)
         long = long[long["image"].isin(labeled)].reset_index(drop=True)
     _write_parquet(long, ann.labels)
     _write_labels_record(ann)
-    # napari's layer holds its own labels, not the markers kept from the disk: the next
-    # save merges against those, or it would take them out as deleted in napari
-    remember_base(ann, _placed(mine), written=long)
+    if baseline is not None:
+        # napari's layer holds its own labels, not the markers kept from the disk: the next
+        # save merges against those, or it would take them out as deleted in napari
+        baseline.remember(_placed(mine), written=long)
     written = [ann.labels, ann.labels_record]
     if prune_proposals(ann, labeled_images(long)):
         written.append(ann.proposals)

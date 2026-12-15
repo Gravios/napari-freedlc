@@ -39,8 +39,6 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
 )
 
-from napari_deeplabcut.core.workspace_annotations import pop_save_notes
-
 from .config import settings
 from .core import keypoints
 from .core.edit_history import viewer_history
@@ -714,7 +712,7 @@ class KeypointControls(ViewerSingletonWidget):
         if outcome.status_message:
             self.viewer.status = outcome.status_message
 
-        notes = pop_save_notes()  # changes made on disk meanwhile (FreeDLC), kept by the save's merge
+        notes = outcome.notes  # changes made on disk meanwhile (FreeDLC), kept by the save's merge
         if notes:
             self.viewer.status = " ".join(notes)
             box = QMessageBox(QMessageBox.Icon.Information, "Labels saved", "\n".join(notes), parent=self)

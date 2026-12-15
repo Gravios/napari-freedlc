@@ -38,6 +38,7 @@ from napari.layers import Points
 from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.core.layers import apply_bodypart_sizes, set_markers
+from napari_deeplabcut.core.viewer_context import viewer_context
 from napari_deeplabcut.events import LayerRemoved, event_bus, unwrap
 
 logger = logging.getLogger(__name__)
@@ -57,7 +58,6 @@ __all__ = [
 MAX_STEPS = 200
 MAX_BYTES = 512 * 1024**2
 
-_by_viewer: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 _by_layer: weakref.WeakKeyDictionary[Points, EditHistory] = weakref.WeakKeyDictionary()
 
 
@@ -118,10 +118,8 @@ def history_of(layer) -> EditHistory | None:
 
 def viewer_history(viewer) -> EditHistory | None:
     """The edit history of ``viewer``'s keypoint layers, once one of them has been opened."""
-    try:
-        return _by_viewer.get(viewer)
-    except TypeError:  # not weak-referenceable
-        return None
+    context = viewer_context(viewer, create=False)
+    return context.history if context is not None else None
 
 
 def step_history(history: EditHistory | None, *, redo: bool, viewer=None) -> bool:
@@ -151,9 +149,10 @@ def not_an_edit(layer):
 
 def install_edit_history(layer: Points, *, viewer) -> EditHistory:
     """Record ``layer``'s edits in ``viewer``'s history; its present state is where undoing stops."""
-    history = _by_viewer.get(viewer)
-    if history is None:
-        history = _by_viewer[viewer] = EditHistory(viewer)
+    context = viewer_context(viewer)
+    if context.history is None:
+        context.history = EditHistory(viewer)
+    history = context.history
     history.track(layer)
     return history
 
