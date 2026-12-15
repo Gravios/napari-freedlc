@@ -78,6 +78,7 @@ def canvas_widget(viewer):
 
 #: windows whose controls hand the keyboard back to the canvas (one hook per window)
 _keeping: weakref.WeakSet = weakref.WeakSet()
+_RELEASE_POLL_MS = 30  # how often focus waits for a held mouse button to be released
 
 
 def _takes_typing(widget) -> bool:
@@ -96,10 +97,14 @@ def keep_keys_on_canvas(viewer) -> None:
     widget leaves alone. A clicked slider keeps the arrow keys, a combo box the letters
     (S picks the square symbol), a check box or button Space: the shortcuts seem gone.
     So when the focus lands on such a control, it goes back to the canvas once the click
-    is done. Text, number and list fields keep it (people type there), and so does a
+    is done -- after the mouse button is released: a button takes the focus when pressed,
+    and taking it away before the release cancels the click (Qt lets a button go when it
+    loses the focus), so a press of a normal length did nothing. A field the focus only
+    reached because the control holding it was disabled (Label frame, while it runs) gives
+    it back too. Text, number and list fields keep it (people type there), and so does a
     combo box while its list is open. Installed once per window.
     """
-    from qtpy.QtCore import QTimer
+    from qtpy.QtCore import Qt, QTimer
     from qtpy.QtWidgets import QApplication
 
     window = main_window(viewer)
@@ -116,18 +121,24 @@ def keep_keys_on_canvas(viewer) -> None:
             return  # gone, or the focus moved on by itself
         if QApplication.activePopupWidget() is not None:
             return  # a combo box's list is open: it gives the focus back when it closes
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            QTimer.singleShot(_RELEASE_POLL_MS, lambda: give_back(widget_ref))  # still pressed: the click is not done
+            return
         canvas = canvas_widget(viewer_)
         if canvas is not None and canvas.isVisible():
             canvas.setFocus()
 
-    def on_focus_changed(_old, new) -> None:
+    def on_focus_changed(old, new) -> None:
         window_, viewer_ = window_ref(), viewer_ref()
         if window_ is None or viewer_ is None or new is None:
             return
         if not window_.isVisible():
             return  # hidden or closing: nothing to give back
         canvas = canvas_widget(viewer_)
-        if new is canvas or not window_.isAncestorOf(new) or _takes_typing(new):
+        if new is canvas or not window_.isAncestorOf(new):
+            return
+        passed_on = old is not None and not old.isEnabled() and not _takes_typing(old)
+        if _takes_typing(new) and not passed_on:
             return
         new_ref = weakref.ref(new)  # a pending call must not keep a closing window alive
         QTimer.singleShot(0, lambda: give_back(new_ref))
