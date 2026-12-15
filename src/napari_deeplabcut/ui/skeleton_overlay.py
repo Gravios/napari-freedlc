@@ -23,11 +23,11 @@ import weakref
 
 import numpy as np
 from napari.layers import Points, Vectors
-from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.core.layer_record import marker_style
 from napari_deeplabcut.core.layers import keypoint_keys
 from napari_deeplabcut.events import ActiveLayerChanged, FrameChanged, event_bus, unwrap
+from napari_deeplabcut.utils.qt_timers import later
 
 logger = logging.getLogger(__name__)
 
@@ -131,7 +131,7 @@ class SkeletonOverlay:
         if (source is None) == present:  # the layer is to be added or removed
             if not self._scheduled:
                 self._scheduled = True
-                QTimer.singleShot(0, self._apply_scheduled)
+                later(0, self._apply_scheduled)
             return
         self._apply()
 

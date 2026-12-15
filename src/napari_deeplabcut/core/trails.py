@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
@@ -16,6 +17,8 @@ from napari_deeplabcut.core.layer_record import marker_style, record_of, root_of
 from napari_deeplabcut.core.layer_versioning import layer_change_generations
 from napari_deeplabcut.core.models import TrailsDisplayConfig
 from napari_deeplabcut.core.sidecar import get_trails_config, set_trails_config
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -346,6 +349,7 @@ class TrailsController:
             cfg = display_config_from_tracks_layer(self._trails, visible=visible)
             set_trails_config(anchor, cfg)
         except Exception:
+            logger.debug("Could not keep the trails settings in the sidecar", exc_info=True)
             # best-effort only
             pass
 
@@ -388,6 +392,7 @@ class TrailsController:
             cfg = cfg.model_copy(update={"visible": False})
             set_trails_config(anchor, cfg)
         except Exception:
+            logger.debug("Could not keep the trails settings in the sidecar", exc_info=True)
             pass
 
     def toggle(self, checked: bool) -> None:
@@ -450,7 +455,7 @@ class TrailsController:
         self._refreshing_trails = True
         try:
             self._viewer.layers.remove(self._trails)
-        except Exception:
+        except (ValueError, KeyError, RuntimeError):
             pass
         finally:
             self._trails = None
@@ -542,6 +547,7 @@ class TrailsController:
 
             set_trails_source(self._trails, id(pts_layer), self.current_anchor(pts_layer))
         except Exception:
+            logger.debug("Could not update the trails in place; rebuilding them", exc_info=True)
             self.refresh()
 
     def on_points_visual_inputs_changed(self, *, checkbox_checked: bool) -> None:
@@ -618,4 +624,5 @@ class TrailsController:
             if active in self._viewer.layers:
                 self._viewer.layers.selection.active = active
         except Exception:
+            logger.debug("Could not restore the layer selection", exc_info=True)
             pass

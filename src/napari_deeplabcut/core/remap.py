@@ -75,7 +75,7 @@ def _remap_array(values: np.ndarray, idx_map: Mapping[int, int]) -> np.ndarray:
 
     try:
         values_int = values.astype(int, copy=False)
-    except Exception:
+    except (TypeError, ValueError):
         values_int = values.astype(int)
 
     mapped = np.fromiter(
@@ -169,13 +169,14 @@ def remap_time_indices(
             try:
                 t2 = _remap_array(t, idx_map)
             except Exception:
+                logger.debug("Could not remap one array's frame indices", exc_info=True)
                 new_data.append(arr2)
                 continue
 
             try:
                 if not np.array_equal(t2, np.asarray(t).astype(int, copy=False)):
                     changed = True
-            except Exception:
+            except (TypeError, ValueError):
                 changed = True
 
             arr2[:, time_col] = t2
@@ -208,11 +209,12 @@ def remap_time_indices(
     try:
         t2 = _remap_array(t, idx_map)
     except Exception:
+        logger.debug("Could not remap the frame indices", exc_info=True)
         return RemapResult(False, False, False, False, None, len(idx_map), "Failed to remap time column.", None)
 
     try:
         unchanged = np.array_equal(t2, np.asarray(t).astype(int, copy=False))
-    except Exception:
+    except (TypeError, ValueError):
         unchanged = False
 
     if unchanged:

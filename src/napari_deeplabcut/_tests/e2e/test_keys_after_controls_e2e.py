@@ -18,6 +18,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from napari_deeplabcut._tests.hand import hand_click
 from napari_deeplabcut.events import unwrap
 from napari_deeplabcut.napari_compat.window import canvas_widget, layer_controls_of, main_window, qt_viewer
 
@@ -73,13 +74,6 @@ def test_typing_fields_keep_the_focus_and_other_controls_give_it_back(viewer, sh
         assert QApplication.focusWidget() in (widget, getattr(widget, "lineEdit", lambda: None)())
 
 
-def _hand_press(qtbot, button) -> None:
-    """Press, hold as a hand does (the event loop runs meanwhile), release."""
-    QTest.mousePress(button, Qt.MouseButton.LeftButton)
-    qtbot.wait(90)
-    QTest.mouseRelease(button, Qt.MouseButton.LeftButton)
-
-
 def test_a_button_pressed_at_hand_speed_clicks_then_gives_the_keys_back(viewer, shown, qtbot):
     # The focus went back to the canvas before the release, which let the button go:
     # Label frame with fdlc and napari's delete-layer button did nothing on a normal press.
@@ -88,7 +82,7 @@ def test_a_button_pressed_at_hand_speed_clicks_then_gives_the_keys_back(viewer, 
     viewer.window.add_dock_widget(button, name="probe")
     clicks = []
     button.clicked.connect(lambda *_: clicks.append(1))
-    _hand_press(qtbot, button)
+    hand_click(qtbot, button)
     assert clicks == [1]
     _focus_settles_on(qtbot, canvas)
 
@@ -96,7 +90,7 @@ def test_a_button_pressed_at_hand_speed_clicks_then_gives_the_keys_back(viewer, 
 def test_napari_s_delete_layer_button_works_at_hand_speed(viewer, shown, qtbot):
     layer, _canvas = shown
     viewer.layers.selection = {layer}
-    _hand_press(qtbot, qt_viewer(viewer).layerButtons.deleteButton)
+    hand_click(qtbot, qt_viewer(viewer).layerButtons.deleteButton)
     qtbot.waitUntil(lambda: layer not in viewer.layers, timeout=2_000)
 
 
@@ -111,5 +105,5 @@ def test_the_focus_a_disabled_button_passes_on_comes_back_to_the_canvas(viewer, 
     box.addWidget(field)
     button.clicked.connect(lambda *_: button.setEnabled(False))
     viewer.window.add_dock_widget(panel, name="probe")
-    _hand_press(qtbot, button)
+    hand_click(qtbot, button)
     _focus_settles_on(qtbot, canvas)

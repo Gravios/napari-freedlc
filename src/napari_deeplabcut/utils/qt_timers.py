@@ -1,7 +1,39 @@
-# src/napari_deeplabcut/utils/qt_timers.py
+"""Deferring work to the Qt event loop: the plugin's one scheduler.
+
+:func:`later` runs a callback once, after a delay (0: on the next event-loop turn); a
+QObject that defers its own work and must not outlive its timers uses
+:class:`OwnedTimersMixin` (named, coalescing timers it owns), built on the same QTimer.
+Nothing else in the plugin calls ``QTimer.singleShot`` (``_tests/test_architecture.py``
+checks it). Timers that repeat or debounce (the bus's debounce, held-key repeats) are
+QTimers of their own owners.
+"""
+
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from qtpy.QtCore import QTimer
+
+__all__ = ["OwnedTimersMixin", "later"]
+
+
+def later(msec: int, callback: Callable[[], object], *, owner=None) -> None:
+    """Run ``callback`` once, ``msec`` ms from now on the Qt event loop.
+
+    With ``owner`` (a QObject), the callback does not run once Qt has deleted the owner.
+    """
+    if owner is None:
+        QTimer.singleShot(int(msec), callback)
+        return
+
+    def run() -> None:
+        try:
+            owner.objectName()  # raises once the C++ object is gone
+        except RuntimeError:
+            return
+        callback()
+
+    QTimer.singleShot(int(msec), run)
 
 
 class OwnedTimersMixin:

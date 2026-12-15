@@ -190,7 +190,7 @@ def get_first_video_image_layer(viewer_or_layers: Any) -> Any | None:
     def _is_video(img: Any) -> bool:
         try:
             return hasattr(img, "data") and getattr(img.data, "ndim", 0) >= 3
-        except Exception:
+        except (AttributeError, TypeError):
             return False
 
     return find_first_layer(viewer_or_layers, Image, _is_video)
@@ -242,10 +242,10 @@ def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
         if arr.size == 0:
             return default
         return int(round(float(np.nanmedian(arr))))
-    except Exception:
+    except (TypeError, ValueError):
         try:
             return int(round(float(size)))
-        except Exception:
+        except (TypeError, ValueError):
             return default
 
 
@@ -518,7 +518,7 @@ def infer_frame_count(
     try:
         # Points layers use frame/time in first column
         return int(np.nanmax(data[:, 0])) + 1
-    except Exception:
+    except (TypeError, ValueError, IndexError):
         return 0
 
 
@@ -529,7 +529,7 @@ def infer_bodypart_count(layer: Points) -> int:
 
     try:
         return len([bp for bp in hdr.bodyparts if str(bp) != ""])
-    except Exception:
+    except (AttributeError, TypeError):
         return 0
 
 
@@ -549,7 +549,7 @@ def infer_individual_count(layer: Points) -> int:
     try:
         inds = [str(ind) for ind in hdr.individuals if str(ind) != ""]
         return max(1, len(inds))
-    except Exception:
+    except (AttributeError, TypeError):
         return 1
 
 
@@ -559,7 +559,7 @@ def _normalized_slot_id(value) -> str:
     try:
         if np.isnan(value):
             return ""
-    except Exception:
+    except (TypeError, ValueError):
         pass
     text = str(value)
     return "" if text.lower() == "nan" else text
@@ -639,7 +639,7 @@ def _iter_labeled_slots(layer: Points):
     for i in range(n):
         try:
             frame = int(data[i, 0])
-        except Exception:
+        except (TypeError, ValueError, IndexError):
             continue
 
         label_val = labels[i]
@@ -825,14 +825,14 @@ def infer_folder_display_name(
     if paths:
         try:
             return Path(paths[0]).expanduser().parent.name or "—"
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError):
             pass
 
     root = root_of(active_layer) or fallback_root
     if root:
         try:
             return Path(root).expanduser().name or "—"
-        except Exception:
+        except (OSError, RuntimeError, TypeError, ValueError):
             pass
 
     try:
@@ -843,7 +843,7 @@ def infer_folder_display_name(
                 # video source: show parent folder name
                 return p.parent.name or p.stem or "—"
             return p.name or "—"
-    except Exception:
+    except (AttributeError, TypeError):
         pass
 
     return "—"

@@ -82,6 +82,7 @@ def attach_points_layer_runtime(
             layer.events.query_next_frame.connect(store._advance_step)
             resources.query_next_frame_connected = True
         except Exception:
+            logger.debug("Could not connect the layer's next-frame event", exc_info=True)
             pass
 
     if not resources.keybindings_installed:
@@ -233,7 +234,7 @@ def inserted_layer(viewer, event: Any) -> Any | None:
     if isinstance(index, int):
         try:
             return viewer.layers[index]
-        except Exception:
+        except (IndexError, KeyError, TypeError):
             pass
 
     # Conservative fallback only
@@ -241,7 +242,7 @@ def inserted_layer(viewer, event: Any) -> Any | None:
     try:
         if source:
             return source[-1]
-    except Exception:
+    except (IndexError, TypeError):
         pass
 
     return None

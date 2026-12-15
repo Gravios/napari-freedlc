@@ -21,7 +21,7 @@ _POINT_SIZE_KEY = "dotsize"
 def _coerce_point_size(value, *, default: int = 6, minimum: int = 1, maximum: int = 100) -> int:
     try:
         size = int(round(float(value)))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         size = default
     return max(minimum, min(maximum, size))
 
@@ -32,7 +32,8 @@ def layer_source_path(layer) -> str | None:
         src = getattr(layer, "source", None)
         p = getattr(src, "path", None) if src is not None else None
         return str(p) if p else None
-    except Exception:
+    except Exception:  # napari's source is a property of its own
+        logger.debug("Could not read the layer's source path", exc_info=True)
         return None
 
 
@@ -71,6 +72,7 @@ def resolve_config_path_from_layer(
             drop_header=False,
         )
     except Exception:
+        logger.debug("Could not read the layer's metadata for its config", exc_info=True)
         pts_meta = None
 
     if pts_meta is not None and not hasattr(pts_meta, "errors"):
@@ -210,7 +212,7 @@ def save_point_size_to_config(config_path: str | Path | None, size: int) -> bool
         if old_value is not None and _coerce_point_size(old_value) == size:
             logger.debug("Skipping point-size config sync: dotsize already %s", size)
             return False
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         pass
 
     cfg[_POINT_SIZE_KEY] = size

@@ -83,7 +83,7 @@ class LayerChangeRegistry:
         for emitter, callback in state.connections:
             try:
                 emitter.disconnect(callback)
-            except Exception:
+            except (TypeError, ValueError, RuntimeError):
                 # Best-effort disconnect; emitter/layer may already be torn down.
                 pass
 

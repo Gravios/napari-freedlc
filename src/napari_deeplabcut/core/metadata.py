@@ -31,7 +31,7 @@ def _coerce_path(p: str | None) -> Path | None:
         return None
     try:
         return Path(p).expanduser().resolve()
-    except Exception:
+    except (OSError, RuntimeError):
         return Path(p)
 
 
@@ -69,7 +69,7 @@ def _looks_like_project_root(points_root: str | None, project: str | None) -> bo
         return False
     try:
         return Path(points_root).expanduser().resolve() == Path(project).expanduser().resolve()
-    except Exception:
+    except (OSError, RuntimeError, TypeError):
         return points_root == project
 
 
@@ -116,13 +116,13 @@ def infer_image_root(
     if paths:
         try:
             return str(Path(next(iter(paths))).expanduser().resolve().parent)
-        except Exception:
+        except (OSError, RuntimeError, TypeError, StopIteration):
             pass
 
     if source_path:
         try:
             return str(Path(source_path).expanduser().resolve().parent)
-        except Exception:
+        except (OSError, RuntimeError, TypeError):
             pass
 
     return None
@@ -229,11 +229,11 @@ def _coerce_io_kind(d: dict, key: str = "kind") -> None:
     if isinstance(k, str):
         try:
             d[key] = AnnotationKind(k)  # works if enum values are "gt"/"machine"
-        except Exception:
+        except ValueError:
             # optionally accept upper-cased names
             try:
                 d[key] = AnnotationKind[k.upper()]
-            except Exception:
+            except KeyError:
                 pass
 
 
@@ -331,7 +331,7 @@ def attach_source_and_io_to_layer_kwargs(
     # Legacy migration fields
     try:
         src_abs = str(file_path.expanduser().resolve())
-    except Exception:
+    except (OSError, RuntimeError):
         src_abs = str(file_path)
 
     meta["source_h5"] = src_abs
@@ -341,7 +341,7 @@ def attach_source_and_io_to_layer_kwargs(
     # Anchor root: file parent (robust for shared labeled-data folders)
     try:
         anchor = str(file_path.expanduser().resolve().parent)
-    except Exception:
+    except (OSError, RuntimeError):
         anchor = str(file_path.parent)
 
     # Relative path stored as POSIX (OS-agnostic)
@@ -398,7 +398,7 @@ def _layer_metadata_dict(layer: Any) -> dict[str, Any]:
     # best-effort cast if napari gives a Mapping-like object
     try:
         return dict(md)
-    except Exception:
+    except (TypeError, ValueError):
         return {}
 
 
@@ -407,6 +407,7 @@ def _infer_kind_from_source_name(p: Path) -> AnnotationKind | None:
     try:
         return infer_annotation_kind_for_file(p)
     except Exception:
+        logger.debug("Could not infer the annotation kind from the file", exc_info=True)
         low = p.name.lower()
         if low.startswith("collecteddata"):
             return AnnotationKind.GT
@@ -425,14 +426,14 @@ def _build_io_from_source_h5(
         return None
     try:
         p = Path(src).expanduser().resolve()
-    except Exception:
+    except (OSError, RuntimeError, TypeError):
         p = Path(src)
 
     kind = _infer_kind_from_source_name(p)
 
     try:
         anchor = str(p.expanduser().resolve().parent)
-    except Exception:
+    except (OSError, RuntimeError):
         anchor = str(p.parent)
 
     relposix = canonicalize_path(p, n=1)

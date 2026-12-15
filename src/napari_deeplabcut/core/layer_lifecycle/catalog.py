@@ -63,7 +63,7 @@ class LayerCatalog:
 
         try:
             data = np.asarray(layer.data) if layer.data is not None else np.empty((0, 3))
-        except Exception:
+        except (TypeError, ValueError):
             return False
 
         if data.ndim != 2 or len(data) == 0:
@@ -169,7 +169,7 @@ class LayerCatalog:
 
         try:
             data = np.asarray(layer.data) if layer.data is not None else np.empty((0, 3))
-        except Exception:
+        except (TypeError, ValueError):
             return False
 
         if data.ndim != 2 or len(data) == 0:

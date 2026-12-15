@@ -170,3 +170,44 @@ def test_only_the_accessors_touch_layer_metadata():
             continue
         offending += _metadata_accesses(path)
     assert not offending, "use core.layer_record's accessors:\n" + "\n".join(offending)
+
+
+# ---------------------------------------------------------------------------- errors and timing
+def _silent_broad_handlers(path: Path) -> list[str]:
+    """``except Exception`` (or bare) handlers that neither log nor raise."""
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not isinstance(node, ast.ExceptHandler):
+            continue
+        if node.type is not None and ast.unparse(node.type) not in ("Exception", "BaseException"):
+            continue
+        body = ast.Module(body=node.body, type_ignores=[])
+        logs = any(
+            isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and "log" in ast.unparse(s.value.func)
+            for s in node.body
+        )
+        raises = any(isinstance(s, ast.Raise) for s in ast.walk(body))
+        if not logs and not raises:
+            found.append(f"{path.name}:{node.lineno}")
+    return found
+
+
+def test_core_catches_no_broad_exception_silently():
+    """In core, a broad handler logs what it caught (or re-raises); quiet ones name what they expect."""
+    offending = []
+    for module, path in sorted(_modules().items()):
+        if _layer(module) == [name for name, _ in LAYERS].index("core"):
+            offending += _silent_broad_handlers(path)
+    assert not offending, "narrow these handlers or log what they catch:\n" + "\n".join(offending)
+
+
+def test_work_is_deferred_through_one_scheduler():
+    """Only utils/qt_timers.py calls QTimer.singleShot; everything else uses ``later`` or OwnedTimersMixin."""
+    offending = []
+    for module, path in sorted(_modules().items()):
+        if module.endswith("utils.qt_timers"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Attribute) and node.attr == "singleShot":
+                offending.append(f"{path.name}:{node.lineno}")
+    assert not offending, "use utils.qt_timers.later:\n" + "\n".join(offending)

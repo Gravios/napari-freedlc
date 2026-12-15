@@ -154,7 +154,7 @@ def _extract_dataset_name_from_paths(paths: Iterable[str | Path]) -> str | None:
     for value in paths:
         try:
             text = str(value).replace("\\", "/")
-        except Exception:
+        except (TypeError, ValueError):
             continue
         parts = [p for p in text.split("/") if p]
         lowered = [p.lower() for p in parts]
@@ -174,10 +174,10 @@ def normalize_anchor_candidate(value: str | Path | None) -> Path | None:
 
     try:
         p = Path(value).expanduser().resolve()
-    except Exception:
+    except (OSError, RuntimeError):
         try:
             p = Path(value)
-        except Exception:
+        except TypeError:
             return None
 
     # If this is an existing file, anchor on its parent directory.
@@ -320,10 +320,10 @@ def resolve_project_root_from_config(config_path: str | Path | None) -> Path | N
 
     try:
         p = Path(config_path).expanduser().resolve(strict=False)
-    except Exception:
+    except (OSError, RuntimeError):
         try:
             p = Path(config_path)
-        except Exception:
+        except TypeError:
             return None
 
     if p.name.lower() != "config.yaml":
@@ -413,7 +413,7 @@ def infer_dlc_project_from_image_layer(
 
     try:
         src = getattr(getattr(layer, "source", None), "path", None)
-    except Exception:
+    except AttributeError:
         src = None
 
     if src:
@@ -487,7 +487,7 @@ def session_key_from_project_context(ctx: DLCProjectContext | None) -> str | Non
 
     try:
         return str(key.expanduser().resolve())
-    except Exception:
+    except (OSError, RuntimeError):
         return str(key)
 
 
@@ -519,6 +519,7 @@ def resolve_project_path_from_image_layer(layer) -> str | None:
     try:
         ctx = infer_dlc_project_from_image_layer(layer, prefer_project_root=True)
     except Exception:
+        logger.debug("Could not infer the project from the image layer", exc_info=True)
         return None
 
     project_path = ctx.project_root or ctx.root_anchor

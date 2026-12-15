@@ -393,7 +393,7 @@ def _napari_shortcuts() -> list[tuple[set[str], str]]:
         import napari.layers  # noqa: F401 -- registers the layer actions
         from napari.settings import get_settings
         from napari.utils.action_manager import action_manager
-    except Exception:
+    except ImportError:
         return []
     shortcuts = get_settings().shortcuts.shortcuts
     out = []

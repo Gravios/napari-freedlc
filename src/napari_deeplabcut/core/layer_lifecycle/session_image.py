@@ -142,7 +142,7 @@ class SessionImage:
             try:
                 if is_video(layer.name):
                     self._manager.bus.publish(VideoLayerAvailability(available=True))
-            except Exception:
+            except (AttributeError, TypeError):
                 pass
 
         self.layer_id = id(layer)
@@ -182,7 +182,7 @@ class SessionImage:
         paths = frame_paths(layer)
         try:
             shape = layer.level_shapes[0]
-        except Exception:
+        except (AttributeError, IndexError):
             shape = None
 
         root = infer_image_root(
@@ -260,7 +260,7 @@ class SessionImage:
         paths = frame_paths(layer)
         try:
             shape = tuple(layer.level_shapes[0])
-        except Exception:
+        except (AttributeError, IndexError):
             shape = self.meta.shape
         self.meta = self.meta.model_copy(update={"paths": list(paths) if paths else None, "shape": shape})
 

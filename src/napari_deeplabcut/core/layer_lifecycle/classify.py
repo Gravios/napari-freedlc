@@ -33,7 +33,7 @@ def is_config_placeholder_points_layer(layer: Any) -> bool:
         return False
     try:
         data = np.asarray(layer.data) if layer.data is not None else np.empty((0, 3))
-    except Exception:
+    except (TypeError, ValueError):
         data = np.empty((0, 3))
     return data.size == 0
 

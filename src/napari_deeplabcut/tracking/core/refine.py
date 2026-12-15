@@ -42,7 +42,7 @@ def preview_delete_tracking_points_in_future(
 
     try:
         selected = tuple(sorted(set(int(i) for i in selected_indices)))
-    except Exception:
+    except (TypeError, ValueError):
         selected = ()
 
     if not selected:

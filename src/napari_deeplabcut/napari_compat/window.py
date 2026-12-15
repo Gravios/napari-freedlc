@@ -104,8 +104,10 @@ def keep_keys_on_canvas(viewer) -> None:
     it back too. Text, number and list fields keep it (people type there), and so does a
     combo box while its list is open. Installed once per window.
     """
-    from qtpy.QtCore import Qt, QTimer
+    from qtpy.QtCore import Qt
     from qtpy.QtWidgets import QApplication
+
+    from napari_deeplabcut.utils.qt_timers import later
 
     window = main_window(viewer)
     app = QApplication.instance()
@@ -122,7 +124,7 @@ def keep_keys_on_canvas(viewer) -> None:
         if QApplication.activePopupWidget() is not None:
             return  # a combo box's list is open: it gives the focus back when it closes
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:
-            QTimer.singleShot(_RELEASE_POLL_MS, lambda: give_back(widget_ref))  # still pressed: the click is not done
+            later(_RELEASE_POLL_MS, lambda: give_back(widget_ref))  # still pressed: the click is not done
             return
         canvas = canvas_widget(viewer_)
         if canvas is not None and canvas.isVisible():
@@ -141,7 +143,7 @@ def keep_keys_on_canvas(viewer) -> None:
         if _takes_typing(new) and not passed_on:
             return
         new_ref = weakref.ref(new)  # a pending call must not keep a closing window alive
-        QTimer.singleShot(0, lambda: give_back(new_ref))
+        later(0, lambda: give_back(new_ref))
 
     def stop(*_args) -> None:
         try:

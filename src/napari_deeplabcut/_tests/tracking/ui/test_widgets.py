@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 import pytest
-from qtpy.QtCore import Qt
 
+from napari_deeplabcut._tests.hand import hand_click
 from napari_deeplabcut.events import unwrap
 from napari_deeplabcut.tracking._widgets import TrackingControls
 from napari_deeplabcut.tracking.core.data import TrackingWorkerData
@@ -287,7 +287,7 @@ def test_forward_button_click_emits_request(tracking_env, qtbot):
     tc._forward_spinbox_absolute.setValue(3)
 
     with qtbot.waitSignal(tc.trackingRequested, timeout=1500) as req:
-        qtbot.mouseClick(tc._tracking_forward_button, Qt.MouseButton.LeftButton)
+        hand_click(qtbot, tc._tracking_forward_button)
 
     twd = req.args[0]
     assert isinstance(twd, TrackingWorkerData)
@@ -307,7 +307,7 @@ def test_bothway_track_emits_forward_then_backward(tracking_env, qtbot):
 
     captured = _capture_tracking_requests(tc)
 
-    qtbot.mouseClick(tc._tracking_bothway_button, Qt.MouseButton.LeftButton)
+    hand_click(qtbot, tc._tracking_bothway_button)
     tc.trackedKeypointsAdded.emit()
     qtbot.waitUntil(lambda: len(captured) == 2, timeout=1500)
 

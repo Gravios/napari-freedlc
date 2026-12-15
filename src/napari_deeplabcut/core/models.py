@@ -59,7 +59,7 @@ class DLCProjectContext(BaseModel):
                 return None
             try:
                 return p.expanduser().resolve()
-            except Exception:
+            except (OSError, RuntimeError):
                 return p
 
         root_anchor = _norm(self.root_anchor)

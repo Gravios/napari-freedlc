@@ -73,7 +73,7 @@ def is_nan_value(x) -> bool:
     """Whether ``x`` is a NaN (anything that is not a number is not)."""
     try:
         return bool(np.isnan(x))
-    except Exception:
+    except (TypeError, ValueError):
         return False
 
 
@@ -82,7 +82,7 @@ def array_has_nan(arr) -> bool:
     try:
         a = np.asarray(arr)
         return any(is_nan_value(v) for v in a.ravel())
-    except Exception:
+    except (TypeError, ValueError):
         return False
 
 
@@ -327,11 +327,11 @@ class KeypointStore:
         props = getattr(self.layer, "current_properties", {}) or {}
         try:
             label = props.get("label", [""])[0]
-        except Exception:
+        except (AttributeError, IndexError, KeyError, TypeError):
             label = ""
         try:
             id_ = props.get("id", [""])[0]
-        except Exception:
+        except (AttributeError, IndexError, KeyError, TypeError):
             id_ = ""
         return Keypoint(label=label, id=id_)
 
@@ -430,7 +430,7 @@ class KeypointStore:
 
         try:
             sel = np.fromiter(layer.selected_data, dtype=int)
-        except Exception:
+        except (TypeError, ValueError):
             layer.selected_data = set()
             return
 
@@ -440,7 +440,7 @@ class KeypointStore:
 
         try:
             selected_steps = np.asarray(layer.data[sel, 0])
-        except Exception:
+        except (IndexError, TypeError, ValueError):
             layer.selected_data = set()
             return
 
@@ -613,7 +613,7 @@ def _try_matplotlib_listed_colors(colormap: str | None) -> np.ndarray | None:
 
     try:
         mpl_cmap = mpl_colormaps.get_cmap(colormap)
-    except Exception:
+    except (KeyError, ValueError):
         return None
 
     listed = getattr(mpl_cmap, "colors", None)

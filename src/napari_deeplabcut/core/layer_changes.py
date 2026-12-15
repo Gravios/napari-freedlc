@@ -53,7 +53,7 @@ def deferred_while_busy(viewer, change: Callable[[], object], *, what: str = "")
     """
     if not layer_list_busy(viewer):
         return False
-    from qtpy.QtCore import QTimer
+    from napari_deeplabcut.utils.qt_timers import later as defer
 
     viewer_ref = weakref.ref(viewer)
 
@@ -66,5 +66,5 @@ def deferred_while_busy(viewer, change: Callable[[], object], *, what: str = "")
             logger.exception("deferred layer change failed: %s", what or change)
 
     logger.debug("layer list busy: %s runs on the next event-loop turn", what or change)
-    QTimer.singleShot(0, later)
+    defer(0, later)
     return True

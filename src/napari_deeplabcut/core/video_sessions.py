@@ -52,6 +52,7 @@ from napari_deeplabcut.core.workspace_annotations import (
 )
 from napari_deeplabcut.core.workspace_contract import AnnotatorLock
 from napari_deeplabcut.events import unwrap
+from napari_deeplabcut.utils.qt_timers import later
 
 logger = logging.getLogger(__name__)
 
@@ -282,10 +283,8 @@ class VideoSessions:
     def _schedule(self) -> None:
         if self._scheduled:
             return
-        from qtpy.QtCore import QTimer
-
         self._scheduled = True
-        QTimer.singleShot(0, self._settle)
+        later(0, self._settle)
 
     def _settle(self) -> None:
         """After napari (and the plugin's setup) handled the insertions: take out duplicates, align."""

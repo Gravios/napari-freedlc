@@ -21,7 +21,7 @@ def _viewer_qparent(viewer: napari.Viewer) -> QObject | None:
     try:
         qt_window = main_window(viewer)
         return qt_window if isinstance(qt_window, QObject) else None
-    except Exception:
+    except (AttributeError, RuntimeError):
         return None
 
 

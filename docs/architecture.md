@@ -83,6 +83,18 @@ Only three places touch that dict directly; the architecture test checks it:
 The readers build a new layer's metadata as a dict and stamp its record
 (`layer_record.stamp`); `utils/debug.py` lists the keys it finds for a diagnostics report.
 
+## Errors and timing
+
+- In `core`, an `except Exception` either logs what it caught or re-raises; a handler
+  that stays quiet names the errors it expects (`(TypeError, ValueError)`, ...). The
+  architecture test checks it.
+- Work is deferred to the Qt event loop through `utils/qt_timers.py` only: `later(msec,
+  callback, owner=...)`, or the named, coalescing timers of `OwnedTimersMixin`. Timers that
+  repeat or debounce belong to their owners.
+- Tests of live widgets click with `_tests/hand.py`'s `hand_click` (press, let the event
+  loop run, release), not `QTest.mouseClick`: a synthetic click hid the button bug that
+  ndlc-0010 fixed.
+
 ## Measuring
 
 `tools/ast_audit.py` measures the package from its syntax tree -- size, complexity, import

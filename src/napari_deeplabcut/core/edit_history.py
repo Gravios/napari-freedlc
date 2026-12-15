@@ -35,11 +35,11 @@ from typing import Protocol
 import numpy as np
 import pandas as pd
 from napari.layers import Points
-from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.core.layers import apply_bodypart_sizes, set_markers
 from napari_deeplabcut.core.viewer_context import viewer_context
 from napari_deeplabcut.events import LayerRemoved, event_bus, unwrap
+from napari_deeplabcut.utils.qt_timers import later
 
 logger = logging.getLogger(__name__)
 
@@ -264,7 +264,7 @@ class EditHistory:
             self._open.states[ref] = self._baselines[layer]
         if self._depth == 0 and not self._close_scheduled:
             self._close_scheduled = True
-            QTimer.singleShot(0, self._scheduled_close)
+            later(0, self._scheduled_close)
 
     def _scheduled_close(self) -> None:
         self._close_scheduled = False

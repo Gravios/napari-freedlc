@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from napari.layers import Points
 
+from napari_deeplabcut._tests.hand import hand_click
 from napari_deeplabcut.events import unwrap
 
 from ..workspace_utils import FRAMES, labels_long, make_workspace
@@ -26,17 +27,10 @@ def legend(viewer, keypoint_controls, qtbot, tmp_path, monkeypatch):
     return layer, panel
 
 
-def qtbot_click(label):
-    """A left click on the legend label, as Qt delivers it."""
-    from qtpy.QtCore import Qt
-    from qtpy.QtTest import QTest
-
-    QTest.mouseClick(label, Qt.MouseButton.LeftButton)
-
-
-def _click(panel, name):
+def _click(qtbot, panel, name):
+    """A left click on the legend label, at hand speed."""
     entry = next(w for w in panel.display.labels if getattr(w, "part_name", None) == name)
-    qtbot_click(entry.part_label)
+    hand_click(qtbot, entry.part_label)
 
 
 def _rows(layer, name, frame=None):
@@ -47,35 +41,35 @@ def _rows(layer, name, frame=None):
     return {int(i) for i in np.flatnonzero(keep)}
 
 
-def test_a_click_selects_the_bodypart_on_the_frame_on_screen(viewer, legend):
+def test_a_click_selects_the_bodypart_on_the_frame_on_screen(viewer, legend, qtbot):
     layer, panel = legend
     viewer.layers.selection.active = next(ly for ly in viewer.layers if ly is not layer)  # another layer active
-    _click(panel, "paw")
+    _click(qtbot, panel, "paw")
     assert layer.selected_data == _rows(layer, "paw", frame=0)
     assert unwrap(viewer.layers.selection.active) is layer  # and the keypoint layer becomes active
     assert str(layer.mode) == "pan_zoom"  # the mouse scheme is not left
 
 
-def test_on_a_frame_without_it_a_click_goes_to_the_first_frame_with_it(viewer, legend):
+def test_on_a_frame_without_it_a_click_goes_to_the_first_frame_with_it(viewer, legend, qtbot):
     layer, panel = legend
     viewer.dims.set_current_step(0, 2)  # nothing labeled here
-    _click(panel, "tail")
+    _click(qtbot, panel, "tail")
     assert viewer.dims.current_step[0] == 0
     assert layer.selected_data == _rows(layer, "tail", frame=0)
 
 
-def test_a_hidden_marker_is_still_selected_when_no_shown_one_matches(viewer, legend):
+def test_a_hidden_marker_is_still_selected_when_no_shown_one_matches(viewer, legend, qtbot):
     layer, panel = legend
     viewer.dims.set_current_step(0, 3)
     paw = _rows(layer, "paw", frame=3)
     shown = np.ones(len(layer.data), dtype=bool)
     shown[list(paw)] = False
     layer.shown = shown
-    _click(panel, "paw")
+    _click(qtbot, panel, "paw")
     assert layer.selected_data == paw
 
 
-def test_matching_ignores_empty_labels(viewer, legend):
+def test_matching_ignores_empty_labels(viewer, legend, qtbot):
     layer, panel = legend
     match = panel._matching_point_indices(layer=layer, prop="label", category="", current_frame_only=False)
     assert match == []

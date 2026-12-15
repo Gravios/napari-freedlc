@@ -6,11 +6,11 @@ from weakref import WeakSet
 
 import napari
 from napari.layers import Points
-from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.config.settings import get_auto_open_keypoint_controls
 from napari_deeplabcut.core.metadata import read_points_meta
 from napari_deeplabcut.events import LayerInserted, event_bus, unwrap
+from napari_deeplabcut.utils.qt_timers import later
 from napari_deeplabcut.widget_factory import get_existing_keypoint_controls
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ def _maybe_open_for_inserted_layer(viewer, layer) -> None:
         return
 
     # Defer slightly to avoid re-entrancy during layer insertion.
-    QTimer.singleShot(0, lambda: _ensure_keypoint_controls_open(viewer))
+    later(0, lambda: _ensure_keypoint_controls_open(viewer))
 
 
 def maybe_install_keypoint_controls_autostart(viewer=None) -> None:
@@ -89,5 +89,5 @@ def maybe_install_keypoint_controls_autostart(viewer=None) -> None:
     # Also scan already-present layers in case installation happens late.
     for layer in list(viewer.layers):
         if _is_dlc_points_layer(layer):
-            QTimer.singleShot(0, lambda v=viewer: _ensure_keypoint_controls_open(v))
+            later(0, lambda v=viewer: _ensure_keypoint_controls_open(v))
             break

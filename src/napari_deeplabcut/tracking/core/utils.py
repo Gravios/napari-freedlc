@@ -114,7 +114,7 @@ def normalize_slot_id(value: Any) -> str:
     try:
         if np.isnan(value):
             return ""
-    except Exception:
+    except (TypeError, ValueError):
         pass
     text = str(value).strip()
     return "" if text.lower() == "nan" else text
@@ -149,7 +149,7 @@ def sorted_int_tuple(values: pd.Series | list[Any] | tuple[Any, ...]) -> tuple[i
 def format_frame_label(frame: Any) -> str:
     try:
         return str(int(frame))
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         return str(frame)
 
 
@@ -342,7 +342,7 @@ def make_tracking_iteration_name(
             continue
         try:
             versions.append(int(m.group("version")))
-        except Exception:
+        except (TypeError, ValueError):
             pass
 
     next_version = (max(versions) + 1) if versions else 1
