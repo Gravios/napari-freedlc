@@ -13,7 +13,14 @@ from napari.layers import Image, Points
 from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.core.keypoints import build_color_cycles
-from napari_deeplabcut.core.layer_record import keypoint_schema
+from napari_deeplabcut.core.layer_record import (
+    conversion_tables,
+    frame_paths,
+    keypoint_schema,
+    marker_style,
+    root_of,
+    set_marker_style,
+)
 from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.events import (
     ActiveLayerChanged,
@@ -193,11 +200,7 @@ def get_points_layer_with_tables(viewer_or_layers: Any) -> Any | None:
     """First Points layer whose metadata has a non-empty 'tables' entry."""
 
     def _has_tables(pts: Any) -> bool:
-        try:
-            md = getattr(pts, "metadata", None) or {}
-            return bool(md.get("tables"))
-        except Exception:
-            return False
+        return bool(conversion_tables(pts))
 
     return find_first_layer(viewer_or_layers, Points, _has_tables)
 
@@ -226,8 +229,8 @@ def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
     individually, or no points, the metadata's ``dotsize`` is used, else ``default``.
     """
     size = getattr(layer, "size", default)
-    md = getattr(layer, "metadata", None) or {}
-    own = md.get("bodypart_sizes") or {}
+    style = marker_style(layer)
+    own = style.bodypart_sizes
     try:
         arr = np.asarray(size, dtype=float).ravel()
         if own and arr.size:
@@ -235,8 +238,7 @@ def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
             if len(labels) == arr.size:
                 arr = arr[~np.isin(labels.astype(str), [str(k) for k in own])]
             if arr.size == 0:
-                dotsize = md.get("dotsize")
-                return int(round(float(dotsize))) if dotsize is not None else default
+                return int(round(style.dotsize)) if style.dotsize is not None else default
         if arr.size == 0:
             return default
         return int(round(float(np.nanmedian(arr))))
@@ -249,9 +251,7 @@ def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
 
 def set_uniform_point_size(layer: Points, size: int) -> None:
     """Size every point ``size``, except bodyparts the config sizes individually."""
-    md = getattr(layer, "metadata", None)
-    if isinstance(md, dict):
-        md["dotsize"] = float(size)
+    set_marker_style(layer, dotsize=float(size))
     if not apply_bodypart_sizes(layer):
         # Scalar assignment keeps it lightweight and applies uniformly.
         layer.size = float(size)
@@ -380,7 +380,7 @@ def recolor_by_bodypart(layer: Points) -> None:
         controls._apply_points_coloring_from_metadata(layer)
         if str(layer.face_color_mode) == "cycle":
             return
-    cycles = (layer.metadata or {}).get("face_color_cycles") or {}
+    cycles = marker_style(layer).face_color_cycles
     features = layer.features
     prop = "label"
     if "id" in cycles and "id" in features and any(str(v) not in ("", "nan", "None") for v in features["id"]):
@@ -438,15 +438,15 @@ def apply_bodypart_sizes(layer: Points, indices=None) -> bool:
     Points of bodyparts without a size of their own get the layer's ``dotsize``
     (metadata), else their current size. ``indices`` limits it to those points.
     """
-    md = getattr(layer, "metadata", None) or {}
-    sizes = md.get("bodypart_sizes") or {}
+    style = marker_style(layer)
+    sizes = style.bodypart_sizes
     if not sizes:
         return False
     labels = np.asarray((getattr(layer, "properties", {}) or {}).get("label", []), dtype=object)
     current = np.array(layer.size, dtype=float, ndmin=1)
     if len(labels) != len(current) or len(current) == 0:
         return False
-    default = md.get("dotsize")
+    default = style.dotsize
     rows = range(len(current)) if indices is None else [int(i) % len(current) for i in indices]
     for i in rows:
         size = sizes.get(str(labels[i]), default)
@@ -505,9 +505,7 @@ def share_current_style(layer: Points) -> None:
 def infer_frame_count(
     layer: Points, *, preferred_paths: list[str] | None = None, fallback_n_frames: int | None = None
 ) -> int:
-    md = getattr(layer, "metadata", {}) or {}
-
-    paths = preferred_paths or md.get("paths") or []
+    paths = preferred_paths or frame_paths(layer)
     if paths:
         return len(paths)
     if fallback_n_frames is not None:
@@ -823,16 +821,14 @@ def infer_folder_display_name(
     if active_layer is None:
         return "—"
 
-    md = getattr(active_layer, "metadata", {}) or {}
-
-    paths = md.get("paths") or []
+    paths = frame_paths(active_layer)
     if paths:
         try:
             return Path(paths[0]).expanduser().parent.name or "—"
         except Exception:
             pass
 
-    root = md.get("root") or fallback_root
+    root = root_of(active_layer) or fallback_root
     if root:
         try:
             return Path(root).expanduser().name or "—"

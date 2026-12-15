@@ -22,7 +22,7 @@ import napari_deeplabcut.core.io as io
 from napari_deeplabcut.config.settings import DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP, DEFAULT_SINGLE_ANIMAL_CMAP
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.keypoints import build_color_cycles
-from napari_deeplabcut.core.layer_record import record_of
+from napari_deeplabcut.core.layer_record import marker_style, project_of, record_of, root_of
 from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.core.project_paths import infer_dlc_project
 from napari_deeplabcut.events import (
@@ -163,7 +163,7 @@ class ColorSchemeResolver:
         self,
         viewer,
         get_color_mode: Callable[[], str],
-        get_header_model: Callable[[dict], object | None],
+        get_header_model: Callable[[Points], object | None],
     ):
         self.viewer = viewer
         self._get_color_mode = get_color_mode
@@ -175,11 +175,7 @@ class ColorSchemeResolver:
         return record_of(layer).multi_animal
 
     def get_config_colormap(self, layer: Points) -> str:
-        md = layer.metadata or {}
-        cmap = md.get("config_colormap")
-        if isinstance(cmap, str) and cmap:
-            return cmap
-        return DEFAULT_SINGLE_ANIMAL_CMAP
+        return marker_style(layer).config_colormap or DEFAULT_SINGLE_ANIMAL_CMAP
 
     def get_active_color_property(self, layer: Points) -> str:
         if self.is_multianimal(layer) and self._get_color_mode() == str(keypoints.ColorMode.INDIVIDUAL):
@@ -187,14 +183,13 @@ class ColorSchemeResolver:
         return "label"
 
     def get_face_color_cycles(self, layer: Points) -> dict[str, dict]:
-        md = layer.metadata or {}
-        header = self._get_header_model(md)
+        header = self._get_header_model(layer)
         if header is None:
             return {}
 
         config_cmap = self.get_config_colormap(layer)
 
-        bodypart_cycles = build_color_cycles(header, config_cmap, overrides=md.get("bodypart_colors")) or {}
+        bodypart_cycles = build_color_cycles(header, config_cmap, overrides=marker_style(layer).bodypart_colors) or {}
         if self.is_multianimal(layer):
             individual_cycles = build_color_cycles(header, DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP) or {}
         else:
@@ -288,14 +283,8 @@ class ColorSchemeResolver:
         """
         Best-effort resolution of the DeepLabCut config.yaml for a layer.
         """
-        md = layer.metadata or {}
-
         ctx = infer_dlc_project(
-            anchor_candidates=[
-                md.get("project"),
-                md.get("root"),
-                md.get("source_h5"),
-            ],
+            anchor_candidates=[project_of(layer), root_of(layer)],
             dataset_candidates=[],
             explicit_root=None,
             prefer_project_root=True,
@@ -357,8 +346,7 @@ class ColorSchemeResolver:
         - if prop == 'id' and config/header individuals are absent/empty,
           fall back to bodyparts, then cycle keys
         """
-        md = layer.metadata or {}
-        cycles = md.get("face_color_cycles") or {}
+        cycles = marker_style(layer).face_color_cycles
 
         # 1) config.yaml
         cfg_header = self._get_config_header_for_layer(layer)
@@ -373,7 +361,7 @@ class ColorSchemeResolver:
                 return names
 
         # 2) embedded header
-        embedded_header = self._get_header_model(md)
+        embedded_header = self._get_header_model(layer)
         names = self._categories_from_header(embedded_header, prop)
         if names:
             return names
@@ -458,7 +446,7 @@ class ColorSchemePanel(QWidget):
         self,
         viewer,
         get_color_mode: Callable[[], str],
-        get_header_model: Callable[[dict], object | None],
+        get_header_model: Callable[[Points], object | None],
         parent: QWidget | None = None,
     ):
         super().__init__(parent)

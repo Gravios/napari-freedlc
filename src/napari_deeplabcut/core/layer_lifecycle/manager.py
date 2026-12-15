@@ -13,7 +13,6 @@ from napari.utils.events import Event
 from napari.utils.history import update_save_history
 from qtpy.QtCore import QObject
 
-from napari_deeplabcut.core.layer_record import frame_paths, set_frame_paths
 from napari_deeplabcut.core.video_sessions import role_of
 
 from ...core import keypoints
@@ -21,11 +20,28 @@ from ...core.config_sync import layer_source_path
 from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
 from ...core.layer_changes import deferred_while_busy
-from ...core.layer_record import LayerRole, keypoint_schema, record_of
+from ...core.layer_record import (
+    LayerRole,
+    frame_paths,
+    keypoint_schema,
+    marker_style,
+    metadata_keys,
+    project_of,
+    record_of,
+    root_of,
+    session_info,
+    set_frame_paths,
+    set_marker_style,
+    set_project,
+    set_root,
+    set_session_info,
+    tracking_info,
+)
 from ...core.layer_versioning import mark_layer_presentation_changed
 from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes, share_current_style
 from ...core.metadata import (
     MergePolicy,
+    apply_image_context,
     infer_image_root,
     migrate_points_layer_metadata,
     read_points_meta,
@@ -59,7 +75,6 @@ from ...events import (
 )
 from ...napari_compat import install_add_wrapper
 from ...napari_compat.window import keep_keys_on_canvas
-from ...tracking.core.data import TRACKING_LAYER_METADATA_KEY
 from ...utils.debug import log_timing
 from ...utils.qt_timers import OwnedTimersMixin
 from .display_settings import PointsDisplaySource, apply_points_display_role
@@ -248,11 +263,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         self._schedule_once("initial_adopt", 0, self.adopt_existing_layers)
 
     def _dlc_meta_for_layer(self, layer: Layer) -> dict | None:
-        md = layer.metadata or {}
-        if not isinstance(md, dict):
-            return None
-        payload = md.get("dlc", None)
-        return payload if isinstance(payload, dict) else None
+        return session_info(layer)
 
     def is_dlc_session_image_layer(self, layer: Image) -> bool:
         payload = self._dlc_meta_for_layer(layer)
@@ -480,16 +491,14 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         bool
             True if the authoritative image context changed, else False.
         """
-        md = layer.metadata or {}
-
-        paths = md.get("paths")
+        paths = frame_paths(layer)
         try:
             shape = layer.level_shapes[0]
         except Exception:
             shape = None
 
         root = infer_image_root(
-            explicit_root=md.get("root"),
+            explicit_root=root_of(layer),
             paths=paths,
             source_path=layer_source_path(layer),
         )
@@ -519,9 +528,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         for ly in list(self.viewer.layers):
             if not isinstance(ly, Points):
                 continue
-
-            if ly.metadata is None:
-                ly.metadata = {}
 
             res = read_points_meta(ly, migrate_legacy=True, drop_controls=False, drop_header=False)
             if hasattr(res, "errors"):
@@ -556,23 +562,12 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             return
 
         self._project_path = project_path
-        try:
-            layer.metadata = dict(layer.metadata or {})
-            layer.metadata.setdefault("project", self._project_path)
-        except Exception:
-            logger.debug(
-                "Failed to set project path metadata on image layer %r",
-                getattr(layer, "name", layer),
-                exc_info=True,
-            )
-
+        set_project(layer, self._project_path, keep_existing=True)
         self.bus.publish(VideoContextChanged())
 
     def _setup_image_layer(self, layer: Image, index: int | None = None, *, reorder: bool = True) -> None:
         """Lifecycle-owned setup for an inserted/adopted Image layer."""
-        md = layer.metadata or {}
-        paths = md.get("paths")
-        if paths is None:
+        if not frame_paths(layer):
             try:
                 if is_video(layer.name):
                     self.bus.publish(VideoLayerAvailability(available=True))
@@ -585,15 +580,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if not self._project_path:
             self._cache_project_path_from_image_layer(layer)
             if self._project_path is not None:
-                try:
-                    layer.metadata = dict(layer.metadata or {})
-                    layer.metadata.setdefault("project", self._project_path)
-                except Exception:
-                    logger.debug(
-                        "Failed to set project path metadata on image layer %r",
-                        getattr(layer, "name", layer),
-                        exc_info=True,
-                    )
+                set_project(layer, self._project_path, keep_existing=True)
 
         if context_changed:
             self._sync_points_layers_from_image_meta()
@@ -605,8 +592,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             getattr(layer, "name", layer),
             index,
             reorder,
-            len(md.get("paths") or []),
-            md.get("root"),
+            len(frame_paths(layer)),
+            root_of(layer),
             context_changed,
         )
 
@@ -657,16 +644,15 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
         keypoints.bind_store(layer, store)
 
-        proj = layer.metadata.get("project")
-        if proj:
+        if proj := project_of(layer):
             self._project_path = proj
 
-        if not layer.metadata.get("root") and self._image_meta.root:
-            layer.metadata["root"] = self._image_meta.root
+        if not root_of(layer) and self._image_meta.root:
+            set_root(layer, self._image_meta.root)
         if not frame_paths(layer) and self._image_meta.paths:
             set_frame_paths(layer, self._image_meta.paths)
 
-        if root := layer.metadata.get("root"):
+        if root := root_of(layer):
             update_save_history(root)
 
         layer.text.visible = False
@@ -680,14 +666,13 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if runtime is not None and req.runtime_resources is not None:
             runtime.resources["points_runtime"] = req.runtime_resources
 
-        md = layer.metadata or {}
         logger.debug(
             "Wire points layer=%r existing_store=%s project=%s root=%s len_paths=%s",
             getattr(layer, "name", layer),
             keypoints.store_of(layer) is not None,
-            md.get("project"),
-            md.get("root"),
-            len(md.get("paths", [])),
+            project_of(layer),
+            root_of(layer),
+            len(frame_paths(layer)),
         )
 
         return store
@@ -744,7 +729,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             "Setup points layer=%r allow_merge=%s metadata_keys=%s",
             getattr(layer, "name", layer),
             allow_merge,
-            sorted((layer.metadata or {}).keys()),
+            metadata_keys(layer),
         )
         return PointsInsertResult.ADDED
 
@@ -794,8 +779,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                     self._image_meta = ImageMetadata()
                     self._project_path = None
 
-                    paths = layer.metadata.get("paths")
-                    if paths is None:
+                    if not frame_paths(layer):
                         self.bus.publish(VideoLayerAvailability(available=False))
                 else:
                     logger.debug(
@@ -815,16 +799,10 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             if not new_paths:
                 return
 
-            if layer.metadata is None:
-                layer.metadata = {}
-
-            md = layer.metadata
-            old_paths = md.get("paths") or []
+            old_paths = frame_paths(layer)
 
             try:
-                safe_image_meta = self._image_meta.model_dump(exclude_none=True)
-                safe_image_meta.pop("paths", None)
-                layer.metadata.update(safe_image_meta)
+                apply_image_context(layer, self._image_meta)
             except Exception:
                 logger.debug(
                     "Failed to sync non-path image metadata for layer=%r",
@@ -913,16 +891,14 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if not managed:
             return None
 
-        md = layer.metadata or {}
         logger.debug(
             "Maybe handle config placeholder layer=%r project=%r managed_layers=%d",
             getattr(layer, "name", layer),
-            md.get("project"),
+            project_of(layer),
             len(managed),
         )
 
-        new_metadata = md.copy()
-        new_header = keypoint_schema(new_metadata)
+        new_header = keypoint_schema(layer)
         if new_header is None:
             logger.debug(
                 "Skipping config placeholder handling for layer=%r: missing/invalid header",
@@ -931,7 +907,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             return None
 
         reference_layer, _reference_store = managed[0]
-        reference_header = keypoint_schema(reference_layer.metadata or {})
+        reference_header = keypoint_schema(reference_layer)
         if reference_header is None:
             logger.debug(
                 "Skipping config placeholder handling for layer=%r: reference managed layer has no valid header",
@@ -1003,16 +979,14 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             affected_layers.append(managed_layer)
 
         # Apply presentation metadata to existing managed layers.
+        config_style = marker_style(layer)
         for managed_layer, store in managed:
-            managed_layer.metadata["config_colormap"] = new_metadata.get(
-                "config_colormap",
-                managed_layer.metadata.get("config_colormap"),
-            )
-            if "face_color_cycles" in new_metadata:
-                managed_layer.metadata["face_color_cycles"] = new_metadata["face_color_cycles"]
-            managed_layer.metadata["colormap_name"] = new_metadata.get(
-                "colormap_name",
-                managed_layer.metadata.get("colormap_name"),
+            current = marker_style(managed_layer)
+            set_marker_style(
+                managed_layer,
+                config_colormap=config_style.config_colormap or current.config_colormap,
+                face_color_cycles=config_style.face_color_cycles or current.face_color_cycles,
+                colormap_name=config_style.colormap_name or current.colormap_name,
             )
 
             mark_layer_presentation_changed(managed_layer)
@@ -1149,9 +1123,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         if layer is None or not isinstance(layer, Points):
             return None
 
-        md = getattr(layer, "metadata", {}) or {}
-        payload = md.get(TRACKING_LAYER_METADATA_KEY, None)
-        return payload if isinstance(payload, dict) else None
+        return tracking_info(layer)
 
     @staticmethod
     def is_tracking_result_layer(layer: Any) -> bool:
@@ -1464,7 +1436,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             context = infer_dlc_project_from_video_path(path)
             if context is None:
                 continue
-            layer.metadata["dlc"] = dlc_layer_meta(session_role="video", project_context=context)
+            set_session_info(layer, dlc_layer_meta(session_role="video", project_context=context))
             if self._maybe_accept_and_setup_image_layer(layer, list(self.viewer.layers).index(layer)):
                 logger.info("Video %r joined the session of project %s", layer.name, context.project_root)
                 return True

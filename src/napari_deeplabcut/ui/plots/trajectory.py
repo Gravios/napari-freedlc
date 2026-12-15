@@ -29,7 +29,7 @@ from napari_deeplabcut.config.settings import (
 )
 from napari_deeplabcut.core.keypoints import build_color_cycles
 from napari_deeplabcut.core.layer_lifecycle import LayerLifecycleManager, get_or_create_layer_manager
-from napari_deeplabcut.core.layer_record import keypoint_schema
+from napari_deeplabcut.core.layer_record import keypoint_schema, marker_style
 from napari_deeplabcut.core.layers import (
     get_first_image_layer,
     get_first_video_image_layer,
@@ -169,8 +169,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         return QSize(280, 340)
 
     def _get_config_colormap(self, layer: Points) -> str:
-        cmap = (getattr(layer, "metadata", None) or {}).get("config_colormap")
-        return cmap if isinstance(cmap, str) and cmap else DEFAULT_SINGLE_ANIMAL_CMAP
+        return marker_style(layer).config_colormap or DEFAULT_SINGLE_ANIMAL_CMAP
 
     def _plot_mode(self) -> str:
         try:
@@ -817,15 +816,16 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         - id cycle uses DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP for multi-animal
         - single-animal falls back to the bodypart cycle for both
         """
-        md = getattr(layer, "metadata", None) or {}
-        header = keypoint_schema(md)
+        header = keypoint_schema(layer)
         if header is None:
             return {}
 
         config_cmap = self._get_config_colormap(layer)
 
         try:
-            bodypart_cycles = build_color_cycles(header, config_cmap, overrides=md.get("bodypart_colors")) or {}
+            bodypart_cycles = (
+                build_color_cycles(header, config_cmap, overrides=marker_style(layer).bodypart_colors) or {}
+            )
         except Exception:
             logger.debug("Trajectory plot: failed to build bodypart color cycles", exc_info=True)
             bodypart_cycles = {}

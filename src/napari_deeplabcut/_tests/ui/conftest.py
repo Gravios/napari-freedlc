@@ -86,8 +86,8 @@ def get_header_model():
     Match the production callback signature used by ColorSchemeResolver/Panel.
     """
 
-    def _get_header_model(md: dict):
-        return md.get("header", None)
+    def _get_header_model(layer):
+        return (layer.metadata or {}).get("header", None)
 
     return _get_header_model
 

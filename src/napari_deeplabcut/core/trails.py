@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -13,9 +12,8 @@ from napari.utils.colormaps import Colormap
 
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.layer_changes import deferred_while_busy
-from napari_deeplabcut.core.layer_record import record_of
+from napari_deeplabcut.core.layer_record import marker_style, record_of, root_of, set_trails_source, trails_source
 from napari_deeplabcut.core.layer_versioning import layer_change_generations
-from napari_deeplabcut.core.metadata import parse_points_metadata
 from napari_deeplabcut.core.models import TrailsDisplayConfig
 from napari_deeplabcut.core.sidecar import get_trails_config, set_trails_config
 
@@ -45,7 +43,7 @@ def trails_signature(layer: Points, color_mode: str | keypoints.ColorMode) -> tu
     return (
         id(layer),
         str(color_mode),
-        (layer.metadata or {}).get("colormap_name"),
+        marker_style(layer).colormap_name,
         generations.content,
         generations.presentation,
     )
@@ -139,7 +137,7 @@ def categorical_colormap_from_points_layer(
     if cycle_override is not None:
         cycle_dict = {str(k): np.asarray(v, dtype=float) for k, v in cycle_override.items()}
     else:
-        face_cycles = (layer.metadata or {}).get("face_color_cycles", {})
+        face_cycles = marker_style(layer).face_color_cycles
         cycle_dict = {str(k): np.asarray(v, dtype=float) for k, v in (face_cycles.get(color_prop, {}) or {}).items()}
 
     color_list = []
@@ -270,28 +268,9 @@ def display_config_from_tracks_layer(layer: Tracks, *, visible: bool | None = No
 
 
 def safe_folder_anchor_from_points_layer(layer: Points) -> str | None:
-    """Best-effort anchor folder for folder-scoped sidecar state."""
-    md = layer.metadata or {}
-
-    try:
-        pts = parse_points_metadata(md)
-        if pts.io and pts.io.project_root:
-            return str(pts.io.project_root)
-    except Exception:
-        pass
-
-    root = md.get("root")
-    if isinstance(root, str) and root:
-        return root
-
-    src = md.get("source_h5")
-    if isinstance(src, str) and src:
-        try:
-            return str(Path(src).expanduser().resolve().parent)
-        except Exception:
-            return str(Path(src).parent)
-
-    return None
+    """The folder whose sidecar keeps this layer's trails settings: its workspace video's
+    annotation folder, else the folder its frames came from."""
+    return record_of(layer).annotation or root_of(layer)
 
 
 # ------------------------------------------
@@ -335,7 +314,7 @@ class TrailsController:
             return active
 
         if self._trails is not None:
-            src_id = (self._trails.metadata or {}).get("_source_points_layer_id")
+            src_id, _ = trails_source(self._trails)
             if src_id is not None:
                 for layer in managed:
                     if id(layer) == src_id:
@@ -356,7 +335,7 @@ class TrailsController:
         if self._trails is None:
             return
 
-        anchor = (self._trails.metadata or {}).get("_dlc_trails_anchor")
+        _, anchor = trails_source(self._trails)
         if not anchor:
             anchor = self.current_anchor()
 
@@ -389,9 +368,7 @@ class TrailsController:
 
         try:
             if self._trails is not None:
-                trails_md = self._trails.metadata or {}
-                trails_anchor = trails_md.get("_dlc_trails_anchor")
-                trails_src_id = trails_md.get("_source_points_layer_id")
+                trails_src_id, trails_anchor = trails_source(self._trails)
 
                 same_source = trails_src_id == id(layer)
                 same_anchor = trails_anchor is not None and str(trails_anchor) == str(anchor)
@@ -563,9 +540,7 @@ class TrailsController:
             self._trails.visible = True
             self._trails_style_sig = payload.signature
 
-            self._trails.metadata = dict(self._trails.metadata or {})
-            self._trails.metadata["_source_points_layer_id"] = id(pts_layer)
-            self._trails.metadata["_dlc_trails_anchor"] = self.current_anchor(pts_layer)
+            set_trails_source(self._trails, id(pts_layer), self.current_anchor(pts_layer))
         except Exception:
             self.refresh()
 
@@ -585,7 +560,7 @@ class TrailsController:
         """
         if not checkbox_checked or self._trails is None or not self._trails.visible:
             return
-        if (self._trails.metadata or {}).get("_source_points_layer_id") != id(layer):
+        if trails_source(self._trails)[0] != id(layer):
             return
         if trails_geometry_signature(layer) != self._trails_geom_sig:
             self.refresh()
@@ -601,8 +576,7 @@ class TrailsController:
         if self._trails is None:
             return
 
-        src_id = (self._trails.metadata or {}).get("_source_points_layer_id")
-        if src_id == id(layer):
+        if trails_source(self._trails)[0] == id(layer):
             self.remove()
 
     def on_tracks_layer_removed(self, layer: Tracks) -> bool:

@@ -7,6 +7,12 @@ keypoint schema, a video -- and the tracker knows its results. Each stamps a
 layer?", "which video is it?" or "is it multi-animal?" asks :func:`record_of`, not the
 layer's metadata keys.
 
+This module is also the one place that reads or writes the plugin's other keys in a
+layer's metadata (the project, the frames, the keypoint schema, the marker style, ...):
+everything else uses its accessors, and ``_tests/test_architecture.py`` checks that
+nothing outside it, ``core/metadata.py`` (the Pydantic model of the same dict) and
+``napari_compat`` touches ``layer.metadata``.
+
 A layer without a stamp -- made by another plugin, or by hand in a test -- is inferred
 from the metadata keys the plugin used before records (``io``, ``project``, the
 tracking key, the keypoint schema), and is :attr:`LayerRole.OTHER` when nothing fits.
@@ -14,7 +20,7 @@ tracking key, the keypoint schema), and is :attr:`LayerRole.OTHER` when nothing 
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, fields
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -25,12 +31,28 @@ __all__ = [
     "RECORD_KEY",
     "LayerRecord",
     "LayerRole",
+    "MarkerStyle",
+    "conversion_tables",
+    "copied_metadata",
     "frame_names",
     "frame_paths",
     "keypoint_schema",
+    "marker_style",
+    "metadata_keys",
+    "project_of",
     "record_of",
+    "root_of",
+    "session_info",
+    "set_conversion_tables",
     "set_frame_paths",
+    "set_marker_style",
+    "set_project",
+    "set_root",
+    "set_session_info",
+    "set_trails_source",
     "stamp",
+    "tracking_info",
+    "trails_source",
 ]
 
 RECORD_KEY = "napari_freedlc"
@@ -106,37 +128,171 @@ def record_of(layer) -> LayerRecord:
     return _inferred(layer, metadata if isinstance(metadata, dict) else {})
 
 
+# ---------------------------------------------------------------------------- metadata access
+def _md(source) -> dict:
+    """The metadata of ``source`` (a layer, or a layer's metadata dict); ``{}`` when it has none."""
+    metadata = source if isinstance(source, dict) else getattr(source, "metadata", None)
+    return metadata if isinstance(metadata, dict) else {}
+
+
+def _writable(layer) -> dict:
+    """The layer's metadata dict, made one if it has none (writes go into it in place)."""
+    if not isinstance(layer.metadata, dict):
+        layer.metadata = {}
+    return layer.metadata
+
+
+def copied_metadata(source) -> dict:
+    """A deep copy of the layer's metadata, for a layer made from it (a tracking result, say)."""
+    from copy import deepcopy
+
+    return deepcopy(_md(source))
+
+
+def metadata_keys(source) -> list[str]:
+    """The keys in the layer's metadata, sorted (for diagnostics)."""
+    return sorted(map(str, _md(source)))
+
+
+# ---------------------------------------------------------------------------- where a layer is from
+def project_of(source) -> str | None:
+    """The project folder the layer belongs to (a workspace root or a config.yaml's folder)."""
+    return _text(_md(source).get("project"))
+
+
+def set_project(layer, project, *, keep_existing: bool = False) -> None:
+    """Say which project the layer belongs to; ``keep_existing`` leaves a known one alone."""
+    md = _writable(layer)
+    if not (keep_existing and md.get("project")):
+        md["project"] = str(project)
+    raw = md.get(RECORD_KEY)
+    if isinstance(raw, dict) and not raw.get("project"):
+        raw["project"] = str(project)
+
+
+def root_of(source) -> str | None:
+    """The folder the layer's frames (or the frames its markers are on) were read from."""
+    return _text(_md(source).get("root"))
+
+
+def set_root(layer, root) -> None:
+    _writable(layer)["root"] = str(root)
+
+
+def session_info(source) -> dict | None:
+    """An image or video layer's session role and project (core/project_paths.dlc_layer_meta)."""
+    info = _md(source).get("dlc")
+    return info if isinstance(info, dict) else None
+
+
+def set_session_info(layer, info: dict) -> None:
+    _writable(layer)["dlc"] = dict(info)
+
+
 # ---------------------------------------------------------------------------- a layer's keypoints
 def keypoint_schema(source) -> KeypointSchema | None:
-    """The markers a keypoint layer can hold (its ``header`` metadata), or None.
+    """The markers a keypoint layer can hold (its ``header`` metadata), or None."""
+    return KeypointSchema.coerce(_md(source).get("header"))
 
-    ``source`` is a layer, or a layer's metadata dict.
+
+def conversion_tables(source) -> dict:
+    """The SuperAnimal conversion tables the project's config carries (``{model: {ours: theirs}}``)."""
+    tables = _md(source).get("tables")
+    return tables if isinstance(tables, dict) else {}
+
+
+def set_conversion_tables(layer, tables: dict) -> None:
+    _writable(layer)["tables"] = dict(tables)
+
+
+@dataclass(frozen=True)
+class MarkerStyle:
+    """How a keypoint layer's markers are drawn, as its project's config says.
+
+    ``config_colormap``: the config's colormap; ``colormap_name``: the one in use;
+    ``face_color_cycles``: ``{"label": {bodypart: color}, "id": {individual: color}}``;
+    ``bodypart_colors``/``bodypart_sizes``: the config's per-bodypart overrides;
+    ``dotsize``: the size of a marker with no size of its own; ``skeleton``: bodypart pairs.
     """
-    metadata = source if isinstance(source, dict) else getattr(source, "metadata", None)
-    return KeypointSchema.coerce(metadata.get("header")) if isinstance(metadata, dict) else None
+
+    config_colormap: str | None = None
+    colormap_name: str | None = None
+    face_color_cycles: dict = field(default_factory=dict)
+    bodypart_colors: dict = field(default_factory=dict)
+    bodypart_sizes: dict = field(default_factory=dict)
+    dotsize: float | None = None
+    skeleton: list = field(default_factory=list)
+
+
+_STYLE_FIELDS = tuple(f.name for f in fields(MarkerStyle))
+
+
+def marker_style(source) -> MarkerStyle:
+    """The layer's :class:`MarkerStyle` (defaults for what its metadata does not say)."""
+    md = _md(source)
+    values = {}
+    for name in _STYLE_FIELDS:
+        value = md.get(name)
+        if value is None:
+            continue
+        if name in ("config_colormap", "colormap_name"):
+            value = str(value) if value else None
+        elif name == "dotsize":
+            value = float(value)
+        elif name == "skeleton":
+            value = list(value) if isinstance(value, (list, tuple)) else []
+        elif not isinstance(value, dict):
+            continue
+        values[name] = value
+    return MarkerStyle(**values)
+
+
+def set_marker_style(layer, **changes) -> None:
+    """Change parts of the layer's :class:`MarkerStyle` (``config_colormap="magma"``, ...)."""
+    unknown = set(changes) - set(_STYLE_FIELDS)
+    if unknown:
+        raise TypeError(f"not marker-style fields: {sorted(unknown)}")
+    _writable(layer).update(changes)
 
 
 # ---------------------------------------------------------------------------- a layer's frames
-def frame_paths(layer) -> list[str]:
+def frame_paths(source) -> list[str]:
     """The frame images a layer's frame axis stands for, in order (its ``paths`` metadata).
 
     A workspace video's frames, labels and proposals layers all hold the image layer's
     list (core/video_sessions.py aligns them); empty for a layer with no frames.
     """
-    metadata = getattr(layer, "metadata", None) or {}
-    return [str(p) for p in (metadata.get("paths") or [])]
+    return [str(p) for p in (_md(source).get("paths") or [])]
 
 
-def frame_names(layer) -> list[str]:
+def frame_names(source) -> list[str]:
     """The file names of :func:`frame_paths` (``img0042.png``)."""
-    return [Path(p).name for p in frame_paths(layer)]
+    return [Path(p).name for p in frame_paths(source)]
 
 
 def set_frame_paths(layer, paths) -> None:
     """Say which frame images the layer's frame axis stands for (see :func:`frame_paths`)."""
-    if layer.metadata is None:
-        layer.metadata = {}
-    layer.metadata["paths"] = list(paths)
+    _writable(layer)["paths"] = list(paths)
+
+
+# ---------------------------------------------------------------------------- tracking results
+def tracking_info(source) -> dict | None:
+    """A tracking result's record of how it was made (tracker, source layer, query frame)."""
+    info = _md(source).get("ndlc_tracking")  # tracking.core.data.TRACKING_LAYER_METADATA_KEY
+    return info if isinstance(info, dict) else None
+
+
+# ---------------------------------------------------------------------------- the trails layer
+def trails_source(trails_layer) -> tuple[int | None, object]:
+    """The trails layer's source: the id of the keypoint layer it draws, and its anchor."""
+    md = _md(trails_layer)
+    return md.get("_source_points_layer_id"), md.get("_dlc_trails_anchor")
+
+
+def set_trails_source(trails_layer, source_id: int, anchor) -> None:
+    md = dict(_md(trails_layer))
+    md.update(_source_points_layer_id=source_id, _dlc_trails_anchor=anchor)
+    trails_layer.metadata = md
 
 
 # ---------------------------------------------------------------------------- layers with no stamp

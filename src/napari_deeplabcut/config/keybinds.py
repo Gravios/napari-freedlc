@@ -21,6 +21,7 @@ from napari_deeplabcut.config.chords import is_pointer_chord
 from napari_deeplabcut.config.input_prefs import Command, input_preferences
 from napari_deeplabcut.core.clipboard import copy_selected, paste
 from napari_deeplabcut.core.edit_history import history_of, step_history
+from napari_deeplabcut.core.layer_record import keypoint_schema
 from napari_deeplabcut.ui.errors import reports_errors
 from napari_deeplabcut.ui.frame_removal import remove_current_frame
 
@@ -228,12 +229,8 @@ def _next_frame(ctx: BindingContext):
 
 
 def _keypoint_layers(viewer) -> list[Points]:
-    """The keypoint layers in ``viewer``: Points layers carrying a DLC header."""
-    return [
-        layer
-        for layer in viewer.layers
-        if isinstance(layer, Points) and (getattr(layer, "metadata", None) or {}).get("header") is not None
-    ]
+    """The keypoint layers in ``viewer``: Points layers with a keypoint schema."""
+    return [layer for layer in viewer.layers if isinstance(layer, Points) and keypoint_schema(layer) is not None]
 
 
 def _show_names_while_held(ctx: BindingContext):

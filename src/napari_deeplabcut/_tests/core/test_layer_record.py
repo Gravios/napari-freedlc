@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
+import pytest
 from napari.layers import Image, Points
 
 from napari_deeplabcut._tests.workspace_utils import FRAMES, labels_long, make_workspace, write_manifest
@@ -97,3 +100,56 @@ def test_a_layer_s_frames_read_and_written_by_one_name():
     assert frame_paths(layer) == ["frames/original/img0002.png", "frames/original/img0007.png"]
     assert frame_names(layer) == ["img0002.png", "img0007.png"]
     assert isinstance(layer.metadata["paths"], list)  # what napari and older code read
+
+
+# ---------------------------------------------------------------------------- metadata accessors
+def test_marker_style_reads_what_the_metadata_says_and_defaults_the_rest():
+    from napari_deeplabcut.core.layer_record import MarkerStyle, marker_style, set_marker_style
+
+    layer = SimpleNamespace(metadata={"config_colormap": "magma", "dotsize": 6, "bodypart_sizes": {"snout": 12}})
+    style = marker_style(layer)
+    assert style.config_colormap == "magma" and style.dotsize == 6.0 and style.bodypart_sizes == {"snout": 12}
+    assert style.face_color_cycles == {} and style.skeleton == []
+    assert marker_style(SimpleNamespace(metadata=None)) == MarkerStyle()
+
+    set_marker_style(layer, dotsize=9.0)
+    assert marker_style(layer).dotsize == 9.0
+    with pytest.raises(TypeError):
+        set_marker_style(layer, header={})  # not a style field
+
+
+def test_set_project_keeps_a_known_one_when_asked_and_tells_the_record():
+    from napari_deeplabcut.core.layer_record import project_of, set_project
+
+    layer = SimpleNamespace(metadata={})
+    stamp(layer.metadata, LayerRecord(LayerRole.VIDEO))
+    set_project(layer, "/p1")
+    set_project(layer, "/p2", keep_existing=True)
+    assert project_of(layer) == "/p1"
+    assert record_of(layer).project == "/p1"
+    set_project(layer, "/p2")
+    assert project_of(layer) == "/p2"
+
+
+def test_the_other_accessors_read_their_keys():
+    from napari_deeplabcut.core import layer_record as lr
+
+    layer = SimpleNamespace(
+        metadata={
+            "root": "/frames",
+            "tables": {"quadruped": {"snout": "nose"}},
+            "dlc": {"session_role": "video"},
+            "ndlc_tracking": {"kind": "cotracker-result"},
+        }
+    )
+    assert lr.root_of(layer) == "/frames"
+    assert lr.conversion_tables(layer) == {"quadruped": {"snout": "nose"}}
+    assert lr.session_info(layer) == {"session_role": "video"}
+    assert lr.tracking_info(layer) == {"kind": "cotracker-result"}
+    copy = lr.copied_metadata(layer)
+    copy["tables"]["quadruped"]["snout"] = "changed"
+    assert lr.conversion_tables(layer)["quadruped"]["snout"] == "nose"  # a deep copy
+
+    trails = SimpleNamespace(metadata=None)
+    lr.set_trails_source(trails, 42, "/anchor")
+    assert lr.trails_source(trails) == (42, "/anchor")

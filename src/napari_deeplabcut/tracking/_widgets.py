@@ -380,7 +380,7 @@ class TrackingControls(ViewerSingletonWidget):
         ) or source.name
 
         metadata = build_tracking_result_metadata(
-            source.metadata,
+            source,
             tracker_name=tracker_name,
             source_layer_name=source_layer_name,
             query_frame=ref_frame_idx,

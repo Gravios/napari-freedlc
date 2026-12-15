@@ -27,6 +27,22 @@ A few imports still sit inside functions because their two modules import each o
 `events.bus` and `events.adapter`, `core.workspace_config` and its neighbours);
 `widget_factory` imports the widgets lazily on purpose.
 
+## Layer metadata
+
+What a layer is and what the plugin knows about it live in the layer's `metadata` dict.
+Only three places touch that dict directly; the architecture test checks it:
+
+- `core/layer_record.py` -- the accessors everything else uses: `record_of` (the layer's
+  role, workspace video, project, single or multi-animal), `keypoint_schema`,
+  `frame_paths`, `project_of`, `root_of`, `marker_style` (colormaps, colour cycles,
+  per-bodypart colours and sizes, dot size, skeleton), `conversion_tables`,
+  `session_info`, `tracking_info`, and a `set_...` for each the plugin changes;
+- `core/metadata.py` -- the Pydantic model of the same dict, used to validate and merge it;
+- `napari_compat` -- napari's own controls.
+
+The readers build a new layer's metadata as a dict and stamp its record
+(`layer_record.stamp`); `utils/debug.py` lists the keys it finds for a diagnostics report.
+
 ## Measuring
 
 `tools/ast_audit.py` measures the package from its syntax tree -- size, complexity, import

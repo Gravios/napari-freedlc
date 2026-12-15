@@ -23,6 +23,7 @@ from collections.abc import Iterable
 from enum import Enum
 from pathlib import Path
 
+from napari_deeplabcut.core.layer_record import project_of, root_of
 from napari_deeplabcut.core.models import DLCProjectContext, PointsMetadata
 
 logger = logging.getLogger(__name__)
@@ -402,23 +403,13 @@ def infer_dlc_project_from_image_layer(
     """Best-effort inference of the DLC project context from an Image/video layer using its source metadata.
 
     Uses:
-      - layer.metadata.project as project root
-      - layer.metadata.root as a fallback hint
+      - the layer's project (core/layer_record.project_of) as project root
+      - the folder its frames came from (root_of) as a fallback hint
       - layer.source.path as a fallback hint
 
     Returns a DLCProjectContext object representing the inferred project context.
     """
-    md = getattr(layer, "metadata", {}) or {}
-
-    candidates: list[str | Path] = []
-
-    project = md.get("project")
-    if isinstance(project, str) and project:
-        candidates.append(project)
-
-    root = md.get("root")
-    if isinstance(root, str) and root:
-        candidates.append(root)
+    candidates: list[str | Path] = [hint for hint in (project_of(layer), root_of(layer)) if hint]
 
     try:
         src = getattr(getattr(layer, "source", None), "path", None)

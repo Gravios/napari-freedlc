@@ -716,6 +716,15 @@ def migrate_points_layer_metadata(layer: Any) -> PointsMetadata | ValidationErro
     return write_points_meta(layer, res, MergePolicy.MERGE_MISSING, migrate_legacy=True)
 
 
+def apply_image_context(layer, image_meta: ImageMetadata) -> None:
+    """Copy the session's image context (its root, shape and name; not its paths) into ``layer``."""
+    context = image_meta.model_dump(exclude_none=True)
+    context.pop("paths", None)
+    if not isinstance(layer.metadata, dict):
+        layer.metadata = {}
+    layer.metadata.update(context)
+
+
 def coerce_header_model(header: Any) -> KeypointSchema | None:
     """The keypoint schema ``header`` holds (a schema or its metadata payload), else None."""
     return KeypointSchema.coerce(header)

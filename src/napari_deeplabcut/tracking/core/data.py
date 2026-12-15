@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from copy import deepcopy
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
@@ -8,7 +7,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, record_of, stamp
+from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, copied_metadata, record_of, stamp
 
 TRACKING_LAYER_METADATA_KEY = "ndlc_tracking"
 TRACKING_SCHEMA_VERSION = 1
@@ -164,7 +163,7 @@ def expand_query_features_over_time(
 
 
 def build_tracking_result_metadata(
-    source_metadata: dict | None,
+    source,
     *,
     tracker_name: str,
     source_layer_name: str,
@@ -172,12 +171,12 @@ def build_tracking_result_metadata(
 ) -> dict:
     """
     Build metadata for a tracking-result Points layer while keeping the source
-    metadata around as much as possible.
+    metadata around as much as possible. ``source`` is the source layer, or its metadata.
     """
-    md = deepcopy(source_metadata or {})
+    md = copied_metadata(source)
     # the source's record says what the source is (its video's labels, say): a result is not that
-    source = record_of(SimpleNamespace(metadata=source_metadata or {}))
-    stamp(md, LayerRecord(LayerRole.TRACKING_RESULT, project=source.project, multi_animal=source.multi_animal))
+    record = record_of(SimpleNamespace(metadata=md))
+    stamp(md, LayerRecord(LayerRole.TRACKING_RESULT, project=record.project, multi_animal=record.multi_animal))
     md[TRACKING_LAYER_METADATA_KEY] = {
         "schema_version": TRACKING_SCHEMA_VERSION,
         "kind": "cotracker-result",

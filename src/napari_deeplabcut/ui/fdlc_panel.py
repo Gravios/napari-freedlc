@@ -135,7 +135,7 @@ def show_frame_proposals(viewer, annotation: WorkspaceAnnotation, names) -> Poin
         return viewer.add_layer(Layer.create(*layer_data))
 
     data, props, _ = layer_data
-    table_paths = props["metadata"].get("paths") or []
+    table_paths = frame_paths(props["metadata"])
     rows = [i for i, frame in enumerate(np.asarray(data)[:, 0].astype(int)) if Path(table_paths[frame]).name in names]
     new_data = np.asarray(data, dtype=float)[rows]
     for row in new_data:  # the table's frame numbering -> the layer's (the image layer's)
@@ -157,7 +157,7 @@ def _proposals_by_frame(annotation: WorkspaceAnnotation, frames) -> dict[str, tu
     if layer_data is None:
         return {}
     data, props, _ = layer_data
-    table_paths = props["metadata"].get("paths") or []
+    table_paths = frame_paths(props["metadata"])
     wanted = set(frames)
     names = [Path(str(table_paths[f])).name for f in np.asarray(data)[:, 0].astype(int)] if len(data) else []
     features = pd.DataFrame(props["properties"])

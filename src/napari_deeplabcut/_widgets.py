@@ -63,7 +63,7 @@ from .core.layer_lifecycle import (
     PointsLayerSetupRequest,
     get_or_create_layer_manager,
 )
-from .core.layer_record import keypoint_schema, record_of
+from .core.layer_record import conversion_tables, keypoint_schema, metadata_keys, record_of, set_marker_style
 from .core.layer_versioning import mark_layer_presentation_changed
 from .core.layers import (
     PointsInteractionEvent,
@@ -385,7 +385,7 @@ class KeypointControls(ViewerSingletonWidget):
         self._color_mode = keypoints.ColorMode(mode)
 
         for layer in list(self.layer_manager.managed_points_layers()):
-            if isinstance(layer, Points) and layer.metadata:
+            if isinstance(layer, Points):
                 self._apply_points_coloring_from_metadata(layer)
 
         for btn in self._color_mode_selector.buttons():
@@ -545,7 +545,7 @@ class KeypointControls(ViewerSingletonWidget):
 
     def _complete_points_layer_ui_setup(self, layer: Points, store: keypoints.KeypointStore) -> None:
         """UI-only completion after lifecycle manager finished points setup."""
-        if layer.metadata.get("tables", ""):
+        if conversion_tables(layer):
             self._keypoint_mapping_button.show()
 
         selector = apply_points_layer_ui_tweaks(self.viewer, layer, dropdown_cls=DropdownMenu, plt_module=plt)
@@ -566,7 +566,7 @@ class KeypointControls(ViewerSingletonWidget):
         logger.debug(
             "Setup points layer=%r metadata_keys=%s",
             getattr(layer, "name", layer),
-            sorted((layer.metadata or {}).keys()),
+            metadata_keys(layer),
         )
 
     def _sync_current_active_layer_state(self) -> None:
@@ -781,7 +781,7 @@ class KeypointControls(ViewerSingletonWidget):
         if points_layer is None:
             return
 
-        tables = deepcopy(points_layer.metadata.get("tables", {}))
+        tables = deepcopy(conversion_tables(points_layer))
         if not tables:
             return
 
@@ -1335,10 +1335,10 @@ class KeypointControls(ViewerSingletonWidget):
 
     def _update_colormap(self, colormap_name: str):
         for layer in self.viewer.layers.selection:
-            if not isinstance(layer, Points) or not layer.metadata:
+            if not isinstance(layer, Points) or keypoint_schema(layer) is None:
                 continue
 
-            layer.metadata["config_colormap"] = colormap_name
+            set_marker_style(layer, config_colormap=colormap_name)
             mark_layer_presentation_changed(layer)
             self._apply_points_coloring_from_metadata(layer)
 

@@ -25,6 +25,7 @@ import numpy as np
 from napari.layers import Points, Vectors
 from qtpy.QtCore import QTimer
 
+from napari_deeplabcut.core.layer_record import marker_style
 from napari_deeplabcut.core.layers import keypoint_keys
 from napari_deeplabcut.events import ActiveLayerChanged, FrameChanged, event_bus, unwrap
 
@@ -42,7 +43,7 @@ def skeleton_vectors(layer: Points, frame: int) -> np.ndarray:
 
     One vector per edge whose two bodyparts are both on the frame, per individual.
     """
-    edges = (layer.metadata or {}).get("skeleton") or []
+    edges = marker_style(layer).skeleton
     data = np.asarray(layer.data, dtype=float)
     ndim = data.shape[1] if data.ndim == 2 else 3
     if not edges or not len(data):
@@ -100,7 +101,7 @@ class SkeletonOverlay:
         """The active keypoint layer with a skeleton; else the one drawn so far, while it is open."""
         viewer = self._viewer()
         active = unwrap(viewer.layers.selection.active) if viewer is not None else None
-        if isinstance(active, Points) and (active.metadata or {}).get("skeleton"):
+        if isinstance(active, Points) and marker_style(active).skeleton:
             return active
         source = self._source() if self._source is not None else None
         return source if source is not None and viewer is not None and source in viewer.layers else None

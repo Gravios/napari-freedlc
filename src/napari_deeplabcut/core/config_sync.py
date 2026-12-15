@@ -4,6 +4,7 @@ import logging
 from pathlib import Path
 
 import napari_deeplabcut.core.io as io
+from napari_deeplabcut.core.layer_record import frame_paths, project_of, root_of
 from napari_deeplabcut.core.metadata import read_points_meta
 from napari_deeplabcut.core.project_paths import (
     find_nearest_config,
@@ -102,15 +103,14 @@ def resolve_config_path_from_layer(
     # ------------------------------------------------------------------
     # 3) Generic fallback inference from path-like hints
     # ------------------------------------------------------------------
-    md = getattr(layer, "metadata", {}) or {}
-    paths = md.get("paths") or []
+    paths = frame_paths(layer)
 
     anchor_candidates: list[str | Path] = []
     dataset_candidates: list[str | Path] = []
 
     for value in (
-        md.get("project"),
-        md.get("root"),
+        project_of(layer),
+        root_of(layer),
         layer_source_path(layer),
         fallback_project,
         fallback_root,

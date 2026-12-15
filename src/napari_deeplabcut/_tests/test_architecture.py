@@ -128,3 +128,45 @@ def test_the_core_layer_imports_no_qt_widgets(module):
         if "QtWidgets" in path.read_text(encoding="utf-8"):
             offenders.append(name)
     assert not offenders, f"Qt widgets imported in the core layer: {offenders}"
+
+
+# ---------------------------------------------------------------------------- layer metadata
+#: Modules that may read or write ``layer.metadata`` itself: the accessors
+#: (core/layer_record.py), the Pydantic model of the same dict (core/metadata.py), and
+#: napari's quarantine, and the diagnostics report (utils/debug.py, below core, lists the
+#: keys it finds). Everything else goes through ``core.layer_record``.
+METADATA_MODULES = ("core.layer_record", "core.metadata", "napari_compat", "utils.debug")
+
+#: ``x.metadata`` that is not a layer's: napari's event emitter, and the tracker's own inputs.
+NOT_LAYER_METADATA = {"layer.events", "inputs"}
+
+
+def _metadata_accesses(path: Path) -> list[str]:
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(node, ast.Attribute) and node.attr == "metadata":
+            owner = ast.unparse(node.value)
+        elif (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) > 1
+            and isinstance(node.args[1], ast.Constant)
+            and node.args[1].value == "metadata"
+        ):
+            owner = ast.unparse(node.args[0])
+        else:
+            continue
+        if owner not in NOT_LAYER_METADATA:
+            found.append(f"{path.name}:{node.lineno} {owner}.metadata")
+    return found
+
+
+def test_only_the_accessors_touch_layer_metadata():
+    offending = []
+    for module, path in sorted(_modules().items()):
+        short = module.removeprefix(NAME + ".")
+        if any(short == m or short.startswith(m + ".") for m in METADATA_MODULES):
+            continue
+        offending += _metadata_accesses(path)
+    assert not offending, "use core.layer_record's accessors:\n" + "\n".join(offending)
