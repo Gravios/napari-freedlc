@@ -6,6 +6,8 @@ The layers are the ones a ``labeled-data`` folder gives (see
 * the original-resolution frames, as an image layer;
 * the labels (``labels.parquet``, in original pixels), as a ground-truth Points layer
   that saves back to ``labels.parquet``; empty, ready to label, when there are none yet;
+  like the proposals layer, it has all the video's frames (its ``paths``), the image
+  layer's, whatever frames its markers are on;
 * the proposals (``proposals.parquet``), when there are any, as a machine Points layer.
   Saving it merges its markers into the labels -- its save target is preset to
   ``labels.parquet`` -- and the images labeled then are dropped from the proposals.
@@ -127,7 +129,8 @@ def read_proposals_layer(annotation: WorkspaceAnnotation, *, config: dict | None
 
 def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: AnnotationKind):
     machine = kind is AnnotationKind.MACHINE
-    wide = long_to_wide(long, config, annotation, scorer=config["scorer"], likelihood=machine)
+    frames = [p.name for p in annotation.frames()]  # every frame: the layer's frames are the image's
+    wide = long_to_wide(long, config, annotation, scorer=config["scorer"], likelihood=machine, images=frames)
     source = annotation.proposals if machine else annotation.labels
     name = f"{annotation.video_id} {'proposals' if machine else 'labels'}"
     data, props, layer_type = points_layer_from_table(wide, file=source, config=config, kind=kind, name=name)

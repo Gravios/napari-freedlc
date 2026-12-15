@@ -277,8 +277,20 @@ def labeled_images(long) -> set[str]:
     return set(long.loc[long["x"].notna() & long["y"].notna(), "image"])
 
 
-def long_to_wide(long, config: dict[str, Any], ann: WorkspaceAnnotation, *, scorer: str, likelihood: bool = False):
+def long_to_wide(
+    long,
+    config: dict[str, Any],
+    ann: WorkspaceAnnotation,
+    *,
+    scorer: str,
+    likelihood: bool = False,
+    images: Iterable[str] | None = None,
+):
     """The wide DLC table for long-form labels, rows keyed by :meth:`WorkspaceAnnotation.row_key`.
+
+    With ``images`` (frame names) every one of them gets a row, with no marker when it
+    has none, so a layer made from the table has all the video's frames, not only the
+    ones its markers are on.
 
     Columns follow the project's markers (``config`` as from
     :func:`~napari_deeplabcut.core.workspace_config.workspace_config_as_dict`):
@@ -307,7 +319,7 @@ def long_to_wide(long, config: dict[str, Any], ann: WorkspaceAnnotation, *, scor
             [(scorer, b, c) for _, b in slots for c in coords],
             names=["scorer", "bodyparts", "coords"],
         )
-    images = sorted(dict.fromkeys(str(i) for i in long["image"]))
+    images = sorted({str(i) for i in long["image"]} | {str(i) for i in (images or ())})
     row = {name: k for k, name in enumerate(images)}
     width = len(coords)
     col = {slot: width * k for k, slot in enumerate(slots)}

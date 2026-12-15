@@ -60,6 +60,7 @@ def test_the_sample_folder_reads_as_freedlc_wrote_it(tmp_path):
     labels = wa.read_wide(ann.labels)
     assert list(labels.index.get_level_values(-1)) == ["img0000.png", "img0005.png"]
     proposals = wa.read_wide(ann.proposals)
+
     def cell(bodypart, coord):
         return proposals.xs((bodypart, coord), level=("bodyparts", "coords"), axis=1).iloc[0, 0]
 
@@ -175,3 +176,18 @@ def test_the_annotator_lock_is_written_and_released_and_another_napari_s_is_seen
         other.kill()
         other.wait()
     assert wc.other_annotator(ann.dir) is None  # gone: its lock no longer counts
+
+
+def test_the_labels_and_proposals_layers_have_all_the_video_s_frames(tmp_path):
+    # The labels layer used to get only the frames its markers are on, and relied on being
+    # fitted to the image's frames later: when that was missed, Label frame with fdlc worked
+    # on the labeled frames only.
+    ann = _sample(tmp_path)
+    frames = [p.name for p in ann.frames()]
+    _image, proposals, labels = read_workspace_annotation(ann)
+    for _data, props, _ in (proposals, labels):
+        assert [Path(p).name for p in props["metadata"]["paths"]] == frames
+    assert sorted(set(labels[0][:, 0].astype(int))) == [0, 1]  # img0000, img0005
+    assert sorted(set(proposals[0][:, 0].astype(int))) == [2]  # img0010
+    wa.write_labels(ann, wa.wide_to_long(wa.read_wide(ann.labels)))
+    assert set(pd.read_parquet(ann.labels)["image"]) == {"img0000.png", "img0005.png"}  # no rows of NaN
