@@ -227,9 +227,9 @@ def immediate_qtimer(monkeypatch):
 
 @pytest.fixture
 def fake_store(monkeypatch):
-    from napari_deeplabcut.core.layer_lifecycle import manager as manager_module
+    from napari_deeplabcut.core import keypoints
 
-    monkeypatch.setattr(manager_module.keypoints, "KeypointStore", FakeStore)
+    monkeypatch.setattr(keypoints, "KeypointStore", FakeStore)  # the store points_runtime.py makes
 
 
 # ---------------------------------------------------------------------------

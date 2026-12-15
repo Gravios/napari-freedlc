@@ -2,91 +2,50 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Iterator
-from enum import Enum
-from types import MethodType
+from collections.abc import Iterator
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 from napari.layers import Image, Layer, Points, Tracks
-from napari.utils.events import Event
-from napari.utils.history import update_save_history
 from qtpy.QtCore import QObject
 
-from napari_deeplabcut.core.video_sessions import role_of
-
-from ...core import keypoints
-from ...core.config_sync import layer_source_path
-from ...core.edit_history import install_edit_history, not_an_edit
-from ...core.io import is_video
 from ...core.layer_changes import deferred_while_busy
-from ...core.layer_record import (
-    LayerRole,
-    frame_paths,
-    keypoint_schema,
-    marker_style,
-    metadata_keys,
-    project_of,
-    record_of,
-    root_of,
-    session_info,
-    set_frame_paths,
-    set_marker_style,
-    set_project,
-    set_root,
-    set_session_info,
-    tracking_info,
-)
-from ...core.layer_versioning import mark_layer_presentation_changed
-from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes, share_current_style
-from ...core.metadata import (
-    MergePolicy,
-    apply_image_context,
-    infer_image_root,
-    migrate_points_layer_metadata,
-    read_points_meta,
-    sync_points_from_image,
-    write_points_meta,
-)
-from ...core.models import ImageMetadata, PointsMetadata
-from ...core.project_paths import (
-    PathMatchPolicy,
-    dlc_layer_meta,
-    infer_dlc_project_from_video_path,
-    resolve_project_path_from_image_layer,
-)
-from ...core.remap import remap_layer_data_by_paths
+from ...core.models import ImageMetadata
 from ...events import (
     ExistingLayersAdopted,
-    ImageLayerAdopted,
-    KeypointLayerAdded,
     KeypointLayerRemoved,
-    KeypointLayersMerged,
     LabelProgressChanged,
     LayerInserted,
     LayerInsertHandled,
     LayerRemoved,
     LayerRemoveHandled,
-    SessionConflict,
     TracksLayerRemoved,
     VideoContextChanged,
-    VideoLayerAvailability,
     event_bus,
 )
-from ...napari_compat import install_add_wrapper
 from ...napari_compat.window import keep_keys_on_canvas
 from ...utils.debug import log_timing
 from ...utils.qt_timers import OwnedTimersMixin
-from .display_settings import PointsDisplaySource, apply_points_display_role
-from .merge import PlaceholderConfigAction, PlaceholderConfigDecisionProvider
+from . import classify
+from .catalog import LayerCatalog
+from .display_settings import apply_points_display_role
+from .frame_remap import fit_layer_to_frames
+from .merge import (
+    PlaceholderConfigDecisionProvider,
+)
+from .points_runtime import (
+    PointsInsertResult,
+    attach_points_layer_runtime,
+    inserted_layer,
+    setup_points_layer,
+)
 from .registry import (
     ClearedRegistryEntry,
     ManagedPointsRuntime,
-    PointsLayerSetupRequest,
     PointsRuntimeResources,
     RegistryAuditReport,
     RuntimeRegistry,
 )
+from .session_image import SessionImage
 
 if TYPE_CHECKING:
     import napari
@@ -95,36 +54,20 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-LAYER_REMOVAL_DELAY_MS = 300
-
-
-class PointsInsertResult(str, Enum):
-    ADDED = "added"
-    CONFIG_PLACEHOLDER_MERGED = "config_placeholder_merged"
-    SKIPPED = "skipped"
-
 
 class LayerLifecycleManager(QObject, OwnedTimersMixin):
-    """Lifecycle wrapper around existing widget behavior.
+    """Follows the viewer's layers as they come and go, and keeps the plugin's state about them.
 
-    Goals
-    -----
-    - centralize viewer layer event entry points
-    - own the runtime registry for managed Points layers
-    - centralize layer liveness / store resolution
-    - keep current behavior by delegating back into widget-owned hooks
-
-    Non-goals (for now)
-    -------------------
-    - full reconciliation engine
-    - moving all logic out of the widget
-    - changing merge/remap policies
+    It decides which image layer is the session's (session_image.py), which Points layers
+    are managed keypoint layers (registered with their stores in ``registry``, wired by
+    points_runtime.py), merges a config placeholder into them (merge.py), and fits every
+    layer's frame numbers to the session's frames (frame_remap.py). Questions about layers
+    go to classify.py and catalog.py; the manager keeps those answers as methods for its
+    callers. What happened goes out on the viewer's bus: KeypointLayerAdded /
+    KeypointLayersMerged / KeypointLayerRemoved, TracksLayerRemoved, ImageLayerAdopted,
+    VideoLayerAvailability, VideoContextChanged, LabelProgressChanged,
+    ExistingLayersAdopted, LayerInsertHandled / LayerRemoveHandled, SessionConflict.
     """
-
-    # The manager publishes what happened on the viewer's event bus (events.types):
-    # KeypointLayerAdded / KeypointLayersMerged / KeypointLayerRemoved, TracksLayerRemoved,
-    # ImageLayerAdopted, VideoLayerAvailability, VideoContextChanged, LabelProgressChanged,
-    # ExistingLayersAdopted, LayerInsertHandled / LayerRemoveHandled, SessionConflict.
 
     def __init__(self, viewer: napari.Viewer, *, parent: QObject | None = None) -> None:
         super().__init__(parent=parent)
@@ -133,17 +76,47 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         self.bus = event_bus(viewer)
         self._layer_subscriptions: list[Any] = []
         self.registry: RuntimeRegistry[Any] = RuntimeRegistry()
+        self.catalog = LayerCatalog(viewer, self.registry)
         self._placeholder_config_decision_provider: PlaceholderConfigDecisionProvider | None = None
 
-        # Lifecycle-owned viewer/image context
-        self._active_dlc_image_layer_id: int | None = None
-        self._image_meta = ImageMetadata()
-        self._project_path: str | None = None
+        self.session = SessionImage(self)  # the session's image layer and its context
 
         self._attached = False
         self.viewer_keybinds_installed = False
 
         self._init_owned_timers()
+
+    # What a layer is (classify.py) and which layers there are (catalog.py)
+    is_multianimal = staticmethod(classify.is_multianimal)
+    is_config_placeholder_points_layer = staticmethod(classify.is_config_placeholder_points_layer)
+    is_machine_label_layer = staticmethod(classify.is_machine_label_layer)
+    is_tracking_result_layer = staticmethod(classify.is_tracking_result_layer)
+    points_display_role = staticmethod(classify.points_display_role)
+    validate_header = staticmethod(classify.has_keypoint_header)
+
+    def is_plottable_traj_layer(self, layer: Any) -> bool:
+        return self.catalog.is_plottable_traj_layer(layer)
+
+    def active_plottable_traj_layer(self) -> Points | None:
+        return self.catalog.active_plottable_traj_layer()
+
+    def suggest_plottable_traj_layer(self) -> Points | None:
+        return self.catalog.suggest_plottable_traj_layer()
+
+    def tracking_result_source_layer_name(self, layer: Any) -> str | None:
+        return self.catalog.tracking_result_source_layer_name(layer)
+
+    def is_mergeable_dlc_points_layer(self, layer: Any, *, require_managed: bool = False) -> bool:
+        return self.catalog.is_mergeable_dlc_points_layer(layer, require_managed=require_managed)
+
+    def iter_tracking_result_layers(self) -> Iterator[Points]:
+        return self.catalog.iter_tracking_result_layers()
+
+    def iter_mergeable_dlc_points_layers(self, *, prefer_managed: bool = True, managed_only: bool = False):
+        return self.catalog.iter_mergeable_dlc_points_layers(prefer_managed=prefer_managed, managed_only=managed_only)
+
+    def suggest_merge_target(self, source_layer: Points | None) -> Points | None:
+        return self.catalog.suggest_merge_target(source_layer)
 
     # ------------------------------------------------------------------ #
     # Centralized access API                                             #
@@ -197,38 +170,36 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
     @property
     def image_meta(self) -> ImageMetadata:
-        return self._image_meta
+        return self.session.meta
 
     @property
     def project_path(self) -> str | None:
-        return self._project_path
+        return self.session.project_path
 
     @project_path.setter
     def project_path(self, value: str | None) -> None:
-        self._project_path = value
+        self.session.project_path = value
 
     @property
     def image_root(self) -> str | None:
-        return self._image_meta.root
+        return self.session.meta.root
 
     @property
     def image_paths(self) -> list[str] | None:
-        return self._image_meta.paths
+        return self.session.meta.paths
 
     @property
     def image_name(self) -> str | None:
-        return self._image_meta.name
+        return self.session.meta.name
 
     def image_frames_changed(self, layer: Image) -> None:
-        """The session image layer lost or regained a frame: refresh the cached paths and shape."""
-        if self._active_dlc_image_layer_id != id(layer):
-            return
-        paths = frame_paths(layer)
-        try:
-            shape = tuple(layer.level_shapes[0])
-        except Exception:
-            shape = self._image_meta.shape
-        self._image_meta = self._image_meta.model_copy(update={"paths": list(paths) if paths else None, "shape": shape})
+        self.session.frames_changed(layer)
+
+    def is_dlc_session_image_layer(self, layer: Image) -> bool:
+        return self.session.is_session_image(layer)
+
+    def active_dlc_image_layer(self) -> Image | None:
+        return self.session.layer()
 
     # ------------------------------------------------------------------ #
     # Lifecycle wiring                                                   #
@@ -262,206 +233,9 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         """Schedule adoption of existing layers after the event loop starts."""
         self._schedule_once("initial_adopt", 0, self.adopt_existing_layers)
 
-    def _dlc_meta_for_layer(self, layer: Layer) -> dict | None:
-        return session_info(layer)
-
-    def is_dlc_session_image_layer(self, layer: Image) -> bool:
-        payload = self._dlc_meta_for_layer(layer)
-        if not payload:
-            return False
-
-        role = payload.get("session_role", None)
-        ctx = payload.get("project_context", None)
-
-        return role in {"image", "video"} and isinstance(ctx, dict) and bool(ctx)
-
-    def is_plottable_traj_layer(self, layer: Any) -> bool:
-        """
-        Return True if a Points layer should be offered to the trajectory plot.
-
-        Included
-        --------
-        - managed DLC points layers
-        - tracking-result points layers
-
-        Excluded
-        --------
-        - config placeholder layers
-        - generic/unmanaged non-tracking Points layers
-        - empty Points layers
-        """
-        if layer is None or not isinstance(layer, Points):
-            return False
-
-        if self.is_config_placeholder_points_layer(layer):
-            return False
-
-        try:
-            data = np.asarray(layer.data) if layer.data is not None else np.empty((0, 3))
-        except Exception:
-            return False
-
-        if data.ndim != 2 or len(data) == 0:
-            return False
-
-        if LayerLifecycleManager.is_tracking_result_layer(layer):
-            return True
-
-        return self.is_managed(layer) and self.validate_header(layer)
-
-    def iter_plottable_traj_layers(self) -> Iterator[Points]:
-        """
-        Iterate Points layers that are eligible for the trajectory plot.
-
-        Viewer order is preserved.
-        """
-        for layer in self.viewer.layers:
-            if isinstance(layer, Points) and self.is_plottable_traj_layer(layer):
-                yield layer
-
-    def active_plottable_traj_layer(self) -> Points | None:
-        """
-        Return the currently active plottable trajectory layer, without fallback.
-
-        Use this for selection-driven or removal-driven refreshes. During deletion,
-        napari may temporarily set active=None while the removed layer is still in
-        viewer.layers. Falling back to the first managed layer in that state can
-        resurrect a layer that is actively being removed.
-        """
-        active = getattr(self.viewer.layers.selection, "active", None)
-
-        if self.is_plottable_traj_layer(active) and active in self.viewer.layers:
-            return active
-
-        return None
-
-    def suggest_plottable_traj_layer(self) -> Points | None:
-        """
-        Suggest the best Points layer to display in the trajectory plot.
-
-        Priority
-        --------
-        1. currently active plottable layer
-        2. first managed non-tracking DLC points layer
-        3. first tracking-result layer
-        4. first remaining plottable layer in viewer order
-        """
-        active = getattr(self.viewer.layers.selection, "active", None)
-        if self.is_plottable_traj_layer(active):
-            return active
-
-        for layer, _store in self.iter_managed_points():
-            if self.is_plottable_traj_layer(layer) and not LayerLifecycleManager.is_tracking_result_layer(layer):
-                return layer
-
-        for layer in self.iter_tracking_result_layers():
-            if self.is_plottable_traj_layer(layer):
-                return layer
-
-        for layer in self.iter_plottable_traj_layers():
-            return layer
-
-        return None
-
-    def active_dlc_image_layer(self) -> Image | None:
-        if self._active_dlc_image_layer_id is None:
-            return None
-
-        for layer in self.viewer.layers:
-            if id(layer) == self._active_dlc_image_layer_id and isinstance(layer, Image):
-                return layer
-
-        return None
-
-    def can_accept_dlc_session_image(self, layer: Image) -> tuple[bool, str | None]:
-        active = self.active_dlc_image_layer()
-        if active is None:
-            return True, None
-        if active is layer:
-            return True, None
-        return (
-            False,
-            "A DLC project/video is already open.\n"
-            "The plugin will attempt to load annotations from the new project, "
-            "but will not load the video.\n\n"
-            "If you meant to load extra annotations for the current video, "
-            "please only load the corresponding h5 files.\n"
-            "If you meant to switch to a different project/video, "
-            "please save and clear the current layers before loading the new labeled data folder.",
-        )
-
-    def _reject_conflicting_dlc_image_layer(self, layer: Image, reason: str) -> None:
-        """Reject a conflicting DLC session image safely.
-
-        Do not remove synchronously inside the insert callback:
-        napari may still be finalizing list insertion / selection.
-        """
-
-        mine, open_ = role_of(layer), role_of(self.active_dlc_image_layer())
-        if mine is not None and open_ is not None and mine[0] == open_[0]:
-            # the same workspace video opened again: the video sessions take its layers out and say so
-            logger.debug("Same video opened again; its image layer %r is taken out", layer.name)
-        else:
-            self.viewer.status = reason
-            self.bus.publish(SessionConflict(reason=reason))
-
-        def _remove_later(ly=layer):
-            try:
-                if ly in self.viewer.layers:
-                    self.viewer.layers.remove(ly)
-            except Exception:
-                logger.debug(
-                    "Failed to remove conflicting DLC image layer %r",
-                    getattr(ly, "name", ly),
-                    exc_info=True,
-                )
-
-        self._single_shot_owned(0, _remove_later)
-
     # ------------------------------------------------------------------ #
     # Layer setup managers                                               #
     # ------------------------------------------------------------------ #
-
-    @staticmethod
-    def is_multianimal(layer) -> bool:
-        """A keypoint layer with named individuals (core/layer_record.py)."""
-        return isinstance(layer, Points) and record_of(layer).multi_animal
-
-    @staticmethod
-    def is_config_placeholder_points_layer(layer: Points) -> bool:
-        """Return True if this looks like the temporary config placeholder layer.
-
-        - must be a Points layer
-        - must carry a project hint
-        - must not already be tied to image/root/paths context
-        - must not contain actual point data
-        """
-        if layer is None or not isinstance(layer, Points):
-            return False
-        if record_of(layer).role is not LayerRole.SCHEMA:
-            return False
-
-        try:
-            data = np.asarray(layer.data) if layer.data is not None else np.empty((0, 3))
-        except Exception:
-            data = np.empty((0, 3))
-
-        return data.size == 0
-
-    @staticmethod
-    def is_machine_label_layer(layer: Any) -> bool:
-        """A workspace video's proposals layer: the model's markers (core/layer_record.py)."""
-        return isinstance(layer, Points) and record_of(layer).role is LayerRole.PROPOSALS
-
-    def points_display_role(self, layer: Any) -> PointsDisplaySource | None:
-        """Resolve the semantic display role for a Points layer, if any."""
-        if LayerLifecycleManager.is_tracking_result_layer(layer):
-            return PointsDisplaySource.TRACKING_RESULT
-
-        if LayerLifecycleManager.is_machine_label_layer(layer):
-            return PointsDisplaySource.MACHINE_LABELS
-
-        return None
 
     def apply_points_display_settings(
         self,
@@ -475,207 +249,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             return layer
 
         return apply_points_display_role(layer, role, source=source)
-
-    def validate_header(self, layer: Points) -> bool:
-        res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
-        if hasattr(res, "errors") or getattr(res, "header", None) is None:
-            logger.debug("Points layer %r failed DLC header validation: %s", getattr(layer, "name", layer), res)
-            return False
-        return True
-
-    def _update_image_meta_from_layer(self, layer: Image) -> bool:
-        """Update lifecycle-owned image metadata from an Image layer.
-
-        Returns
-        -------
-        bool
-            True if the authoritative image context changed, else False.
-        """
-        paths = frame_paths(layer)
-        try:
-            shape = layer.level_shapes[0]
-        except Exception:
-            shape = None
-
-        root = infer_image_root(
-            explicit_root=root_of(layer),
-            paths=paths,
-            source_path=layer_source_path(layer),
-        )
-
-        incoming = ImageMetadata(
-            paths=list(paths) if paths else None,
-            root=str(root) if root else None,
-            shape=tuple(shape) if shape is not None else None,
-            name=getattr(layer, "name", None),
-        )
-
-        base = self._image_meta
-        merged = base.model_copy(deep=True)
-        for field, value in incoming.model_dump().items():
-            if getattr(merged, field) in (None, "", []) and value not in (None, "", []):
-                setattr(merged, field, value)
-
-        changed = merged != self._image_meta
-        self._image_meta = merged
-        return changed
-
-    def _sync_points_layers_from_image_meta(self) -> None:
-        """Sync managed/all points metadata from lifecycle-owned image context."""
-        if self._image_meta is None:
-            return
-
-        for ly in list(self.viewer.layers):
-            if not isinstance(ly, Points):
-                continue
-
-            res = read_points_meta(ly, migrate_legacy=True, drop_controls=False, drop_header=False)
-            if hasattr(res, "errors"):
-                logger.warning(
-                    "Points metadata validation failed during sync for layer=%r: %s",
-                    getattr(ly, "name", ly),
-                    res,
-                )
-                continue
-
-            pts_model: PointsMetadata = res
-            synced = sync_points_from_image(self._image_meta, pts_model)
-
-            out = write_points_meta(
-                ly,
-                synced,
-                merge_policy=MergePolicy.MERGE_MISSING,
-                migrate_legacy=True,
-                validate=True,
-            )
-            if hasattr(out, "errors"):
-                logger.warning(
-                    "Failed to write synced points metadata for layer=%r: %s",
-                    getattr(ly, "name", ly),
-                    out,
-                )
-
-    def _cache_project_path_from_image_layer(self, layer: Image) -> None:
-        """Best-effort lifecycle-owned cache of project path from an image/video layer."""
-        project_path = resolve_project_path_from_image_layer(layer)
-        if project_path is None:
-            return
-
-        self._project_path = project_path
-        set_project(layer, self._project_path, keep_existing=True)
-        self.bus.publish(VideoContextChanged())
-
-    def _setup_image_layer(self, layer: Image, index: int | None = None, *, reorder: bool = True) -> None:
-        """Lifecycle-owned setup for an inserted/adopted Image layer."""
-        if not frame_paths(layer):
-            try:
-                if is_video(layer.name):
-                    self.bus.publish(VideoLayerAvailability(available=True))
-            except Exception:
-                pass
-
-        self._active_dlc_image_layer_id = id(layer)
-        context_changed = self._update_image_meta_from_layer(layer)
-
-        if not self._project_path:
-            self._cache_project_path_from_image_layer(layer)
-            if self._project_path is not None:
-                set_project(layer, self._project_path, keep_existing=True)
-
-        if context_changed:
-            self._sync_points_layers_from_image_meta()
-
-        self.bus.publish(VideoContextChanged())
-
-        logger.debug(
-            "Setup image layer=%r index=%s reorder=%s paths_count=%s root=%r context_changed=%s",
-            getattr(layer, "name", layer),
-            index,
-            reorder,
-            len(frame_paths(layer)),
-            root_of(layer),
-            context_changed,
-        )
-
-        # the widget keeps session images at the bottom; it moves only layers with a known position
-        self.bus.publish(ImageLayerAdopted(layer=layer, index=index if reorder else None))
-
-    def _wire_points_layer(self, layer: Points) -> KeypointStore | None:
-        """Lifecycle-owned wiring of a managed Points layer.
-
-        The manager owns registration and lifecycle sequencing.
-        Runtime/UI completion is delegated via points_layer_setup_requested.
-        """
-        if not self.validate_header(layer):
-            return None
-
-        existing = keypoints.store_of(layer)
-        if existing is not None:
-            self.register_managed_points_layer(layer, existing)
-
-            runtime = self.get_live_runtime(layer)
-            existing_resources = None
-            if runtime is not None:
-                existing_resources = runtime.resources.get("points_runtime", None)
-
-            req = PointsLayerSetupRequest(
-                layer=layer,
-                store=existing,
-                existing_resources=existing_resources,
-            )
-            self.bus.publish(KeypointLayerAdded(request=req))
-
-            runtime = self.get_live_runtime(layer)
-            if runtime is not None and req.runtime_resources is not None:
-                runtime.resources["points_runtime"] = req.runtime_resources
-
-            return existing
-
-        mig = migrate_points_layer_metadata(layer)
-        if hasattr(mig, "errors"):
-            logger.warning(
-                "Points metadata validation failed during wiring for layer=%r: %s",
-                getattr(layer, "name", layer),
-                mig,
-            )
-
-        store = keypoints.KeypointStore(self.viewer, layer)
-        self.register_managed_points_layer(layer, store)
-
-        keypoints.bind_store(layer, store)
-
-        if proj := project_of(layer):
-            self._project_path = proj
-
-        if not root_of(layer) and self._image_meta.root:
-            set_root(layer, self._image_meta.root)
-        if not frame_paths(layer) and self._image_meta.paths:
-            set_frame_paths(layer, self._image_meta.paths)
-
-        if root := root_of(layer):
-            update_save_history(root)
-
-        layer.text.visible = False
-        apply_bodypart_sizes(layer)
-        keep_bodypart_sizes(layer)
-
-        req = PointsLayerSetupRequest(layer=layer, store=store)
-        self.bus.publish(KeypointLayerAdded(request=req))
-
-        runtime = self.get_live_runtime(layer)
-        if runtime is not None and req.runtime_resources is not None:
-            runtime.resources["points_runtime"] = req.runtime_resources
-
-        logger.debug(
-            "Wire points layer=%r existing_store=%s project=%s root=%s len_paths=%s",
-            getattr(layer, "name", layer),
-            keypoints.store_of(layer) is not None,
-            project_of(layer),
-            root_of(layer),
-            len(frame_paths(layer)),
-        )
-
-        return store
 
     def _remove_layer_if_present(self, layer: Layer) -> None:
         if deferred_while_busy(self.viewer, lambda ly=layer: self._remove_layer_if_present(ly), what="layer removal"):
@@ -691,47 +264,9 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         except Exception:
             logger.debug("Failed to remove layer=%r", getattr(layer, "name", layer), exc_info=True)
 
-    def _setup_points_layer(
-        self,
-        layer: Points,
-        *,
-        allow_merge: bool = True,
-    ) -> PointsInsertResult:
-        """Lifecycle-owned setup for an inserted/adopted Points layer."""
-        if not self.validate_header(layer):
-            return PointsInsertResult.SKIPPED
-
-        if allow_merge:
-            action = self._maybe_merge_config_points_layer(layer)
-
-            if action is PlaceholderConfigAction.APPLY_TO_CURRENT:
-                logger.debug(
-                    "Applied config placeholder layer=%r to current managed layer(s)",
-                    getattr(layer, "name", layer),
-                )
-                return PointsInsertResult.CONFIG_PLACEHOLDER_MERGED
-
-            if action is PlaceholderConfigAction.CANCEL:
-                logger.debug(
-                    "Cancelled config placeholder handling for layer=%r",
-                    getattr(layer, "name", layer),
-                )
-                return PointsInsertResult.SKIPPED
-
-            # KEEP_AS_SEPARATE_LAYER means continue normal setup below.
-
-        store = self._wire_points_layer(layer)
-        if store is None:
-            return PointsInsertResult.SKIPPED
-
-        self.apply_points_display_settings(layer)
-        logger.debug(
-            "Setup points layer=%r allow_merge=%s metadata_keys=%s",
-            getattr(layer, "name", layer),
-            allow_merge,
-            metadata_keys(layer),
-        )
-        return PointsInsertResult.ADDED
+    def _setup_points_layer(self, layer: Points, *, allow_merge: bool = True) -> PointsInsertResult:
+        """Set up an inserted or adopted Points layer (points_runtime.setup_points_layer)."""
+        return setup_points_layer(self, layer, allow_merge=allow_merge)
 
     def _schedule_post_remove_refresh(self) -> None:
         """Coalesce repeated UI refreshes during layer removal bursts."""
@@ -743,540 +278,25 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             self.bus.publish(LabelProgressChanged())
 
     def _handle_removed_layer(self, layer: Any) -> None:
-        """Lifecycle-owned remove handling.
-
-        Transitional note:
-        ------------------
-        UI/menu cleanup still delegates to a widget-owned UI hook.
-        """
-        with log_timing(
-            logger,
-            f"_handle_removed_layer total layer={getattr(layer, 'name', layer)!r}",
-            threshold_ms=0.01,
-        ):
+        """A layer left the viewer: unregister it, or end the session image, and say so on the bus."""
+        with log_timing(logger, f"_handle_removed_layer layer={getattr(layer, 'name', layer)!r}", threshold_ms=0.01):
             if isinstance(layer, Points):
-                with log_timing(
-                    logger,
-                    f"unregister_managed_layer layer={getattr(layer, 'name', layer)!r}",
-                    threshold_ms=0.01,
-                ):
-                    store = self.unregister_managed_layer(layer)
-
-                if store is not None:
-                    # managed layers left; plain Points layers (tracking results, a config
-                    # placeholder, the user's own) do not keep the keypoint controls alive
-                    n_points_layer = self.managed_points_count()
-                    with log_timing(
-                        logger,
-                        f"points_layer_removed_requested layer={getattr(layer, 'name', layer)!r}",
-                        threshold_ms=0.01,
-                    ):
-                        self.bus.publish(KeypointLayerRemoved(layer=layer, remaining=n_points_layer))
-
+                # only managed layers count: tracking results, a placeholder or the user's own
+                # Points layers do not keep the keypoint controls alive
+                if self.unregister_managed_layer(layer) is not None:
+                    self.bus.publish(KeypointLayerRemoved(layer=layer, remaining=self.managed_points_count()))
             elif isinstance(layer, Image):
-                if self._active_dlc_image_layer_id == id(layer):
-                    self._active_dlc_image_layer_id = None
-                    self._image_meta = ImageMetadata()
-                    self._project_path = None
-
-                    if not frame_paths(layer):
-                        self.bus.publish(VideoLayerAvailability(available=False))
-                else:
-                    logger.debug(
-                        "Removed non-session or inactive image layer=%r; keeping current DLC session context.",
-                        getattr(layer, "name", layer),
-                    )
-
+                self.session.removed(layer)
             elif isinstance(layer, Tracks):
                 self.bus.publish(TracksLayerRemoved(layer=layer))
-
             self._schedule_post_remove_refresh()
 
     def _remap_frame_indices(self, layer: Any) -> None:
-        """Lifecycle-owned remap of non-Image layer time/frame indices."""
-        try:
-            new_paths = self._image_meta.paths
-            if not new_paths:
-                return
-
-            old_paths = frame_paths(layer)
-
-            try:
-                apply_image_context(layer, self._image_meta)
-            except Exception:
-                logger.debug(
-                    "Failed to sync non-path image metadata for layer=%r",
-                    getattr(layer, "name", str(layer)),
-                    exc_info=True,
-                )
-
-            if not old_paths:
-                logger.debug(
-                    "Skipping remap for layer=%r: no existing layer metadata paths.",
-                    getattr(layer, "name", str(layer)),
-                )
-                return
-
-            time_col = 1 if isinstance(layer, Tracks) else 0
-
-            if logger.isEnabledFor(logging.DEBUG):
-                arr_before = np.asarray(layer.data)
-                logger.debug(
-                    "Remap start layer=%r old_paths_len=%s new_paths_len=%s data_shape=%s frame_min=%s frame_max=%s",
-                    getattr(layer, "name", str(layer)),
-                    len(old_paths),
-                    len(new_paths or []),
-                    getattr(arr_before, "shape", None),
-                    int(np.nanmin(arr_before[:, time_col])) if arr_before.size else None,
-                    int(np.nanmax(arr_before[:, time_col])) if arr_before.size else None,
-                )
-
-            res = remap_layer_data_by_paths(
-                data=layer.data,
-                old_paths=old_paths,
-                new_paths=new_paths,
-                time_col=time_col,
-                policy=PathMatchPolicy.ORDERED_DEPTHS,
-            )
-
-            logger.debug(
-                "Remap result layer=%r changed=%s mapped_count=%s depth=%s message=%s warnings=%s",
-                getattr(layer, "name", str(layer)),
-                res.changed,
-                res.mapped_count,
-                res.depth_used,
-                res.message,
-                res.warnings,
-            )
-
-            if res.applied and res.data is not None:
-                with not_an_edit(layer):  # fitting the layer to the frames, not the user's edit
-                    layer.data = res.data
-
-            if res.accept_paths_update:
-                set_frame_paths(layer, list(new_paths))
-                if isinstance(layer, Points):
-                    mark_layer_presentation_changed(layer)
-
-            if res.depth_used is None:
-                logger.debug("Remap skipped for %s: %s", getattr(layer, "name", str(layer)), res.message)
-            else:
-                logger.debug(
-                    "Remap %s for %s (depth=%s, mapped=%s): %s",
-                    "applied" if res.changed else "accepted-noop",
-                    getattr(layer, "name", str(layer)),
-                    res.depth_used,
-                    res.mapped_count,
-                    res.message,
-                )
-
-        except Exception:
-            logger.exception("Failed to remap frame indices for layer %s", getattr(layer, "name", str(layer)))
-
-    def _maybe_merge_config_points_layer(self, layer: Points) -> PlaceholderConfigAction | None:
-        """Handle insertion of a temporary config placeholder layer.
-
-        Returns
-        -------
-        PlaceholderConfigAction | None
-            - APPLY_TO_CURRENT: current managed layer(s) were updated
-            - KEEP_AS_SEPARATE_LAYER: do not merge, continue normal setup for the new layer
-            - CANCEL: discard placeholder and do not update anything
-            - None: not applicable / not a placeholder
-        """
-        if not self.is_config_placeholder_points_layer(layer):
-            return None
-
-        managed = list(self.iter_managed_points())
-        if not managed:
-            return None
-
-        logger.debug(
-            "Maybe handle config placeholder layer=%r project=%r managed_layers=%d",
-            getattr(layer, "name", layer),
-            project_of(layer),
-            len(managed),
-        )
-
-        new_header = keypoint_schema(layer)
-        if new_header is None:
-            logger.debug(
-                "Skipping config placeholder handling for layer=%r: missing/invalid header",
-                getattr(layer, "name", layer),
-            )
-            return None
-
-        reference_layer, _reference_store = managed[0]
-        reference_header = keypoint_schema(reference_layer)
-        if reference_header is None:
-            logger.debug(
-                "Skipping config placeholder handling for layer=%r: reference managed layer has no valid header",
-                getattr(layer, "name", layer),
-            )
-            return None
-
-        headers_equal = reference_header.model_dump() == new_header.model_dump()
-        current_kpt_set = set(reference_header.bodyparts)
-        new_kpt_set = set(new_header.bodyparts)
-        diff = tuple(sorted(new_kpt_set.difference(current_kpt_set)))
-
-        if diff:
-            message = f"New keypoint{'s' if len(diff) > 1 else ''} {', '.join(diff)} found from config."
-        elif not headers_equal:
-            message = "Config keypoints differ from the current layer layout."
-        else:
-            message = ""
-
-        action = self._resolve_placeholder_config_action(
-            placeholder_layer=layer,
-            managed_layers=tuple(ly for ly, _ in managed if ly is not layer),
-            added_keypoints=diff,
-            headers_match=headers_equal,
-            message=message,
-        )
-
-        if action is PlaceholderConfigAction.KEEP_AS_SEPARATE_LAYER:
-            logger.debug(
-                "Keeping config placeholder layer=%r as separate layer",
-                getattr(layer, "name", layer),
-            )
-            return action
-
-        if action is PlaceholderConfigAction.CANCEL:
-            logger.debug(
-                "Cancelling placeholder config insertion for layer=%r",
-                getattr(layer, "name", layer),
-            )
-            self._single_shot_owned(
-                LAYER_REMOVAL_DELAY_MS,
-                lambda ly=layer: self._remove_layer_if_present(ly),
-            )
-            return action
-
-        # APPLY_TO_CURRENT
-        if diff:
-            self.viewer.status = message
-
-        affected_layers: list[Points] = []
-
-        # Merge header into all managed layers.
-        for managed_layer, store in managed:
-            pts = read_points_meta(
-                managed_layer,
-                migrate_legacy=True,
-                drop_controls=True,
-                drop_header=False,
-            )
-            if not hasattr(pts, "errors"):
-                updated = pts.model_copy(update={"header": new_header})
-                write_points_meta(
-                    managed_layer,
-                    updated,
-                    merge_policy=MergePolicy.MERGE,
-                    fields={"header"},
-                )
-            store.layer = managed_layer
-            affected_layers.append(managed_layer)
-
-        # Apply presentation metadata to existing managed layers.
-        config_style = marker_style(layer)
-        for managed_layer, store in managed:
-            current = marker_style(managed_layer)
-            set_marker_style(
-                managed_layer,
-                config_colormap=config_style.config_colormap or current.config_colormap,
-                face_color_cycles=config_style.face_color_cycles or current.face_color_cycles,
-                colormap_name=config_style.colormap_name or current.colormap_name,
-            )
-
-            mark_layer_presentation_changed(managed_layer)
-            store.layer = managed_layer
-
-        def _finalize_placeholder_apply(ly=layer, affected=tuple(affected_layers)):
-            self._remove_layer_if_present(ly)
-            self.bus.publish(KeypointLayersMerged(layers=tuple(affected)))
-            self.bus.publish(LabelProgressChanged())
-
-        self._single_shot_owned(LAYER_REMOVAL_DELAY_MS, _finalize_placeholder_apply)
-        return action
-
-    def _resolve_placeholder_config_action(
-        self,
-        *,
-        placeholder_layer: Any,
-        managed_layers: tuple[Any, ...],
-        added_keypoints: tuple[str, ...],
-        headers_match: bool,
-        message: str,
-    ) -> PlaceholderConfigAction:
-
-        def _default_action() -> PlaceholderConfigAction:
-            if headers_match:
-                return PlaceholderConfigAction.APPLY_TO_CURRENT
-            return PlaceholderConfigAction.KEEP_AS_SEPARATE_LAYER
-
-        provider = self._placeholder_config_decision_provider
-        if provider is None:
-            return _default_action()
-
-        try:
-            result = provider.resolve_placeholder_config_action(
-                placeholder_layer=placeholder_layer,
-                managed_layers=managed_layers,
-                added_keypoints=added_keypoints,
-                message=message,
-            )
-        except Exception:
-            mode = _default_action()
-            logger.debug(
-                "Placeholder config decision provider failed; defaulting to %s",
-                mode,
-                exc_info=True,
-            )
-            return mode
-
-        if not isinstance(result, PlaceholderConfigAction):
-            mode = _default_action()
-            logger.warning(
-                "Placeholder config decision provider returned invalid result %r; "
-                "expected PlaceholderConfigAction. Defaulting to %s",
-                result,
-                mode,
-            )
-            return mode
-
-        return result
-
-    def attach_points_layer_runtime(
-        self,
-        *,
-        layer: Points,
-        store: keypoints.KeypointStore,
-        controls: Any,
-        resolve_layer_by_id: Callable[[int], Points | None],
-        get_label_mode: Callable[[], Any],
-        schedule_recolor: Callable[[Points], None],
-        existing_resources: PointsRuntimeResources | None = None,
-        install_input: Callable[..., None] | None = None,
-        install_viewer_input: Callable[[Any], None] | None = None,
-    ) -> PointsRuntimeResources:
-        """Attach managed runtime behavior to a Points layer.
-
-        Responsibilities
-        ----------------
-        - bind lifecycle-backed layer resolution to the store
-        - bind label-mode getter to the store
-        - install paste patch
-        - install add wrapper
-        - add/connect query_next_frame event
-        - install points-layer keybindings and the mouse scheme, through ``install_input``
-          and ``install_viewer_input`` (``ui/layer_input.py``): the caller hands them in,
-          so this core module does not import the ui and config layers
-
-        This helper does NOT:
-        - register the runtime in the lifecycle registry
-        - own UI/menu setup
-        - decide merge/remap/save policy
-        """
-        resources = existing_resources or PointsRuntimeResources()
-
-        # Narrow lifecycle dependencies injected explicitly.
-        store.attach_layer_resolver(resolve_layer_by_id)
-        store.set_label_mode_getter(get_label_mode)
-
-        # Add layer to store
-        if not resources.add_wrapper_installed:
-            add_impl = MethodType(keypoints.KeypointStore.add, store)
-            install_add_wrapper(layer, add_impl=add_impl, schedule_recolor=schedule_recolor)
-            resources.add_wrapper_installed = True
-
-        # layer-specific navigation event
-        if not hasattr(layer.events, "query_next_frame"):
-            layer.events.add(query_next_frame=Event)
-            resources.query_next_frame_event_added = True
-
-        if not resources.query_next_frame_connected:
-            try:
-                layer.events.query_next_frame.connect(store._advance_step)
-                resources.query_next_frame_connected = True
-            except Exception:
-                pass
-
-        if not resources.keybindings_installed:
-            if install_input is not None:
-                install_input(layer, controls=controls, store=store, viewer=self.viewer)
-            install_edit_history(layer, viewer=self.viewer)
-            share_current_style(layer)
-            if install_viewer_input is not None and not self.viewer_keybinds_installed:
-                install_viewer_input(self.viewer)
-                self.viewer_keybinds_installed = True
-            resources.keybindings_installed = True
-
-        return resources
-
-    # ------------------------------------------------------------------ #
-    # Tracking-result layer support                                      #
-    # ------------------------------------------------------------------ #
-
-    def tracking_result_metadata(self, layer: Any) -> dict | None:
-        """Return tracking-result metadata payload for a Points layer, if present."""
-        if layer is None or not isinstance(layer, Points):
-            return None
-
-        return tracking_info(layer)
-
-    @staticmethod
-    def is_tracking_result_layer(layer: Any) -> bool:
-        """
-        Authoritative viewer/session-facing predicate for tracking-result layers.
-
-        Notes
-        -----
-        This delegates the raw metadata check to the tracking module but keeps
-        the semantic classification entry point centralized in the lifecycle manager.
-        """
-        return isinstance(layer, Points) and record_of(layer).role is LayerRole.TRACKING_RESULT
-
-    def tracking_result_source_layer_name(self, layer: Any) -> str | None:
-        """Return the recorded source DLC layer name for a tracking-result layer, if known."""
-        payload = self.tracking_result_metadata(layer)
-        if not payload:
-            return None
-
-        name = payload.get("source_layer_name", None)
-        if name is None:
-            return None
-
-        text = str(name).strip()
-        return text or None
-
-    def is_mergeable_dlc_points_layer(self, layer: Any, *, require_managed: bool = False) -> bool:
-        """
-        Return True if a Points layer is a valid target for tracking merges.
-
-        Rules
-        -----
-        - must be a Points layer
-        - must not be a temporary config placeholder
-        - regular DLC points layers must have a valid DLC header
-        - tracking-result layers are allowed as non-managed targets
-        - if require_managed=True, only managed regular DLC points layers qualify
-        """
-        if layer is None or not isinstance(layer, Points):
-            return False
-
-        if self.is_config_placeholder_points_layer(layer):
-            return False
-
-        try:
-            data = np.asarray(layer.data) if layer.data is not None else np.empty((0, 3))
-        except Exception:
-            return False
-
-        if data.ndim != 2 or len(data) == 0:
-            return False
-
-        # Tracking-result targets are allowed, but they are never "managed DLC"
-        # for the managed-only pass.
-        if LayerLifecycleManager.is_tracking_result_layer(layer):
-            return not require_managed
-
-        if not self.validate_header(layer):
-            return False
-
-        if require_managed and not self.is_managed(layer):
-            return False
-
-        return True
-
-    def iter_tracking_result_layers(self) -> Iterator[Points]:
-        """Iterate live tracking-result Points layers in current viewer order."""
-        for layer in self.viewer.layers:
-            if isinstance(layer, Points) and LayerLifecycleManager.is_tracking_result_layer(layer):
-                yield layer
-
-    def iter_mergeable_dlc_points_layers(
-        self,
-        *,
-        prefer_managed: bool = True,
-        managed_only: bool = False,
-    ) -> Iterator[Points]:
-        """
-        Iterate Points layers that are valid targets for tracking merges.
-
-        Notes
-        -----
-        This method keeps its historical name for compatibility, but may yield:
-        - regular DLC points layers
-        - tracking-result points layers
-
-        Ordering
-        --------
-        - if prefer_managed=True, managed regular DLC points layers are yielded first
-        - then remaining mergeable Points layers in viewer order
-        """
-
-        seen: set[int] = set()
-
-        if prefer_managed or managed_only:
-            for layer, _store in self.iter_managed_points():
-                if self.is_mergeable_dlc_points_layer(layer, require_managed=True):
-                    layer_id = id(layer)
-                    if layer_id not in seen:
-                        seen.add(layer_id)
-                        yield layer
-
-        if managed_only:
-            return
-
-        for layer in self.viewer.layers:
-            if not isinstance(layer, Points):
-                continue
-            if id(layer) in seen:
-                continue
-            if self.is_mergeable_dlc_points_layer(layer, require_managed=False):
-                seen.add(id(layer))
-                yield layer
-
-    def suggest_merge_target(self, source_layer: Points | None) -> Points | None:
-        """
-        Suggest the best default DLC merge target for a tracking-result layer.
-
-        Priority
-        --------
-        1. mergeable managed layer whose name matches tracking source_layer_name
-        2. any mergeable live layer whose name matches tracking source_layer_name
-        3. currently active mergeable DLC points layer
-        4. first mergeable managed DLC points layer
-        5. first mergeable live DLC points layer
-        """
-        if source_layer is None or not isinstance(source_layer, Points):
-            return None
-
-        preferred_name = self.tracking_result_source_layer_name(source_layer)
-
-        if preferred_name:
-            for layer in self.iter_mergeable_dlc_points_layers(prefer_managed=True, managed_only=True):
-                if layer is not source_layer and getattr(layer, "name", None) == preferred_name:
-                    return layer
-
-            for layer in self.iter_mergeable_dlc_points_layers(prefer_managed=False, managed_only=False):
-                if layer is not source_layer and getattr(layer, "name", None) == preferred_name:
-                    return layer
-
-        active = getattr(self.viewer.layers.selection, "active", None)
-        if active is not source_layer and self.is_mergeable_dlc_points_layer(active, require_managed=False):
-            return active
-
-        for layer in self.iter_mergeable_dlc_points_layers(prefer_managed=True, managed_only=True):
-            if layer is not source_layer:
-                return layer
-
-        for layer in self.iter_mergeable_dlc_points_layers(prefer_managed=False, managed_only=False):
-            if layer is not source_layer:
-                return layer
-
-        return None
+        fit_layer_to_frames(layer, self.session.meta)
+
+    def attach_points_layer_runtime(self, **kwargs: Any) -> PointsRuntimeResources:
+        """Attach a managed Points layer's runtime behaviour (points_runtime.py)."""
+        return attach_points_layer_runtime(self, **kwargs)
 
     # ------------------------------------------------------------------ #
     # Registry facade                                                    #
@@ -1342,7 +362,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         emit_insert_processed = True
 
         if isinstance(layer, Image):
-            should_remap = self._maybe_accept_and_setup_image_layer(
+            should_remap = self.session.accept(
                 layer,
                 getattr(event, "index", None),
             )
@@ -1352,7 +372,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             should_remap = outcome is PointsInsertResult.ADDED
             emit_insert_processed = outcome is PointsInsertResult.ADDED
             if outcome in (PointsInsertResult.ADDED, PointsInsertResult.CONFIG_PLACEHOLDER_MERGED):
-                should_remap = self._adopt_videos_now_in_a_project() or should_remap
+                should_remap = self.session.adopt_videos_now_in_a_project() or should_remap
 
             if outcome is PointsInsertResult.CONFIG_PLACEHOLDER_MERGED:
                 if should_remap:
@@ -1395,53 +415,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             self._handle_removed_layer(layer)
             self.bus.publish(LayerRemoveHandled(layer=layer))
 
-    def _maybe_accept_and_setup_image_layer(self, layer: Image, index: int | None) -> bool:
-        if not self.is_dlc_session_image_layer(layer):
-            logger.debug(
-                "Ignoring non-DLC image layer during lifecycle setup: %r",
-                getattr(layer, "name", layer),
-            )
-            return False
-
-        ok, reason = self.can_accept_dlc_session_image(layer)
-        if not ok:
-            self._reject_conflicting_dlc_image_layer(
-                layer,
-                reason or "Conflicting DLC project/video layer",
-            )
-            return False
-
-        self._setup_image_layer(layer, index, reorder=True)
-        return True
-
-    def _adopt_videos_now_in_a_project(self) -> bool:
-        """Bring a video opened before its project was known into the session.
-
-        A video opened with no config.yaml near it is a plain layer. When a keypoint
-        layer arrives later (its config.yaml opened, say, or the file created since),
-        the plugin's plain video layers are looked at again, and the first one that now
-        has a project becomes the session video. Nothing happens while there is one.
-        Returns whether a video joined.
-        """
-        if self.active_dlc_image_layer() is not None:
-            return False
-        for layer in list(self.viewer.layers):
-            if not isinstance(layer, Image) or self.is_dlc_session_image_layer(layer):
-                continue
-            if self._dlc_meta_for_layer(layer) is None:
-                continue  # not opened by the plugin's video reader
-            path = getattr(getattr(layer, "source", None), "path", None)
-            if not path or not is_video(str(path)):
-                continue
-            context = infer_dlc_project_from_video_path(path)
-            if context is None:
-                continue
-            set_session_info(layer, dlc_layer_meta(session_role="video", project_context=context))
-            if self._maybe_accept_and_setup_image_layer(layer, list(self.viewer.layers).index(layer)):
-                logger.info("Video %r joined the session of project %s", layer.name, context.project_root)
-                return True
-        return False
-
     def _adopt_layer(self, layer: Any, index: int) -> None:
         logger.debug(
             "Lifecycle manager adopt layer=%r type=%s index=%s",
@@ -1451,35 +424,14 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         )
 
         if isinstance(layer, Image):
-            self._maybe_accept_and_setup_image_layer(layer, index)
+            self.session.accept(layer, index)
         elif isinstance(layer, Points):
             if not self.registry.is_managed(layer):
                 self._setup_points_layer(layer, allow_merge=False)
-            self._adopt_videos_now_in_a_project()
+            self.session.adopt_videos_now_in_a_project()
 
         if not isinstance(layer, Image):
             self._remap_frame_indices(layer)
 
     def _resolve_inserted_layer(self, event: Any) -> Any | None:
-        # Best case: event carries the inserted value directly
-        layer = getattr(event, "value", None)
-        if layer is not None:
-            return layer
-
-        # Prefer explicit event index over “last item in source”
-        index = getattr(event, "index", None)
-        if isinstance(index, int):
-            try:
-                return self.viewer.layers[index]
-            except Exception:
-                pass
-
-        # Conservative fallback only
-        source = getattr(event, "source", None)
-        try:
-            if source:
-                return source[-1]
-        except Exception:
-            pass
-
-        return None
+        return inserted_layer(self.viewer, event)

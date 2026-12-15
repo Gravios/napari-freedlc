@@ -27,6 +27,20 @@ A few imports still sit inside functions because their two modules import each o
 `events.bus` and `events.adapter`, `core.workspace_config` and its neighbours);
 `widget_factory` imports the widgets lazily on purpose.
 
+## The layer lifecycle
+
+`core/layer_lifecycle/manager.py` follows the viewer's layers as they come and go. It
+routes the work to modules of its own package:
+
+| Module | Does |
+| --- | --- |
+| `session_image.py` | which image layer is the session's, and its frames, root and project |
+| `points_runtime.py` | setting up and wiring a managed keypoint layer (store, add wrapper, key bindings) |
+| `merge.py` | offering an opened config.yaml or project.toml to the open keypoint layers |
+| `frame_remap.py` | fitting a layer's frame numbers to the session's frames |
+| `classify.py`, `catalog.py` | what a layer is; which layers the trajectory plot and tracking merges can use |
+| `registry.py` | the managed layers and their stores |
+
 ## Layer metadata
 
 What a layer is and what the plugin knows about it live in the layer's `metadata` dict.

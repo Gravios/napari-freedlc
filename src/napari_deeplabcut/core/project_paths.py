@@ -442,7 +442,7 @@ def infer_dlc_project_from_video_path(
     be confidently associated with a DLC project context (typically via a nearby
     config.yaml). A video opened before its project's config.yaml joins the session
     when a keypoint layer of that project is opened (see the lifecycle manager's
-    ``_adopt_videos_now_in_a_project``).
+    ``SessionImage.adopt_videos_now_in_a_project``).
 
     Returns
     -------
