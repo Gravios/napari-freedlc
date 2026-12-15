@@ -13,7 +13,7 @@ from napari.layers import Image, Points, Shapes, Tracks
 from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.core.keypoints import build_color_cycles
-from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel
+from napari_deeplabcut.core.models import DLCHeaderModel
 from napari_deeplabcut.events import (
     ActiveLayerChanged,
     LayerEdited,
@@ -124,21 +124,6 @@ def skeleton_edges(skeleton) -> list[list[str]]:
         if isinstance(edge, (list, tuple)) and len(edge) == 2:
             edges.append([str(edge[0]), str(edge[1])])
     return edges
-
-
-def is_machine_layer(layer) -> bool:
-    md = getattr(layer, "metadata", {}) or {}
-    io = md.get("io") or {}
-    k = io.get("kind")
-    # allow enum or string
-    if k is AnnotationKind.MACHINE:
-        return True
-    is_machine = str(k).lower() == "machine"
-    if is_machine:
-        logger.info(
-            "A literal 'machine' str was used for io.kind; please use AnnotationKind.MACHINE for better validation."
-        )
-    return is_machine
 
 
 # -----------------------------------------------

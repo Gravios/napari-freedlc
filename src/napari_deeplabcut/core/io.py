@@ -51,6 +51,7 @@ from napari_deeplabcut.config.supported_files import SUPPORTED_IMAGES, SUPPORTED
 from napari_deeplabcut.core.dataframes import (
     merge_multiple_scorers,
 )
+from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, stamp
 from napari_deeplabcut.core.layers import populate_keypoint_layer_properties
 from napari_deeplabcut.core.metadata import attach_source_and_io_to_layer_kwargs
 from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel
@@ -149,6 +150,10 @@ def read_config(configname: str) -> list[LayerData]:
     layer_props["metadata"]["project"] = str(Path(configname).parent)
     layer_props["metadata"]["config_colormap"] = str(config.get("colormap", DEFAULT_SINGLE_ANIMAL_CMAP))
     layer_props["metadata"]["dotsize"] = float(config["dotsize"])  # size of markers without their own
+    multi = any(str(i) != "" for i in header.individuals)
+    stamp(
+        layer_props["metadata"], LayerRecord(LayerRole.SCHEMA, project=str(Path(configname).parent), multi_animal=multi)
+    )
 
     conversion_tables = config.get("SuperAnimalConversionTables")
     if conversion_tables is not None:
@@ -742,5 +747,6 @@ def read_video(filename: str, *, dlc_meta: dict | None = None, chunk_size: int |
     }
     if dlc_meta is not None:
         params["metadata"]["dlc"] = dlc_meta
+    stamp(params["metadata"], LayerRecord(LayerRole.VIDEO))
 
     return [(movie, params, "image")]

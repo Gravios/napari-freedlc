@@ -36,13 +36,13 @@ import numpy as np
 from napari.layers import Image, Points
 
 from napari_deeplabcut.core.edit_history import not_an_edit
+from napari_deeplabcut.core.layer_record import LayerRole, record_of
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import per_point_styles, set_markers
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
     WorkspaceAnnotation,
-    find_workspace_annotation,
 )
 from napari_deeplabcut.core.workspace_contract import AnnotatorLock
 from napari_deeplabcut.events import unwrap
@@ -92,23 +92,19 @@ def _names(paths) -> list[str]:
     return [Path(str(p)).name for p in (paths or [])]
 
 
+_SESSION_ROLES = {LayerRole.FRAMES: IMAGE, LayerRole.LABELS: LABELS_FILE, LayerRole.PROPOSALS: PROPOSALS_FILE}
+
+
 def role_of(layer) -> tuple[WorkspaceAnnotation, str] | None:
-    """``(video, role)`` of a layer of a workspace video: its frames, labels or proposals."""
-    md = getattr(layer, "metadata", None) or {}
-    if isinstance(layer, Image):
-        root = md.get("root")
-        annotation = find_workspace_annotation(root) if root else None
-        if annotation is not None and Path(root).resolve() == annotation.frames_dir.resolve():
-            return annotation, IMAGE
+    """``(video, role)`` of a layer of a workspace video: its frames, labels or proposals (core/layer_record.py)."""
+    if not isinstance(layer, (Image, Points)):
         return None
-    if isinstance(layer, Points):
-        io = md.get("io") or {}
-        role = io.get("source_relpath_posix")
-        if role in (LABELS_FILE, PROPOSALS_FILE) and io.get("project_root"):
-            annotation = find_workspace_annotation(io["project_root"])
-            if annotation is not None:
-                return annotation, role
-    return None
+    record = record_of(layer)
+    role = _SESSION_ROLES.get(record.role)
+    if role is None or (role == IMAGE) != isinstance(layer, Image):
+        return None
+    annotation = record.workspace_annotation()
+    return (annotation, role) if annotation is not None else None
 
 
 class VideoSession:

@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 
 from napari_deeplabcut.core.io import points_layer_from_table, read_images
+from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, stamp
 from napari_deeplabcut.core.metadata import build_io_provenance_dict
 from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY, AnnotationKind, DLCProjectContext
 from napari_deeplabcut.core.project_paths import session_key_from_project_context
@@ -84,6 +85,11 @@ def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
         },
     )
 
+    for _data, props, _kind in images:
+        stamp(
+            props.setdefault("metadata", {}), LayerRecord(LayerRole.FRAMES, str(annotation.dir), str(annotation.root))
+        )
+
     missing = annotation.missing_frames()
     if missing:
         logger.warning(
@@ -135,4 +141,7 @@ def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: 
     name = f"{annotation.video_id} {'proposals' if machine else 'labels'}"
     data, props, layer_type = points_layer_from_table(wide, file=source, config=config, kind=kind, name=name)
     props["metadata"]["project"] = str(annotation.root)
+    role = LayerRole.PROPOSALS if machine else LayerRole.LABELS
+    multi = bool(config.get("multianimalproject"))
+    stamp(props["metadata"], LayerRecord(role, str(annotation.dir), str(annotation.root), multi_animal=multi))
     return data, props, layer_type

@@ -7,6 +7,7 @@ import pytest
 from napari.layers import Image, Points
 
 import napari_deeplabcut.ui.ui_dialogs.save as save_mod
+from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, stamp
 
 # ---------------------------------------------------------------------
 # Lightweight test doubles
@@ -41,13 +42,9 @@ class DummyViewer:
 class DummyLayerManager:
     def __init__(self):
         self._managed_points = ()
-        self.placeholders = set()
 
     def managed_points_layers(self):
         return tuple(self._managed_points)
-
-    def is_config_placeholder_points_layer(self, layer):
-        return id(layer) in self.placeholders
 
 
 class DummyTrailsController:
@@ -270,11 +267,11 @@ def warnings_shown(monkeypatch):
 def test_a_config_yaml_schema_layer_is_not_saved_and_says_how_to_open_a_video(
     workflow_factory, points_layer, warnings_shown
 ):
+    stamp(points_layer.metadata, LayerRecord(LayerRole.SCHEMA, project="/somewhere/dlc-project"))
+    points_layer.add(np.array([0, 1.0, 2.0]))  # a schema with points placed is still a schema
     viewer = DummyViewer([points_layer])
     viewer.layers.selection.select_only(points_layer)
-    lm = DummyLayerManager()
-    lm.placeholders.add(id(points_layer))
-    wf, viewer, _lm, _trails = workflow_factory(viewer=viewer, layer_manager=lm)
+    wf, viewer, _lm, _trails = workflow_factory(viewer=viewer)
 
     outcome = wf.save_layers(selected=True)
 

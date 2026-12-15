@@ -20,6 +20,7 @@ from napari.layers import Points
 from napari.utils.history import get_save_history
 from qtpy.QtWidgets import QFileDialog, QMessageBox
 
+from ...core.layer_record import LayerRole, record_of
 from ...core.workspace_config import WORKSPACE_SAVE_MESSAGE, workspace_project_root
 from ...core.workspace_save import (
     accept_proposals_layer,
@@ -133,12 +134,10 @@ class PointsLayerSaveWorkflow:
     # ------------------------------------------------------------------ #
 
     def _is_schema_layer(self, layer: Points) -> bool:
-        return self.layer_manager.is_config_placeholder_points_layer(layer) or (
-            workspace_project_root((layer.metadata or {}).get("project")) is not None
-        )
+        return record_of(layer).role is LayerRole.SCHEMA
 
     def _refuse_schema_layer(self, layer: Points) -> SaveOutcome:
-        root = workspace_project_root((layer.metadata or {}).get("project"))
+        root = workspace_project_root(record_of(layer).project)
         if root is not None:
             text = WORKSPACE_SAVE_MESSAGE.format(root=root)
         else:

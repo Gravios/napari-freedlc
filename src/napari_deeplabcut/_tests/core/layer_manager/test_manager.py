@@ -13,6 +13,7 @@ from napari_deeplabcut.core.layer_lifecycle.display_settings import (
     MACHINE_LABELS_POINTS_DISPLAY,
     PointsDisplaySource,
 )
+from napari_deeplabcut.core.layer_record import RECORD_KEY, LayerRecord, LayerRole
 from napari_deeplabcut.core.models import AnnotationKind
 from napari_deeplabcut.events import (
     ExistingLayersAdopted,
@@ -484,22 +485,16 @@ def test_manager_resolve_inserted_layer_prefers_value_then_index_then_source(qtb
 
 
 def make_machine_points(name="machine", *, nonempty: bool = False):
+    """A workspace video's proposals layer: the model's markers, as the reader stamps it."""
     layer = make_nonempty_points(name) if nonempty else make_points(name)
-    layer.metadata = {
-        "io": {
-            "kind": AnnotationKind.MACHINE,
-        }
-    }
+    layer.metadata = {RECORD_KEY: LayerRecord(LayerRole.PROPOSALS)}
     return layer
 
 
 def make_machine_points_serialized_kind(name="machine", *, nonempty: bool = False):
+    """The same, with the record as the dict a reader writes into the layer kwargs."""
     layer = make_nonempty_points(name) if nonempty else make_points(name)
-    layer.metadata = {
-        "io": {
-            "kind": "machine",
-        }
-    }
+    layer.metadata = {RECORD_KEY: LayerRecord(LayerRole.PROPOSALS).to_dict()}
     return layer
 
 
@@ -554,7 +549,7 @@ def test_manager_tracking_display_role_takes_precedence_over_machine_kind(qtbot)
     manager = LayerLifecycleManager(viewer=viewer)
 
     layer = make_tracking_points()
-    layer.metadata["io"] = {"kind": AnnotationKind.MACHINE}
+    layer.metadata["io"] = {"kind": AnnotationKind.MACHINE}  # a source's leftover says nothing now
 
     assert LayerLifecycleManager.is_tracking_result_layer(layer) is True
     assert LayerLifecycleManager.is_machine_label_layer(layer) is False

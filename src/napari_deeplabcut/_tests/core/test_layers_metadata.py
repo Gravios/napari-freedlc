@@ -4,8 +4,7 @@ import numpy as np
 import pytest
 
 from napari_deeplabcut.core import keypoints
-from napari_deeplabcut.core.layers import is_machine_layer, populate_keypoint_layer_properties
-from napari_deeplabcut.core.models import AnnotationKind
+from napari_deeplabcut.core.layers import populate_keypoint_layer_properties
 
 
 class HeaderStub:
@@ -115,35 +114,6 @@ def test_default_likelihood_is_ones_of_len_labels(patch_color_cycles):
 
     assert np.all(md["properties"]["likelihood"] == np.ones(2))
     assert np.all(md["properties"]["valid"] == (np.ones(2) > 0.6))
-
-
-# -----------------------------------------------------------------------------
-# is_machine_layer
-# -----------------------------------------------------------------------------
-
-
-class LayerStub:
-    def __init__(self, metadata):
-        self.metadata = metadata
-
-
-def test_is_machine_layer_true_for_enum_kind(caplog):
-    layer = LayerStub(metadata={"io": {"kind": AnnotationKind.MACHINE}})
-    assert is_machine_layer(layer) is True
-    assert "literal 'machine' str" not in caplog.text
-
-
-@pytest.mark.parametrize("k", ["machine", "MACHINE", "Machine"])
-def test_is_machine_layer_true_for_string_kind_logs_info(caplog, k):
-    layer = LayerStub(metadata={"io": {"kind": k}})
-    assert is_machine_layer(layer) is True
-    assert "literal 'machine' str was used for io.kind" in caplog.text
-
-
-@pytest.mark.parametrize("metadata", [{}, {"io": {}}, {"io": {"kind": None}}, {"io": {"kind": AnnotationKind.GT}}])
-def test_is_machine_layer_false_for_missing_or_non_machine(metadata):
-    layer = LayerStub(metadata=metadata)
-    assert is_machine_layer(layer) is False
 
 
 def test_ids_as_pandas_series_single_animal_does_not_crash(patch_color_cycles):

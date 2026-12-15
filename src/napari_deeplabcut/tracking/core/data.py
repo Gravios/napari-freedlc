@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, record_of, stamp
 
 TRACKING_LAYER_METADATA_KEY = "ndlc_tracking"
 TRACKING_SCHEMA_VERSION = 1
@@ -172,6 +175,9 @@ def build_tracking_result_metadata(
     metadata around as much as possible.
     """
     md = deepcopy(source_metadata or {})
+    # the source's record says what the source is (its video's labels, say): a result is not that
+    source = record_of(SimpleNamespace(metadata=source_metadata or {}))
+    stamp(md, LayerRecord(LayerRole.TRACKING_RESULT, project=source.project, multi_animal=source.multi_animal))
     md[TRACKING_LAYER_METADATA_KEY] = {
         "schema_version": TRACKING_SCHEMA_VERSION,
         "kind": "cotracker-result",
@@ -183,6 +189,5 @@ def build_tracking_result_metadata(
 
 
 def is_tracking_result_points_layer(layer) -> bool:
-    md = getattr(layer, "metadata", {}) or {}
-    info = md.get(TRACKING_LAYER_METADATA_KEY)
-    return isinstance(info, dict) and info.get("kind") == "cotracker-result"
+    """Markers a tracker made (core/layer_record.py)."""
+    return record_of(layer).role is LayerRole.TRACKING_RESULT

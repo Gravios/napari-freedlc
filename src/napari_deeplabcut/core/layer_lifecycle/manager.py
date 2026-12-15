@@ -19,6 +19,7 @@ from ...core import keypoints
 from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
 from ...core.layer_changes import deferred_while_busy
+from ...core.layer_record import LayerRole, record_of
 from ...core.layer_versioning import mark_layer_presentation_changed
 from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes, share_current_style
 from ...core.metadata import (
@@ -29,7 +30,7 @@ from ...core.metadata import (
     sync_points_from_image,
     write_points_meta,
 )
-from ...core.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
+from ...core.models import DLCHeaderModel, ImageMetadata, PointsMetadata
 from ...core.project_paths import (
     PathMatchPolicy,
     dlc_layer_meta,
@@ -56,7 +57,7 @@ from ...events import (
 )
 from ...napari_compat import install_add_wrapper
 from ...napari_compat.window import keep_keys_on_canvas
-from ...tracking.core.data import TRACKING_LAYER_METADATA_KEY, is_tracking_result_points_layer
+from ...tracking.core.data import TRACKING_LAYER_METADATA_KEY
 from ...utils.debug import log_timing
 from ...utils.qt_timers import OwnedTimersMixin
 from .display_settings import PointsDisplaySource, apply_points_display_role
@@ -443,21 +444,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
     @staticmethod
     def is_multianimal(layer) -> bool:
-        """Return True if this layer looks like a multi-animal Points layer."""
-        if layer is None or not isinstance(layer, Points):
-            return False
-
-        md = layer.metadata or {}
-        hdr = LayerLifecycleManager.get_header_model_from_metadata(md)
-        if hdr is None:
-            return False
-
-        try:
-            inds = hdr.individuals
-            # return bool(inds and len(inds) > 0 and str(inds[0]) != "")
-            return any(str(ind) != "" for ind in inds)
-        except Exception:
-            return False
+        """A keypoint layer with named individuals (core/layer_record.py)."""
+        return isinstance(layer, Points) and record_of(layer).multi_animal
 
     @staticmethod
     def is_config_placeholder_points_layer(layer: Points) -> bool:
@@ -470,13 +458,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         """
         if layer is None or not isinstance(layer, Points):
             return False
-
-        md = layer.metadata or {}
-        if not md.get("project"):
-            return False
-
-        # Real labeled/prediction layers usually carry image/root/paths context.
-        if md.get("root") or md.get("paths"):
+        if record_of(layer).role is not LayerRole.SCHEMA:
             return False
 
         try:
@@ -488,43 +470,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
     @staticmethod
     def is_machine_label_layer(layer: Any) -> bool:
-        """Return True if this Points layer represents loaded machine labels.
-
-        The source of truth is IO provenance:
-            layer.metadata["io"]["kind"] == AnnotationKind.MACHINE
-
-        This is better than detecting from the layer name because users may
-        rename layers.
-        """
-        if layer is None or not isinstance(layer, Points):
-            return False
-
-        if LayerLifecycleManager.is_tracking_result_layer(layer):
-            return False
-
-        md = getattr(layer, "metadata", {}) or {}
-        if not isinstance(md, dict):
-            return False
-
-        io_payload = md.get("io", None)
-        if not isinstance(io_payload, dict):
-            return False
-
-        kind = io_payload.get("kind", None)
-
-        if kind is AnnotationKind.MACHINE:
-            return True
-
-        # Be tolerant if metadata has been serialized/deserialized.
-        try:
-            return AnnotationKind(kind) is AnnotationKind.MACHINE
-        except Exception:
-            pass
-
-        return str(kind).lower() in {
-            "machine",
-            "annotationkind.machine",
-        }
+        """A workspace video's proposals layer: the model's markers (core/layer_record.py)."""
+        return isinstance(layer, Points) and record_of(layer).role is LayerRole.PROPOSALS
 
     def points_display_role(self, layer: Any) -> PointsDisplaySource | None:
         """Resolve the semantic display role for a Points layer, if any."""
@@ -1255,7 +1202,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         This delegates the raw metadata check to the tracking module but keeps
         the semantic classification entry point centralized in the lifecycle manager.
         """
-        return bool(isinstance(layer, Points) and is_tracking_result_points_layer(layer))
+        return isinstance(layer, Points) and record_of(layer).role is LayerRole.TRACKING_RESULT
 
     def tracking_result_source_layer_name(self, layer: Any) -> str | None:
         """Return the recorded source DLC layer name for a tracking-result layer, if known."""

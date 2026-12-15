@@ -22,6 +22,7 @@ import napari_deeplabcut.core.io as io
 from napari_deeplabcut.config.settings import DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CMAP, DEFAULT_SINGLE_ANIMAL_CMAP
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.keypoints import build_color_cycles
+from napari_deeplabcut.core.layer_record import record_of
 from napari_deeplabcut.core.models import DLCHeaderModel
 from napari_deeplabcut.core.project_paths import infer_dlc_project
 from napari_deeplabcut.events import (
@@ -170,15 +171,8 @@ class ColorSchemeResolver:
         self._config_header_cache: dict[str, DLCHeaderModel | None] = {}
 
     def is_multianimal(self, layer: Points) -> bool:
-        md = layer.metadata or {}
-        header = self._get_header_model(md)
-        if header is None:
-            return False
-        try:
-            inds = getattr(header, "individuals", None)
-            return bool(inds and len(inds) > 0 and str(inds[0]) != "")
-        except Exception:
-            return False
+        """A keypoint layer with named individuals (core/layer_record.py)."""
+        return record_of(layer).multi_animal
 
     def get_config_colormap(self, layer: Points) -> str:
         md = layer.metadata or {}

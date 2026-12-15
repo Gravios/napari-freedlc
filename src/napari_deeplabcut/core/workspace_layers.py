@@ -13,10 +13,13 @@ from pathlib import Path
 
 from napari.layers import Image, Points
 
+from napari_deeplabcut.core.layer_record import LayerRole, record_of
 from napari_deeplabcut.core.video_sessions import video_sessions
-from napari_deeplabcut.core.workspace_annotations import WorkspaceAnnotation, find_workspace_annotation
+from napari_deeplabcut.core.workspace_annotations import LABELS_FILE, PROPOSALS_FILE, WorkspaceAnnotation
 
 __all__ = ["frame_index", "image_layer_of", "points_layer_of", "workspace_annotation_of"]
+
+_TABLE_ROLES = {LABELS_FILE: LayerRole.LABELS, PROPOSALS_FILE: LayerRole.PROPOSALS}
 
 
 def workspace_annotation_of(layer, file_name: str, annotation: WorkspaceAnnotation | None = None):
@@ -26,10 +29,10 @@ def workspace_annotation_of(layer, file_name: str, annotation: WorkspaceAnnotati
     """
     if not isinstance(layer, Points):
         return None
-    io = (layer.metadata or {}).get("io") or {}
-    if io.get("source_relpath_posix") != file_name or not io.get("project_root"):
+    record = record_of(layer)
+    if _TABLE_ROLES.get(file_name) is not record.role:
         return None
-    found = find_workspace_annotation(io["project_root"])
+    found = record.workspace_annotation()
     if found is None or (annotation is not None and found != annotation):
         return None
     return found
@@ -59,11 +62,11 @@ def image_layer_of(viewer, annotation: WorkspaceAnnotation) -> Image | None:
     if sessions is not None:
         session = sessions.session(annotation)
         return session.image if session is not None else None
-    frames_dir = annotation.frames_dir.resolve()
     for layer in viewer.layers:
-        root = (layer.metadata or {}).get("root") if isinstance(layer, Image) else None
-        if root and Path(root).resolve() == frames_dir:
-            return layer
+        if isinstance(layer, Image):
+            record = record_of(layer)
+            if record.role is LayerRole.FRAMES and record.workspace_annotation() == annotation:
+                return layer
     return None
 
 

@@ -13,6 +13,7 @@ from napari.utils.colormaps import Colormap
 
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.layer_changes import deferred_while_busy
+from napari_deeplabcut.core.layer_record import record_of
 from napari_deeplabcut.core.layer_versioning import layer_change_generations
 from napari_deeplabcut.core.metadata import parse_points_metadata
 from napari_deeplabcut.core.models import TrailsDisplayConfig
@@ -67,17 +68,8 @@ def trails_geometry_signature(layer: Points) -> tuple:
 
 
 def is_multianimal_points_layer(layer: Points) -> bool:
-    props = getattr(layer, "properties", {}) or {}
-    ids = props.get("id")
-    if ids is None or len(ids) == 0:
-        return False
-
-    try:
-        first = ids[0]
-    except Exception:
-        return False
-
-    return isinstance(first, str) and first != ""
+    """A keypoint layer with named individuals (core/layer_record.py)."""
+    return record_of(layer).multi_animal
 
 
 def active_trails_color_property(
