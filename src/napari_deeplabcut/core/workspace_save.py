@@ -1,0 +1,131 @@
+"""Saving a FreeDLC workspace video's labels layer: from the layer straight to ``labels.parquet``.
+
+The layer's markers become long-form labels (image, individual, bodypart, x, y; original
+pixels, as the layer shows them) and :func:`~.workspace_annotations.write_labels` merges
+them with what changed on disk since napari read the file. No DeepLabCut table, h5 file
+or napari writer is involved.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from napari.layers import Points
+
+from napari_deeplabcut.core.models import ConflictEntry, OverwriteConflictReport
+from napari_deeplabcut.core.workspace_annotations import (
+    LABELS_FILE,
+    SINGLE_INDIVIDUAL,
+    WorkspaceAnnotation,
+    base_of,
+    read_labels_space,
+    read_long,
+    three_way_merge,
+    write_labels,
+    written_of,
+)
+from napari_deeplabcut.core.workspace_layers import workspace_annotation_of
+
+__all__ = ["labels_of_layer", "preview_labels_save", "save_labels_layer", "workspace_labels_annotation"]
+
+_COLUMNS = ["image", "individual", "bodypart", "x", "y"]
+_MAX_ENTRIES = 50  # frames listed in the confirmation; the rest are counted
+
+
+def workspace_labels_annotation(layer) -> WorkspaceAnnotation | None:
+    """The workspace video whose ``labels.parquet`` ``layer`` was read from, if it is one."""
+    return workspace_annotation_of(layer, LABELS_FILE)
+
+
+def labels_of_layer(layer: Points) -> pd.DataFrame:
+    """The layer's placed markers as long-form labels, one row per marker.
+
+    A marker's frame is named by the layer's ``paths`` metadata. When a frame holds a
+    marker twice (an individual's bodypart placed again), the last one counts, as the
+    DeepLabCut writer had it.
+    """
+    images = [Path(str(p)).name for p in (layer.metadata or {}).get("paths") or []]
+    data = np.asarray(layer.data, dtype=float)
+    if data.size == 0 or not images:
+        return pd.DataFrame(columns=_COLUMNS)
+    features = layer.features
+    frames = np.rint(data[:, 0]).astype(int)
+    known = (frames >= 0) & (frames < len(images))
+    individuals = features["id"].astype(str) if "id" in features else pd.Series([""] * len(data))
+    long = pd.DataFrame(
+        {
+            "image": [images[f] if ok else None for f, ok in zip(frames, known, strict=True)],
+            "individual": [i if i and i != "nan" else SINGLE_INDIVIDUAL for i in individuals],
+            "bodypart": features["label"].astype(str).to_numpy(),
+            "x": data[:, 2],
+            "y": data[:, 1],
+        }
+    )
+    long = long[known & long["x"].notna().to_numpy() & long["y"].notna().to_numpy()]
+    long = long.drop_duplicates(subset=["image", "individual", "bodypart"], keep="last")
+    return long.reset_index(drop=True)[_COLUMNS]
+
+
+def _merged(layer: Points, annotation: WorkspaceAnnotation):
+    """What saving ``layer`` writes, and the file as it is now (both long, original pixels)."""
+    mine = labels_of_layer(layer)
+    if not annotation.labels.is_file():
+        return mine, pd.DataFrame(columns=_COLUMNS)
+    disk = read_long(annotation.labels, space=read_labels_space(annotation))
+    base = base_of(annotation)
+    if base is None:
+        return mine, disk
+    merged, _ = three_way_merge(base, disk, mine, written=written_of(annotation))
+    return merged, disk
+
+
+def _cells(long: pd.DataFrame) -> dict[tuple[str, str, str], tuple[float, float]]:
+    placed = long[long["x"].notna() & long["y"].notna()]
+    return {
+        (str(r.image), str(r.individual), str(r.bodypart)): (float(r.x), float(r.y))
+        for r in placed.itertuples(index=False)
+    }
+
+
+def preview_labels_save(layer: Points, annotation: WorkspaceAnnotation) -> OverwriteConflictReport | None:
+    """What a save of ``layer`` changes of the markers already in ``labels.parquet``.
+
+    Only napari's own edits count: markers FreeDLC added on disk meanwhile are kept by
+    the save (:func:`~.workspace_annotations.three_way_merge`). ``None`` when the save
+    moves or deletes nothing that is on disk.
+    """
+    merged, disk = _merged(layer, annotation)
+    before, after = _cells(disk), _cells(merged)
+    moved: dict[str, list[str]] = defaultdict(list)
+    deleted: dict[str, list[str]] = defaultdict(list)
+    multi = any(individual != SINGLE_INDIVIDUAL for _image, individual, _bp in before)
+    for (image, individual, bodypart), xy in sorted(before.items()):
+        name = f"{individual}/{bodypart}" if multi else bodypart
+        if (image, individual, bodypart) not in after:
+            deleted[image].append(name)
+        elif not np.allclose(after[(image, individual, bodypart)], xy, equal_nan=True):
+            moved[image].append(name)
+    frames = sorted(set(moved) | set(deleted))
+    if not frames:
+        return None
+    entries = tuple(
+        ConflictEntry(frame_label=image, keypoints=tuple(moved[image]), deleted_keypoints=tuple(deleted[image]))
+        for image in frames[:_MAX_ENTRIES]
+    )
+    return OverwriteConflictReport(
+        n_overwrites=sum(len(v) for v in moved.values()),
+        n_deletions=sum(len(v) for v in deleted.values()),
+        n_frames=len(frames),
+        entries=entries,
+        truncated_entries=max(0, len(frames) - _MAX_ENTRIES),
+        layer_name=layer.name,
+        destination_path=str(annotation.labels),
+    )
+
+
+def save_labels_layer(layer: Points, annotation: WorkspaceAnnotation) -> list[Path]:
+    """Write ``layer``'s labels into ``annotation``'s ``labels.parquet`` (merged; see the module)."""
+    return write_labels(annotation, labels_of_layer(layer))

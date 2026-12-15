@@ -50,6 +50,7 @@ from ...core.sidecar import get_default_scorer, set_default_scorer
 from ...core.trails import safe_folder_anchor_from_points_layer
 from ...core.workspace_annotations import is_workspace_table
 from ...core.workspace_config import WORKSPACE_SAVE_MESSAGE, workspace_project_root
+from ...core.workspace_save import preview_labels_save, save_labels_layer, workspace_labels_annotation
 from ..dialogs import (
     ProjectConfigPromptAction,
     load_scorer_from_config,
@@ -178,6 +179,9 @@ class PointsLayerSaveWorkflow:
 
         if len(selected_layers) == 1 and isinstance(selected_layers[0], Points):
             layer = selected_layers[0]
+            annotation = workspace_labels_annotation(layer)
+            if annotation is not None:
+                return self._save_workspace_labels(layer, annotation)
             if self._is_saveable_dlc_points_layer(layer):
                 return self._save_single_points_layer(layer)
 
@@ -227,6 +231,31 @@ class PointsLayerSaveWorkflow:
             ),
             QMessageBox.StandardButton.Ok,
         )
+
+    # ------------------------------------------------------------------ #
+    # A FreeDLC workspace video's labels                                 #
+    # ------------------------------------------------------------------ #
+
+    def _save_workspace_labels(self, layer: Points, annotation) -> SaveOutcome:
+        """Write the layer into its video's ``labels.parquet`` (core/workspace_save.py)."""
+        try:
+            report = preview_labels_save(layer, annotation)
+        except Exception as e:
+            self.logger.exception("Failed to prepare the save of %r", layer.name)
+            QMessageBox.warning(
+                self.parent,
+                "Cannot save keypoints",
+                f"Something went wrong while preparing this layer for saving:\n{e}",
+                QMessageBox.StandardButton.Ok,
+            )
+            return SaveOutcome(saved=False)
+        if report is not None and not maybe_confirm_overwrite(parent=self.parent, report=report):
+            self.logger.debug("Save cancelled.")
+            return SaveOutcome(saved=False)
+        written = save_labels_layer(layer, annotation)
+        self.logger.debug("Saved %r to %s", layer.name, written)
+        self._persist_folder_ui_state_for_layers([layer])
+        return SaveOutcome(saved=True, status_message="Data successfully saved")
 
     # ------------------------------------------------------------------ #
     # Single-layer points save                                           #

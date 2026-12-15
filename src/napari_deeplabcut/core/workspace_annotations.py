@@ -69,6 +69,7 @@ __all__ = [
     "prune_proposals",
     "remember_base",
     "base_of",
+    "written_of",
     "pop_save_notes",
     "three_way_merge",
 ]
@@ -424,7 +425,7 @@ def remember_base(ann: WorkspaceAnnotation, long, *, written=None) -> None:
     _written[key] = written[_LONG_COLUMNS].copy() if written is not None else None
 
 
-def _written_of(ann: WorkspaceAnnotation):
+def written_of(ann: WorkspaceAnnotation):
     return _written.get(str(ann.labels.resolve()))
 
 
@@ -508,7 +509,7 @@ def what_saving_writes(path: str | Path, wide, *, scorer: str | None = None):
     if base is None or Path(path).name != LABELS_FILE or not ann.labels.is_file():
         return wide
     disk = read_long(ann.labels, space=read_labels_space(ann))
-    merged, _ = three_way_merge(base, disk, wide_to_long(wide), written=_written_of(ann))
+    merged, _ = three_way_merge(base, disk, wide_to_long(wide), written=written_of(ann))
     cells = _cells(merged)
     images = [_image_name(k) for k in wide.index]
     names = list(wide.columns.names)
@@ -538,7 +539,7 @@ def write_labels(ann: WorkspaceAnnotation, long) -> list[Path]:
     if base is not None and ann.labels.is_file():
         disk = read_long(ann.labels, space=read_labels_space(ann))
         mine = long
-        long, (kept, conflicts) = three_way_merge(base, disk, mine, written=_written_of(ann))
+        long, (kept, conflicts) = three_way_merge(base, disk, mine, written=written_of(ann))
         if kept or conflicts:
             note = f"{ann.video_id}: kept {kept} marker(s) changed in labels.parquet since napari read it"
             if conflicts:
