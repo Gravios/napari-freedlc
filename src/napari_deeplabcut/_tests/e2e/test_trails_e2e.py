@@ -43,7 +43,7 @@ def _expected_cycle_colors_from_controls(controls, points_layer):
     prop = "id" if controls.color_mode == str(keypoints.ColorMode.INDIVIDUAL) else "label"
     vals = list(dict.fromkeys(map(str, points_layer.properties[prop])))
 
-    cycle = controls._resolved_cycle_for_layer(points_layer)
+    cycle = controls.coloring.resolved_cycle(points_layer)
     out = []
     for v in vals:
         c = np.asarray(cycle[v], dtype=float)
@@ -60,7 +60,7 @@ def _current_trails_cmap_colors(tracks_layer: Tracks):
 
 def test_trails_mode_switch_does_not_fallback_to_track_id(viewer, tmp_path):
     points = _open_multianimal_points(viewer, tmp_path, n_animals=3, n_kpts=2, n_frames=4)
-    controls = KeypointControls.get_layer_controls(points)
+    controls = KeypointControls.get_existing(viewer)
     assert controls is not None
 
     # Make the points layer active so trails source selection is deterministic
@@ -91,7 +91,7 @@ def test_trails_mode_switch_does_not_fallback_to_track_id(viewer, tmp_path):
 
 def test_trails_repeated_mode_switch_keeps_expected_colormap(viewer, tmp_path):
     points = _open_multianimal_points(viewer, tmp_path, n_animals=3, n_kpts=2, n_frames=4)
-    controls = KeypointControls.get_layer_controls(points)
+    controls = KeypointControls.get_existing(viewer)
     assert controls is not None
 
     viewer.layers.selection.active = points
@@ -135,7 +135,7 @@ def test_trails_repeated_mode_switch_keeps_expected_colormap(viewer, tmp_path):
 
 def test_trails_individual_mode_three_animals_have_three_distinct_mapped_colors(viewer, tmp_path):
     points = _open_multianimal_points(viewer, tmp_path, n_animals=3, n_kpts=1, n_frames=4)
-    controls = KeypointControls.get_layer_controls(points)
+    controls = KeypointControls.get_existing(viewer)
     assert controls is not None
 
     viewer.layers.selection.active = points

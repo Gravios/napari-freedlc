@@ -142,3 +142,23 @@ def test_ids_as_pandas_series_multi_animal_uses_id(patch_color_cycles):
     md = populate_keypoint_layer_properties(header, labels=["bp1"], ids=pd.Series(["animal1"], name="individuals"))
     assert md["face_color"] == "id"
     assert md["text"] == "{id}–{label}"
+
+
+def test_recolor_goes_through_the_layers_coloring_hook():
+    """core never calls into the widget: the colouring is a hook bound to the layer."""
+    from napari.layers import Points
+
+    from napari_deeplabcut.core import keypoints
+    from napari_deeplabcut.core.layers import recolor_by_bodypart
+
+    layer = Points(np.array([[0, 1.0, 1.0]]), properties={"label": ["nose"]})
+    seen = []
+
+    def apply(ly):
+        seen.append(ly)
+        ly.face_color_mode = "cycle"
+
+    keypoints.bind_coloring(layer, apply)
+    assert keypoints.coloring_of(layer) is apply
+    recolor_by_bodypart(layer)
+    assert seen == [layer]

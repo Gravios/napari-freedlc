@@ -121,7 +121,7 @@ def test_importing_keys_for_unknown_commands_says_so(dialog, input_prefs, monkey
 def test_keypoint_controls_open_the_dialog(keypoint_controls, qtbot, monkeypatch):
     opened = []
     monkeypatch.setattr(InputPreferencesDialog, "show", lambda self: opened.append(self))
-    keypoint_controls.customize_shortcuts_btn.click()
+    keypoint_controls.help.customize_shortcuts_btn.click()
     assert opened and isinstance(opened[0], InputPreferencesDialog)
 
 

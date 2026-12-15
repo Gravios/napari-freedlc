@@ -21,9 +21,9 @@ from napari_deeplabcut.core.models import KeypointSchema
 logger = logging.getLogger(__name__)
 
 
-#: each keypoint layer's store and controls (kept beside the layer, not on it)
+#: each keypoint layer's store and colouring (kept beside the layer, not on it)
 _stores: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
-_controls: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+_coloring: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()  # layer -> how its markers are coloured
 
 
 def _real(layer):
@@ -45,15 +45,15 @@ def store_of(layer):
         return None
 
 
-def bind_controls(layer, controls) -> None:
-    """Make ``controls`` (the Keypoint controls widget) the one ``layer`` belongs to."""
-    _controls[_real(layer)] = controls
+def bind_coloring(layer, apply) -> None:
+    """Say how ``layer``'s markers are coloured: ``apply(layer)`` (ui/points_coloring.py)."""
+    _coloring[_real(layer)] = apply
 
 
-def controls_of(layer):
-    """The Keypoint controls widget a keypoint layer belongs to, or None."""
+def coloring_of(layer):
+    """How a keypoint layer's markers are coloured (a callable taking the layer), or None."""
     try:
-        return _controls.get(_real(layer))
+        return _coloring.get(_real(layer))
     except TypeError:
         return None
 

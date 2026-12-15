@@ -18,7 +18,7 @@ from napari_deeplabcut.core.io import populate_keypoint_layer_properties
 from napari_deeplabcut.core.layer_record import RECORD_KEY
 from napari_deeplabcut.napari_compat.window import qt_viewer
 from napari_deeplabcut.ui.color_scheme_display import ColorSchemeDisplay
-from napari_deeplabcut.ui.dialogs import ShortcutRow
+from napari_deeplabcut.ui.dialogs import ShortcutRow, Shortcuts
 from napari_deeplabcut.ui.labels_and_dropdown import KeypointsDropdownMenu, LabelPair
 from napari_deeplabcut.ui.plots.trajectory import TrajectoryMatplotlibCanvas
 
@@ -276,7 +276,7 @@ def _no_autodock(monkeypatch):
 def test_ensure_mpl_canvas_docked_already_docked(keypoint_controls, qtbot, monkeypatch):
     """If already docked, it must be a no-op: do not call add_dock_widget again."""
     controls = keypoint_controls
-    controls._mpl_docked = True  # simulate already docked
+    controls.trajectory.docked = True  # simulate already docked
 
     called = {"count": 0}
 
@@ -286,9 +286,9 @@ def test_ensure_mpl_canvas_docked_already_docked(keypoint_controls, qtbot, monke
     # Ensure it wouldn't try to dock again
     monkeypatch.setattr(controls.viewer.window, "add_dock_widget", fake_add_dock_widget)
 
-    controls._ensure_traj_canvas_docked()
+    controls.trajectory.ensure_docked()
     assert called["count"] == 0, "add_dock_widget should not be called when already docked"
-    assert controls._mpl_docked is True  # stays docked
+    assert controls.trajectory.docked is True  # stays docked
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -298,13 +298,13 @@ def test_ensure_mpl_canvas_docked_missing_window(keypoint_controls, qtbot):
     qtbot.add_widget(controls)
 
     # Swap the viewer for a minimal stub object with *no* 'window' attribute
-    controls.viewer = types.SimpleNamespace()  # no 'window'
+    controls.trajectory.viewer = types.SimpleNamespace()  # no 'window'
 
-    controls._mpl_docked = False
-    controls._ensure_traj_canvas_docked()
+    controls.trajectory.docked = False
+    controls.trajectory.ensure_docked()
 
     # Nothing should change; crucially, no exceptions should be raised
-    assert controls._mpl_docked is False
+    assert controls.trajectory.docked is False
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -322,7 +322,7 @@ def test_trajectory_loader_ignores_invalid_properties(viewer, keypoint_controls,
 
     layer = viewer.add_points(np.array([[0.0, 10.0, 20.0]]), **md)
     assert layer is not None
-    assert keypoint_controls._traj_mpl_canvas.df is None  # loader should have bailed out safely
+    assert keypoint_controls.trajectory.canvas.df is None  # loader should have bailed out safely
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -338,13 +338,13 @@ def test_ensure_traj_canvas_docked_missing_qt_window(keypoint_controls, qtbot):
         def add_dock_widget(self, *args, **kwargs):
             raise AssertionError("add_dock_widget should not be called when _qt_window is None")
 
-    controls.viewer = types.SimpleNamespace(window=DummyWindow())
+    controls.trajectory.viewer = types.SimpleNamespace(window=DummyWindow())
 
-    controls._mpl_docked = False
-    controls._ensure_traj_canvas_docked()
+    controls.trajectory.docked = False
+    controls.trajectory.ensure_docked()
 
     # Still undocked, no crash
-    assert controls._mpl_docked is False
+    assert controls.trajectory.docked is False
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -360,15 +360,15 @@ def test_ensure_mpl_canvas_docked_exception_during_docking(keypoint_controls, qt
         def add_dock_widget(self, *args, **kwargs):
             raise RuntimeError("boom")
 
-    controls.viewer = types.SimpleNamespace(window=DummyWindow())
+    controls.trajectory.viewer = types.SimpleNamespace(window=DummyWindow())
 
-    controls._mpl_docked = False
+    controls.trajectory.docked = False
 
     # Should not raise
-    controls._ensure_traj_canvas_docked()
+    controls.trajectory.ensure_docked()
 
     # Docking failed → remains undocked
-    assert controls._mpl_docked is False
+    assert controls.trajectory.docked is False
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -378,7 +378,7 @@ def test_display_shortcuts_dialog(keypoint_controls, qtbot):
     qtbot.add_widget(controls)
 
     # Create the dialog directly
-    dlg = _widgets.Shortcuts(controls)
+    dlg = Shortcuts(controls)
     qtbot.add_widget(dlg)
 
     # Show it non-modally
@@ -415,7 +415,7 @@ def test_widget_load_superkeypoints_diagram(keypoint_controls, viewer, qtbot, po
     n_layers_before = len(viewer.layers)
 
     # Act
-    keypoint_controls.load_superkeypoints_diagram()
+    keypoint_controls.superkeypoints.load_diagram()
 
     # Assert: one new image layer is added
     assert len(viewer.layers) == n_layers_before + 1
@@ -431,8 +431,8 @@ def test_widget_load_superkeypoints_diagram(keypoint_controls, viewer, qtbot, po
     assert np.allclose(layer.data[:, 1:], np.array([[1.0, 2.0], [3.0, 4.0]]))
 
     # Assert: UI updated
-    assert keypoint_controls._keypoint_mapping_button.text() == "Map keypoints"
-    assert keypoint_controls._keypoint_mapping_button.text() == "Map keypoints"
+    assert keypoint_controls.superkeypoints.button.text() == "Map keypoints"
+    assert keypoint_controls.superkeypoints.button.text() == "Map keypoints"
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -487,7 +487,7 @@ def test_widget_map_keypoints_writes_to_config(keypoint_controls, qtbot, points,
     monkeypatch.setattr(io, "write_config", _write_config)
 
     # Act
-    controls._map_keypoints("superanimal_quadruped")
+    controls.superkeypoints.map_keypoints("superanimal_quadruped")
 
     # Assert
     with open(config_path, encoding="utf-8") as fh:
@@ -543,13 +543,13 @@ def test_points_layer_with_tables_shows_superkeypoints_button(keypoint_controls,
     controls = keypoint_controls
     qtbot.add_widget(controls)
 
-    assert not controls._keypoint_mapping_button.isVisible()
+    assert not controls.superkeypoints.button.isVisible()
 
     points.metadata["tables"] = {"superanimal_quadruped": {"bp1": "nose", "bp2": "upper_jaw"}}
 
     controls.layer_manager._setup_points_layer(points, allow_merge=False)
 
-    assert not controls._keypoint_mapping_button.isHidden()
+    assert not controls.superkeypoints.button.isHidden()
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -561,9 +561,9 @@ def test_points_layer_with_tables_button_not_lost_on_merge_path(keypoint_control
 
     # First do a normal setup so the button becomes visible.
     controls.layer_manager._setup_points_layer(points, allow_merge=False)
-    assert not controls._keypoint_mapping_button.isHidden()
+    assert not controls.superkeypoints.button.isHidden()
 
     # Simulate manager-driven merge refresh on the already-managed layer.
     controls._on_points_layers_merged_requested((points,))
 
-    assert not controls._keypoint_mapping_button.isHidden()
+    assert not controls.superkeypoints.button.isHidden()

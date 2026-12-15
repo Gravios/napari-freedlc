@@ -175,3 +175,24 @@ class SkeletonOverlay:
             finally:
                 self._removing = False
         self._layer = None
+
+
+def skeleton_checkbox(overlay: SkeletonOverlay, parent=None):
+    """The "Show skeleton" checkbox: it shows and hides ``overlay``, and unticks itself when the
+    skeleton layer is deleted by hand."""
+    from qtpy.QtCore import QSignalBlocker
+    from qtpy.QtWidgets import QCheckBox
+
+    box = QCheckBox("Show skeleton", parent=parent)
+    box.setToolTip(
+        "Join the markers on the frame shown by the project's skeleton (its pairs of bodyparts), "
+        "so swapped markers show as crossed lines"
+    )
+    box.toggled.connect(overlay.set_shown)
+
+    def _deleted() -> None:
+        with QSignalBlocker(box):
+            box.setChecked(False)
+
+    overlay.on_hidden = _deleted
+    return box

@@ -8,6 +8,7 @@ from qtpy.QtWidgets import QMessageBox
 
 from napari_deeplabcut._tests.workspace_utils import open_labels_layer, workspace_from_wide
 from napari_deeplabcut.core import keypoints
+from napari_deeplabcut.ui.layer_status import STATUS_REFRESH_MS
 
 
 def _open(viewer, tmp_path_factory, df, name):
@@ -62,7 +63,7 @@ def test_an_edit_after_saving_is_unsaved_again(
     asked.clear()
     keypoint_controls.on_close(_CloseEvent())
     assert not asked
-    keypoint_controls.layer_manager.set_placeholder_config_decision_provider(keypoint_controls)
+    keypoint_controls.layer_manager.set_placeholder_config_decision_provider(keypoint_controls.config_merge_dialog)
 
 
 def test_a_cancelled_close_keeps_the_config_merge_question(
@@ -73,12 +74,12 @@ def test_a_cancelled_close_keeps_the_config_merge_question(
     manager = keypoint_controls.layer_manager
     _answer_close(monkeypatch, QMessageBox.StandardButton.No)
     keypoint_controls.on_close(_CloseEvent())
-    assert manager._placeholder_config_decision_provider is keypoint_controls
+    assert manager._placeholder_config_decision_provider is keypoint_controls.config_merge_dialog
 
     _answer_close(monkeypatch, QMessageBox.StandardButton.Yes)
     keypoint_controls.on_close(_CloseEvent())
     assert manager._placeholder_config_decision_provider is None  # closing for real tears down
-    manager.set_placeholder_config_decision_provider(keypoint_controls)
+    manager.set_placeholder_config_decision_provider(keypoint_controls.config_merge_dialog)
 
 
 def test_opening_a_layer_keeps_the_current_frame(viewer, keypoint_controls, qtbot, tmp_path_factory, fake_keypoints):
@@ -169,17 +170,17 @@ def test_an_edit_refreshes_the_status_panel_once_for_the_active_layer_only(
     a = _open(viewer, tmp_path_factory, fake_keypoints.iloc[:0], "a")
     b = _open(viewer, tmp_path_factory, fake_keypoints, "b")
     viewer.layers.selection.active = a
-    qtbot.wait(controls.STATUS_REFRESH_MS * 3)
+    qtbot.wait(STATUS_REFRESH_MS * 3)
     refreshes = []
-    monkeypatch.setattr(controls, "_refresh_layer_status_panel", lambda: refreshes.append(1))
+    monkeypatch.setattr(controls.layer_status, "refresh", lambda: refreshes.append(1))
 
     a.add(np.array([0, 1.0, 1.0]))  # data + properties + size events
-    qtbot.wait(controls.STATUS_REFRESH_MS * 3)
+    qtbot.wait(STATUS_REFRESH_MS * 3)
     assert len(refreshes) == 1
 
     refreshes.clear()
     b.data = b.data + 1.0  # an edit to a layer not shown
-    qtbot.wait(controls.STATUS_REFRESH_MS * 3)
+    qtbot.wait(STATUS_REFRESH_MS * 3)
     assert refreshes == []
 
 

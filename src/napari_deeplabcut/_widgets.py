@@ -20,17 +20,13 @@ from __future__ import annotations
 
 import logging
 import weakref
-from copy import deepcopy
 from datetime import datetime
 from functools import cached_property
-from pathlib import Path
 from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
-import numpy as np
 from napari.layers import Image, Points
 from qtpy.QtCore import QSettings, QSignalBlocker, Qt
-from qtpy.QtGui import QAction
 from qtpy.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -39,56 +35,30 @@ from qtpy.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
-    QPushButton,
     QRadioButton,
     QVBoxLayout,
 )
 
-from napari_deeplabcut.core.workspace_annotations import LABELS_FILE, PROPOSALS_FILE, pop_save_notes
-from napari_deeplabcut.core.workspace_layers import workspace_annotation_of
+from napari_deeplabcut.core.workspace_annotations import pop_save_notes
 
 from .config import settings
-from .config.keybinds import (
-    install_global_points_keybindings,
-)
-from .core import io, keypoints
-from .core.config_sync import (
-    load_point_size_from_config,
-    resolve_config_path_from_layer,
-    save_point_size_to_config,
-)
+from .core import keypoints
 from .core.edit_history import viewer_history
 from .core.layer_lifecycle import (
-    PlaceholderConfigAction,
     PointsLayerSetupRequest,
     get_or_create_layer_manager,
 )
-from .core.layer_record import conversion_tables, keypoint_schema, metadata_keys, record_of, set_marker_style
+from .core.layer_record import keypoint_schema, metadata_keys, set_marker_style
 from .core.layer_versioning import mark_layer_presentation_changed
-from .core.layers import (
-    PointsInteractionEvent,
-    PointsInteractionObserver,
-    compute_label_progress,
-    get_first_points_layer,
-    get_points_layer_with_tables,
-    get_uniform_point_size,
-    infer_folder_display_name,
-    set_uniform_point_size,
-)
-from .core.metadata import (
-    read_points_meta,
-)
 from .core.trails import TrailsController
 from .core.video_sessions import install_video_sessions
 from .events import (
-    DEFAULT_LAYER_KINDS,
     ActiveLayerChanged,
     FrameChanged,
     ImageLayerAdopted,
     KeypointLayerAdded,
     KeypointLayerRemoved,
     KeypointLayersMerged,
-    LabelProgressChanged,
     LayerEdited,
     SessionConflict,
     TracksLayerRemoved,
@@ -102,30 +72,28 @@ from .napari_compat import (
 from .napari_compat.window import main_window, qt_viewer
 from .ui.base_widget import ViewerSingletonWidget
 from .ui.color_scheme_display import ColorSchemePanel
-from .ui.debug_window import DebugTextWindow, make_issue_report_provider
-from .ui.dialogs import Shortcuts, Tutorial
-from .ui.edit_menu import install_edit_menu
+from .ui.config_merge_dialog import ConfigMergeDialog
 from .ui.errors import reports_errors
 from .ui.fdlc_panel import FdlcPanel
-from .ui.frame_reload import ACTION_TEXT as RELOAD_ACTION_TEXT
 from .ui.frame_reload import reload_video_frames
-from .ui.input_prefs_dialog import InputPreferencesDialog
+from .ui.help_actions import HelpActions
 from .ui.labels_and_dropdown import (
     DropdownMenu,
     KeypointsDropdownMenu,
 )
 from .ui.layer_input import install_layer_input, install_viewer_input
-from .ui.layer_stats import LayerStatusPanel
-from .ui.plots.trajectory import TrajectoryMatplotlibCanvas
-from .ui.skeleton_overlay import SkeletonOverlay
+from .ui.layer_status import STATUS_REFRESH_MS, LayerStatus
+from .ui.points_coloring import PointsColoring
+from .ui.skeleton_overlay import SkeletonOverlay, skeleton_checkbox
+from .ui.superkeypoints import SuperkeypointMapping
+from .ui.trajectory_dock import TrajectoryDock
 from .ui.ui_dialogs.save import PointsLayerSaveWorkflow
-from .utils.debug import get_debug_recorder, install_debug_recorder, log_timing
+from .utils.debug import install_debug_recorder, log_timing
 
 logger = logging.getLogger(__name__)
 
 
 #: the object name of File > Reload video frames (one per window)
-RELOAD_ACTION_NAME = "napari_freedlc_reload_frames"
 
 
 class KeypointControls(ViewerSingletonWidget):
@@ -143,12 +111,10 @@ class KeypointControls(ViewerSingletonWidget):
 
         # Layer lifecycle manager
         self.layer_manager = get_or_create_layer_manager(self.viewer)
-        self.layer_manager.set_placeholder_config_decision_provider(self)
+        self.config_merge_dialog = ConfigMergeDialog(parent=self)  # asks how to apply an opened config
+        self.layer_manager.set_placeholder_config_decision_provider(self.config_merge_dialog)
         self.bus = event_bus(self.viewer)
-        ## Debug ##
-        self._debug_recorder = install_debug_recorder()
-        self._debug_window = None
-        ###########
+        self._debug_recorder = install_debug_recorder()  # for Help > Generate napari-dlc log
         status_bar = main_window(self.viewer).statusBar()
         self.last_saved_label = QLabel("")
         self.last_saved_label.hide()
@@ -165,20 +131,19 @@ class KeypointControls(ViewerSingletonWidget):
         # for future-proofing
         def _close_event(event):
             self.on_close(event)
-            points_inter = getattr(self, "_points_interactions", None)
-            if points_inter is not None:
-                points_inter.close()
+            trajectory = getattr(self, "trajectory", None)
+            if trajectory is not None:
+                trajectory.close()
             # if accepted, call original
             if event.isAccepted():
                 orig_close_event(event)
 
         qt_win.closeEvent = _close_event
 
-        # Storage for extra image metadata that are relevant to other layers.
-        # These are updated anytime images are added to the Viewer
-        # and passed on to the other layers upon creation.
-        # Storage for layers requiring recoloring
-        self._recolor_pending = set()
+        # colours markers from the colour scheme panel's resolver (made below)
+        self.coloring = PointsColoring(
+            self.viewer, resolver=lambda: self._color_scheme_panel._resolver, schedule_once=self._schedule_once
+        )
 
         # Add some more controls
         self._layout = QVBoxLayout(self)
@@ -187,11 +152,11 @@ class KeypointControls(ViewerSingletonWidget):
 
         self._subscribe_to_events()
 
-        # form helper display
-        self._keypoint_mapping_button = None
-        self._load_superkeypoints_action = None
-        help_buttons = self._form_help_buttons()
-        self._layout.addLayout(help_buttons)
+        # help buttons and menu entries; the SuperAnimal keypoint mapping
+        self.help = HelpActions(self.viewer, parent=self)
+        self.superkeypoints = SuperkeypointMapping(self.viewer, recolor=lambda ly: self.coloring.apply(ly), parent=self)
+        self._layout.addLayout(self.help.buttons())
+        self._layout.addWidget(self.superkeypoints.button)
         # a FreeDLC workspace video: label the frame on screen with the project's model
         self.fdlc_panel = FdlcPanel(self.viewer, parent=self)
         self._layout.addWidget(self.fdlc_panel)
@@ -214,48 +179,33 @@ class KeypointControls(ViewerSingletonWidget):
             self.viewer,
             managed_points_layers_getter=self.layer_manager.managed_points_layers,
             color_mode_getter=lambda: self.color_mode,
-            resolved_cycle_getter=self._resolved_cycle_for_layer,
+            resolved_cycle_getter=self.coloring.resolved_cycle,
         )
 
-        self._mpl_docked = False
-
-        self._traj_mpl_canvas = TrajectoryMatplotlibCanvas(
-            self.viewer,
-            layer_manager=self.layer_manager,
-            get_color_mode=lambda: self.color_mode,
+        # the trajectory plot, its checkbox, and its following of the points selection
+        self.trajectory = TrajectoryDock(
+            self.viewer, layer_manager=self.layer_manager, get_color_mode=lambda: self.color_mode, parent=self
         )
-        self._show_traj_plot_cb = QCheckBox("Show trajectories", parent=self)
-        self._show_traj_plot_cb.setToolTip("Toggle to see trajectories in a t-y plot outside of the main video viewer")
-        self._show_traj_plot_cb.stateChanged.connect(self._show_traj_canvas)
-        self._show_traj_plot_cb.setChecked(False)
-        self._show_traj_plot_cb.setEnabled(False)
         self._view_scheme_cb = QCheckBox("Show color scheme", parent=self)
         install_video_sessions(self.viewer)  # one owner per open workspace video (core/video_sessions.py)
         self._skeleton_overlay = SkeletonOverlay(self.viewer)
-        self._skeleton_cb = QCheckBox("Show skeleton", parent=self)
-        self._skeleton_cb.setToolTip(
-            "Join the markers on the frame shown by the project's skeleton (its pairs of bodyparts), "
-            "so swapped markers show as crossed lines"
-        )
-        self._skeleton_cb.toggled.connect(self._skeleton_overlay.set_shown)
-
-        def _skeleton_deleted() -> None:  # the skeleton layer was deleted by hand
-            with QSignalBlocker(self._skeleton_cb):
-                self._skeleton_cb.setChecked(False)
-
-        self._skeleton_overlay.on_hidden = _skeleton_deleted
+        self._skeleton_cb = skeleton_checkbox(self._skeleton_overlay, parent=self)
 
         grid.addWidget(self._confirm_overwrite_cb, 0, 0)
-        grid.addWidget(self._show_traj_plot_cb, 1, 0)
+        grid.addWidget(self.trajectory.checkbox, 1, 0)
         grid.addWidget(self._trail_cb, 2, 0)
         grid.addWidget(self._view_scheme_cb, 3, 0)
         grid.addWidget(self._skeleton_cb, 4, 0)
 
         # UX / status panel (folder, progress, point size)
-        self._layer_status_panel = LayerStatusPanel(self, viewer=self.viewer)
-        self._layer_status_panel.point_size_changed.connect(self._on_active_points_size_changed)
-        self._layer_status_panel.point_size_commit_requested.connect(self._commit_active_points_size_to_config)
-        self._layout.addWidget(self._layer_status_panel)
+        self.layer_status = LayerStatus(
+            self.viewer,
+            manager=self.layer_manager,
+            bus=self.bus,
+            set_workspace_dotsize=lambda root, size: self.fdlc_panel.set_dotsize(root, size),
+            parent=self,
+        )
+        self._layout.addWidget(self.layer_status.panel)
 
         self._layout.addLayout(grid)
 
@@ -283,14 +233,6 @@ class KeypointControls(ViewerSingletonWidget):
         self._view_scheme_cb.toggled.connect(self._show_color_scheme)
         self._show_color_scheme()
 
-        self._points_interactions = PointsInteractionObserver(
-            self.viewer,
-            self._on_points_interaction,
-            debounce_ms=0,
-            watch_content=False,
-        )
-        self._points_interactions.install()
-
         self._save_workflow = PointsLayerSaveWorkflow(
             parent=self,
             viewer=self.viewer,
@@ -316,7 +258,7 @@ class KeypointControls(ViewerSingletonWidget):
             elif "save all layers" in action_name:
                 self.viewer.window.file_menu.removeAction(action)
 
-        self._add_plugin_actions()
+        self.help.install_menus(reload_frames=self._reload_video_frames)
 
         # Hide some unused viewer buttons
         # NOTE (future) do we truly want to disable these ? Tracking util may need to create new points layers
@@ -327,31 +269,18 @@ class KeypointControls(ViewerSingletonWidget):
 
         # Slightly delay docking so it is shown underneath the KeypointsControls widget
         # NOTE we may want to switch to timers owned by the widget instead of fire-and-forget
-        self._schedule_once("startup_dock_canvas", 10, self.silently_dock_canvas)
+        self._schedule_once("startup_dock_canvas", 10, self.trajectory.silently_dock)
 
         # If layers already exist (user loaded data before opening this widget),
         # adopt them so keypoint controls take ownership immediately.
         self.layer_manager.schedule_initial_adoption()
 
         # Refresh layers stats widget
-        self._schedule_once("initial_layer_status_refresh", 0, self._refresh_layer_status_panel)
+        self._schedule_once("initial_layer_status_refresh", 0, self.layer_status.refresh)
 
     @cached_property
     def settings(self):
         return QSettings()
-
-    def _flush_recolor_pending(self) -> None:
-        pending = tuple(self._recolor_pending)
-        self._recolor_pending.clear()
-        for layer in pending:
-            try:
-                if layer not in self.viewer.layers:
-                    continue
-                self._apply_points_coloring_from_metadata(layer)
-            except RuntimeError:
-                logger.debug("Skipping recolor for deleted/tearing-down layer", exc_info=True)
-            except Exception:
-                logger.debug("Failed deferred recolor", exc_info=True)
 
     def cycle_through_label_modes(self, *args):
         self.label_mode = next(keypoints.LabelMode)
@@ -386,19 +315,14 @@ class KeypointControls(ViewerSingletonWidget):
 
         for layer in list(self.layer_manager.managed_points_layers()):
             if isinstance(layer, Points):
-                self._apply_points_coloring_from_metadata(layer)
+                self.coloring.apply(layer)
 
         for btn in self._color_mode_selector.buttons():
             if btn.text().lower() == str(mode).lower():
                 btn.setChecked(True)
                 break
 
-        traj_canvas = self._safe_get_traj_canvas()
-        if traj_canvas is not None:
-            try:
-                traj_canvas.refresh_from_viewer_layers(allow_fallback=True)
-            except Exception:
-                logger.debug("Failed to refresh trajectory plot after color mode change", exc_info=True)
+        self.trajectory.refresh()
 
         self._update_color_scheme()
         self._trails_controller.on_points_visual_inputs_changed(checkbox_checked=self._trail_cb.isChecked())
@@ -417,84 +341,9 @@ class KeypointControls(ViewerSingletonWidget):
         box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box.open()
 
-    def _show_debug_window(self) -> None:
-        try:
-            if self._debug_window is None:
-                provider = make_issue_report_provider(
-                    viewer=self.viewer,
-                    recorder=get_debug_recorder(),
-                    log_limit=300,
-                )
-                self._debug_window = DebugTextWindow(
-                    title="napari-deeplabcut debug info",
-                    text_provider=provider,
-                    parent=self,
-                    initial_hint="Read-only diagnostics. Paste this into a bug report if needed.",
-                )
-                self._debug_window.finished.connect(lambda _result: setattr(self, "_debug_window", None))
-
-            self._debug_window.show()
-            self._debug_window.raise_()
-            self._debug_window.activateWindow()
-
-        except Exception:
-            logger.debug("Failed to open debug window", exc_info=True)
-            self.viewer.status = "Could not open debug window"
-
     # ######################## #
     # Layer setup core methods #
     # ######################## #
-    def resolve_placeholder_config_action(
-        self,
-        *,
-        placeholder_layer: Points,
-        managed_layers: tuple[Points, ...],
-        added_keypoints: tuple[str, ...],
-        message: str,
-    ) -> PlaceholderConfigAction:
-        """Ask the user how to handle insertion of a config placeholder layer."""
-
-        # If there are no actually new keypoints, apply silently to current.
-        if not added_keypoints:
-            return PlaceholderConfigAction.APPLY_TO_CURRENT
-
-        title = "New keypoints found in config"
-
-        keypoints_text = ", ".join(added_keypoints)
-        intro = f"The loaded config adds new keypoint{'s' if len(added_keypoints) > 1 else ''}: {keypoints_text}."
-
-        body = (
-            "\n\nChoose how to handle this:\n\n"
-            "• Apply to current\n"
-            "  Update the current keypoints layer with the config,\n"
-            "  keep the current layer visible,\n"
-            "  and remove the temporary placeholder layer.\n\n"
-            "• Keep both\n"
-            "  Keep the current layer unchanged\n"
-            "  and keep the new layer as a separate layer.\n\n"
-            "• Cancel\n"
-            "  Discard the temporary placeholder layer and make no changes.\n"
-        )
-
-        msg = QMessageBox(self)
-        msg.setIcon(QMessageBox.Icon.Question)
-        msg.setWindowTitle(title)
-        msg.setText(intro + body)
-
-        apply_btn = msg.addButton("Apply to current", QMessageBox.ButtonRole.AcceptRole)
-        keep_both_btn = msg.addButton("Keep both", QMessageBox.ButtonRole.ActionRole)
-        msg.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
-
-        msg.setDefaultButton(apply_btn)
-        msg.exec()
-
-        clicked = msg.clickedButton()
-        if clicked is apply_btn:
-            return PlaceholderConfigAction.APPLY_TO_CURRENT
-        if clicked is keep_both_btn:
-            return PlaceholderConfigAction.KEEP_AS_SEPARATE_LAYER
-
-        return PlaceholderConfigAction.CANCEL
 
     def _on_points_layers_merged_requested(self, layers: tuple[Points, ...]) -> None:
         """Refresh widget-owned UI after manager merged placeholder config into managed layers."""
@@ -510,7 +359,7 @@ class KeypointControls(ViewerSingletonWidget):
             # Re-apply presentation metadata to affected layers.
             for layer in layers:
                 try:
-                    self._apply_points_coloring_from_metadata(layer)
+                    self.coloring.apply(layer)
                 except Exception:
                     logger.debug(
                         "Failed to re-apply points coloring after merge for layer=%r",
@@ -520,14 +369,10 @@ class KeypointControls(ViewerSingletonWidget):
 
             self._update_color_scheme()
             self._trails_controller.on_points_visual_inputs_changed(checkbox_checked=self._trail_cb.isChecked())
-            self._refresh_layer_status_panel()
+            self.layer_status.refresh()
 
         except Exception:
             logger.debug("Failed to refresh widget state after merged points update", exc_info=True)
-
-    @staticmethod
-    def get_layer_controls(layer: Points) -> KeypointControls | None:
-        return keypoints.controls_of(layer)
 
     @staticmethod
     def get_layer_store(layer: Points) -> keypoints.KeypointStore | None:
@@ -541,12 +386,11 @@ class KeypointControls(ViewerSingletonWidget):
         self._radio_box.setEnabled(enabled)
         self._color_grp.setEnabled(enabled)
         self._trail_cb.setEnabled(enabled)
-        self._show_traj_plot_cb.setEnabled(enabled)
+        self.trajectory.checkbox.setEnabled(enabled)
 
     def _complete_points_layer_ui_setup(self, layer: Points, store: keypoints.KeypointStore) -> None:
         """UI-only completion after lifecycle manager finished points setup."""
-        if conversion_tables(layer):
-            self._keypoint_mapping_button.show()
+        self.superkeypoints.offer_for(layer)
 
         selector = apply_points_layer_ui_tweaks(self.viewer, layer, dropdown_cls=DropdownMenu, plt_module=plt)
         if selector is not None:
@@ -555,7 +399,7 @@ class KeypointControls(ViewerSingletonWidget):
             except Exception:
                 pass
 
-        self._apply_points_coloring_from_metadata(layer)
+        self.coloring.apply(layer)
         self._trails_controller.on_points_layer_added_or_rewired(checkbox_checked=self._trail_cb.isChecked())
 
         self._ensure_keypoint_menu()
@@ -607,14 +451,14 @@ class KeypointControls(ViewerSingletonWidget):
                 controls=self,
                 resolve_layer_by_id=self.layer_manager.resolve_live_layer,
                 get_label_mode=lambda: self._label_mode,
-                schedule_recolor=self._schedule_recolor,
+                schedule_recolor=self.coloring.schedule,
                 existing_resources=req.existing_resources,
                 install_input=install_layer_input,
                 install_viewer_input=install_viewer_input,
             )
             req.runtime_resources = resources
 
-            keypoints.bind_controls(layer, self)
+            keypoints.bind_coloring(layer, self.coloring.apply)
 
             if self.layer_manager.managed_points_count() == 1 and self.layer_manager.is_multianimal(layer):
                 self._color_mode = keypoints.ColorMode.INDIVIDUAL
@@ -623,7 +467,7 @@ class KeypointControls(ViewerSingletonWidget):
                         btn.setChecked(True)
                         break
 
-            self._maybe_initialize_layer_point_size_from_config(layer)
+            self.layer_status.init_size_from_config(layer)
             self._complete_points_layer_ui_setup(layer, store)
             self._sync_current_active_layer_state()
 
@@ -688,180 +532,6 @@ class KeypointControls(ViewerSingletonWidget):
                 self._set_points_controls_enabled(False)
                 self.last_saved_label.hide()
 
-    def _schedule_recolor(self, layer: Points) -> None:
-        if not hasattr(self, "_recolor_pending"):
-            self._recolor_pending = set()
-
-        if layer in self._recolor_pending:
-            return
-
-        self._recolor_pending.add(layer)
-
-        self._schedule_once(f"recolor_{layer.name}", 0, self._flush_recolor_pending)
-
-    def _ensure_traj_canvas_docked(self) -> None:
-        """
-        Dock the Matplotlib canvas as a napari dock widget, exactly once,
-        and only if the Qt window exists. Safe no-op in headless/proxy teardown.
-        """
-        if self._mpl_docked:
-            return
-
-        window = getattr(self.viewer, "window", None)
-        if window is None:
-            return
-
-        if main_window(self.viewer) is None:
-            return
-
-        try:
-            window.add_dock_widget(self._traj_mpl_canvas, name="Trajectory plot", area="right", tabify=False)
-            self._traj_mpl_canvas.canvas.draw_idle()
-            self._traj_mpl_canvas.hide()
-            self._mpl_docked = True
-        except Exception as e:
-            logging.debug("Skipping docking canvas (not ready / teardown): %r", e)
-            return
-
-    def _safe_get_traj_canvas(self):
-        canvas = getattr(self, "_traj_mpl_canvas", None)
-        if canvas is None:
-            return None
-
-        try:
-            # Any Qt call is enough to verify the underlying C++ object still exists
-            canvas.isVisible()
-        except RuntimeError:
-            # Underlying Qt object was already deleted
-            self._traj_mpl_canvas = None
-            return None
-
-        return canvas
-
-    def silently_dock_canvas(self) -> None:
-        """Dock the Matplotlib canvas without showing it."""
-        self._ensure_traj_canvas_docked()
-        if self._mpl_docked:
-            self._traj_mpl_canvas.hide()
-
-    def _show_traj_canvas(self, state):
-        if Qt.CheckState(state) == Qt.CheckState.Checked:
-            self._ensure_traj_canvas_docked()
-            if self._mpl_docked:
-                self._traj_mpl_canvas.refresh_from_viewer_layers(allow_fallback=True)
-                self._traj_mpl_canvas._apply_napari_theme()
-                self._traj_mpl_canvas.show_frame(self.viewer.dims.current_step[0], force=True)
-                self._traj_mpl_canvas.sync_visible_lines_to_points_selection()
-                self._traj_mpl_canvas.show()
-        else:
-            if self._mpl_docked:
-                self._traj_mpl_canvas.hide()
-
-    def _on_points_interaction(self, event: PointsInteractionEvent) -> None:
-        """
-        Keep the trajectory plot in sync with the active points-layer selection.
-
-        This is intentionally selection-driven:
-        - no selected points -> all trajectories
-        - selected points    -> only selected labels' trajectories
-        """
-        traj_canvas = self._safe_get_traj_canvas()
-        if traj_canvas is None or not traj_canvas.isVisible():
-            return
-        if {"selection", "active_layer", "layers"} & set(event.reasons):
-            traj_canvas.sync_visible_lines_to_points_selection()
-
-    def load_superkeypoints_diagram(self):
-        """Show the SuperAnimal's keypoint diagram, with the project's bodyparts placed on it.
-
-        Offered when the project's config.yaml has ``SuperAnimalConversionTables``
-        (the reader puts the table in the layer's ``tables`` metadata).
-        """
-        points_layer = get_first_points_layer(self.viewer)
-        if points_layer is None:
-            return
-
-        tables = deepcopy(conversion_tables(points_layer))
-        if not tables:
-            return
-
-        super_animal, table = tables.popitem()
-        image = io.load_superkeypoints_diagram(super_animal)
-        self.viewer.add_image(image, name=f"{super_animal} keypoint diagram", metadata={"super_animal": super_animal})
-        superkpts_dict = io.load_superkeypoints(super_animal)
-        xy = []
-        labels = []
-        for kpt_ref, kpt_super in table.items():
-            xy.append([0.0, *superkpts_dict[kpt_super]])
-            labels.append(kpt_ref)
-        points_layer.data = np.array(xy)
-        properties = deepcopy(points_layer.properties)
-        properties["label"] = np.array(labels)
-        points_layer.properties = properties
-        self._apply_points_coloring_from_metadata(points_layer)
-        self._keypoint_mapping_button.setText("Map keypoints")
-        try:
-            self._keypoint_mapping_button.clicked.disconnect(self._load_superkeypoints_action)
-        except TypeError:
-            pass
-        self._keypoint_mapping_button.clicked.connect(lambda: self._map_keypoints(super_animal))
-
-    def _map_keypoints(self, super_animal: str):
-        """Match the bodyparts, as placed on the diagram, to the nearest SuperAnimal keypoints.
-
-        The mapping is written to config.yaml's ``SuperAnimalConversionTables``.
-        """
-        # NOTE: This implementation makes several assumptions that may need review:
-        # - Assumes points_layer.metadata contains "project" and "header" keys with the expected structure.
-        # - Assumes _load_superkeypoints and _load_config succeed
-        #   and return well-formed data; I/O errors are not handled.
-        # - Silently ignores keypoints that have no nearest neighbor in the superkeypoint set (no user feedback).
-        points_layer = get_points_layer_with_tables(self.viewer)
-        if points_layer is None or not np.any(points_layer.data):
-            return
-
-        xy = points_layer.data[:, 1:3]
-        superkpts_dict = io.load_superkeypoints(super_animal)
-        xy_ref = np.asarray(list(superkpts_dict.values()), dtype=float)
-        neighbors = keypoints.find_nearest_neighbors(xy, xy_ref)
-        found = neighbors != -1
-        if not np.any(found):
-            return
-
-        project_path = record_of(points_layer).project
-        if project_path is None:
-            self.viewer.status = "This keypoint layer has no project: the keypoint mapping cannot be saved"
-            return
-        config_path = str(Path(project_path) / "config.yaml")
-        if not Path(config_path).is_file():
-            self.viewer.status = f"No config.yaml in {project_path}: the keypoint mapping cannot be saved"
-            return
-        cfg = io.load_config(config_path)
-        conversion_tables = cfg.get("SuperAnimalConversionTables", {})
-        hdr = keypoint_schema(points_layer)
-        if hdr is None:
-            return
-        bdprts_map = map(str, hdr.bodyparts)
-        conversion_tables[super_animal] = dict(
-            zip(
-                bdprts_map,  # Needed to fix an ugly yaml RepresenterError
-                map(str, list(np.array(list(superkpts_dict))[neighbors[found]])),
-                strict=False,
-            )
-        )
-        cfg["SuperAnimalConversionTables"] = conversion_tables
-        io.write_config(config_path, cfg)
-        self.viewer.status = "Mapping to superkeypoint set successfully saved"
-
-    def start_tutorial(self):
-        Tutorial(main_window(self.viewer)).show()
-
-    def display_shortcuts(self):
-        Shortcuts(main_window(self.viewer), viewer=self.viewer).show()
-
-    def display_input_preferences(self):
-        InputPreferencesDialog(main_window(self.viewer)).show()
-
     def _move_image_layer_to_bottom(self, layer: Image):
         try:
             if layer not in self.viewer.layers:
@@ -878,139 +548,16 @@ class KeypointControls(ViewerSingletonWidget):
     # ------------------------------------------------------------------
     # Metadata helpers (authoritative models + napari-friendly dict sync)
     # ------------------------------------------------------------------
-    def _resolve_config_path_for_layer(self, layer: Points | None) -> Path | None:
-        if layer is None:
-            return None
-
-        image_layer = self.layer_manager.active_dlc_image_layer()
-
-        return resolve_config_path_from_layer(
-            layer,
-            fallback_project=self.layer_manager.project_path,
-            fallback_root=self.layer_manager.image_root,
-            image_layer=image_layer,
-            prefer_project_root=True,
-            max_levels=5,
-        )
 
     def _show_color_scheme(self):
         show = self._view_scheme_cb.isChecked()
         self._color_scheme_display.setVisible(show)
-
-    def _current_dlc_points_layer(self) -> Points | None:
-        active = self.viewer.layers.selection.active
-        if not isinstance(active, Points):
-            return None
-
-        try:
-            res = read_points_meta(active, migrate_legacy=True, drop_controls=True, drop_header=False)
-        except Exception:
-            return None
-
-        if hasattr(res, "errors"):
-            return None
-
-        if getattr(res, "header", None) is None:
-            return None
-
-        return active
-
-    def _refresh_layer_status_panel(self) -> None:
-        active_layer = self.viewer.layers.selection.active
-        active_dlc_points = self._current_dlc_points_layer()
-        active_image = self.layer_manager.active_dlc_image_layer()
-        fallback_n_frames = None
-        try:
-            if active_image is not None and active_image.data.ndim == 4:  # (T, H, W, C)
-                fallback_n_frames = int(active_image.data.shape[0])
-        except Exception:
-            logger.debug("Refresh layer stats - Failed to determine frame count from active image layer", exc_info=True)
-
-        folder_name = infer_folder_display_name(
-            active_image if active_image is not None else active_layer,
-            fallback_root=self.layer_manager.image_root,
-        )
-        project_path = self.layer_manager.project_path
-        self._layer_status_panel.set_folder_name(folder_name, full_path=project_path)
-
-        # No active layer or not a Points layer at all
-        if active_layer is None or not isinstance(active_layer, Points):
-            self._layer_status_panel.set_no_active_points_layer()
-            return
-
-        # Active layer is a Points layer, but not a valid DLC points layer
-        if active_dlc_points is None:
-            self._layer_status_panel.set_invalid_points_layer()
-            return
-
-        self._layer_status_panel.set_point_size_enabled(True)
-        self._layer_status_panel.set_point_size(get_uniform_point_size(active_dlc_points))
-
-        progress = compute_label_progress(
-            active_dlc_points,
-            fallback_paths=self.layer_manager.image_paths,
-            fallback_n_frames=fallback_n_frames,
-        )
-        self._layer_status_panel.set_progress_summary(progress=progress)
-
-    def _on_active_points_size_changed(self, size: int) -> None:
-        layer = self._current_dlc_points_layer()
-        if layer is None:
-            return
-
-        set_uniform_point_size(layer, size)
-        mark_layer_presentation_changed(layer)
-
-    def _commit_active_points_size_to_config(self, size: int) -> None:
-        layer = self._current_dlc_points_layer()
-        if layer is None:
-            return
-
-        annotation = workspace_annotation_of(layer, LABELS_FILE) or workspace_annotation_of(layer, PROPOSALS_FILE)
-        if annotation is not None:  # a workspace project: FreeDLC owns project.toml
-            self.fdlc_panel.set_dotsize(annotation.root, int(size))
-            return
-
-        config_path = self._resolve_config_path_for_layer(layer)
-        if config_path is None:
-            logger.debug(
-                "No config.yaml could be resolved at commit time for active layer %r",
-                getattr(layer, "name", layer),
-            )
-            return
-
-        try:
-            changed = save_point_size_to_config(config_path, int(size))
-            if changed:
-                self.viewer.status = f"Updated config dotsize to {int(size)}"
-        except Exception:
-            logger.debug("Failed to sync point size to config", exc_info=True)
-
-    def _maybe_initialize_layer_point_size_from_config(self, layer: Points) -> None:
-        config_path = self._resolve_config_path_for_layer(layer)
-        if config_path is None:
-            return
-
-        config_size = load_point_size_from_config(config_path)
-        if config_size is None:
-            return
-
-        current_size = get_uniform_point_size(layer)
-
-        # Conservative initialization
-        if current_size <= 8:
-            try:
-                set_uniform_point_size(layer, config_size)
-                mark_layer_presentation_changed(layer)
-            except Exception:
-                logger.debug("Could not initialize layer point size from config", exc_info=True)
 
     def _mark_unsaved(self, event=None) -> None:
         """An edit to a managed layer: closing the viewer asks again until the next save."""
         self._is_saved = False
 
     #: delay before the status panel follows an edit; events closer together share one refresh
-    STATUS_REFRESH_MS = 100
 
     def _subscribe_to_events(self) -> None:
         """What this widget reacts to, all on the viewer's bus and all owned by the widget.
@@ -1020,7 +567,6 @@ class KeypointControls(ViewerSingletonWidget):
         bus, me = self.bus, self
         # what the lifecycle manager reports
         bus.subscribe(SessionConflict, lambda e: me._on_session_conflict_detected(e.reason), owner=me)
-        bus.subscribe(LabelProgressChanged, lambda e: me._refresh_layer_status_panel(), owner=me)
         bus.subscribe(ImageLayerAdopted, me._on_image_layer_adopted, owner=me)
         bus.subscribe(KeypointLayerAdded, lambda e: me._on_points_layer_setup_requested(e.request), owner=me)
         bus.subscribe(KeypointLayersMerged, lambda e: me._on_points_layers_merged_requested(e.layers), owner=me)
@@ -1039,25 +585,13 @@ class KeypointControls(ViewerSingletonWidget):
             owner=me,
             where=lambda e: e.kind in ("data", "properties") and me.layer_manager.is_managed(e.layer),
         )
-        # adding one point reports data, properties and size, and a drag reports data on every
-        # step, while each refresh walks the whole layer: refresh once the edit settles, and
-        # only for the layer shown
-        bus.subscribe(
-            LayerEdited,
-            lambda e: me._refresh_layer_status_panel(),
-            owner=me,
-            where=lambda e: (
-                e.finished and e.kind in DEFAULT_LAYER_KINDS and e.layer is unwrap(me.viewer.layers.selection.active)
-            ),
-            debounce_ms=self.STATUS_REFRESH_MS,
-        )
         # trails on screen follow edits of their layer (moves, additions, deletions, undo)
         bus.subscribe(
             LayerEdited,
             lambda e: me._trails_controller.on_points_data_changed(e.layer, checkbox_checked=me._trail_cb.isChecked()),
             owner=me,
             where=lambda e: e.finished and e.kind in ("data", "properties") and me.layer_manager.is_managed(e.layer),
-            debounce_ms=self.STATUS_REFRESH_MS,
+            debounce_ms=STATUS_REFRESH_MS,
         )
 
     def _on_image_layer_adopted(self, event: ImageLayerAdopted) -> None:
@@ -1068,38 +602,6 @@ class KeypointControls(ViewerSingletonWidget):
     # ------------------------------------------------------------------
     # UI setup
     # ------------------------------------------------------------------
-    def _add_plugin_actions(self):
-        install_edit_menu(self.viewer)  # Undo / Redo after File
-
-        # File > Reload video frames (frames extracted while the video is open)
-        file_menu = self.viewer.window.file_menu
-        if not any(action.objectName() == RELOAD_ACTION_NAME for action in file_menu.actions()):
-            reload_action = QAction(RELOAD_ACTION_TEXT, file_menu)
-            reload_action.setObjectName(RELOAD_ACTION_NAME)
-            reload_action.setToolTip("Open the active workspace video again, with the frames extracted since")
-            reload_action.triggered.connect(reports_errors(RELOAD_ACTION_TEXT, parent=self)(self._reload_video_frames))
-            file_menu.addSeparator()
-            file_menu.addAction(reload_action)
-
-        # Help menu
-        self.viewer.window.help_menu.addSeparator()
-        # Add action to show the walkthrough again
-        launch_tutorial = QAction("&Launch napari-dlc tutorial", self)
-        launch_tutorial.triggered.connect(self.start_tutorial)
-        self.viewer.window.help_menu.addAction(launch_tutorial)
-
-        # Add action to view keyboard shortcuts
-        display_shortcuts_action = QAction("&Show napari-dlc shortcuts", self)
-        display_shortcuts_action.triggered.connect(self.display_shortcuts)
-        self.viewer.window.help_menu.addAction(display_shortcuts_action)
-        # Install global keybinds hook
-        install_global_points_keybindings()
-
-        # Add debug action to generate a log report for troubleshooting
-        show_debug_action = QAction("&Generate napari-dlc log", self)
-        show_debug_action.setToolTip("Show a debug report with recent plugin logs")
-        show_debug_action.triggered.connect(self._show_debug_window)
-        self.viewer.window.help_menu.addAction(show_debug_action)
 
     def _has_unsaved_edits(self) -> bool:
         """Edits made since the last save (``_is_saved`` alone is False from the start, before any edit)."""
@@ -1189,78 +691,9 @@ class KeypointControls(ViewerSingletonWidget):
         group.buttonClicked.connect(_func)
         return group_box, group
 
-    def _form_help_buttons(self):
-        layout = QVBoxLayout()
-        help_buttons_layout = QHBoxLayout()
-        self.show_shortcuts_btn = QPushButton("View shortcuts")
-        self.show_shortcuts_btn.clicked.connect(self.display_shortcuts)
-        help_buttons_layout.addWidget(self.show_shortcuts_btn)
-        self.customize_shortcuts_btn = QPushButton("Customize shortcuts…")
-        self.customize_shortcuts_btn.setToolTip("Rebind the plugin's keys, and save or share layouts")
-        self.customize_shortcuts_btn.clicked.connect(self.display_input_preferences)
-        help_buttons_layout.addWidget(self.customize_shortcuts_btn)
-        self.tutorial_btn = QPushButton("Start tutorial")
-        self.tutorial_btn.clicked.connect(self.start_tutorial)
-        help_buttons_layout.addWidget(self.tutorial_btn)
-        layout.addLayout(help_buttons_layout)
-        self._keypoint_mapping_button = QPushButton("Load superkeypoints diagram")
-        self._load_superkeypoints_action = self._keypoint_mapping_button.clicked.connect(
-            self.load_superkeypoints_diagram
-        )
-        self._keypoint_mapping_button.hide()
-        layout.addWidget(self._keypoint_mapping_button)
-        return layout
-
     def _update_color_scheme(self):
         if hasattr(self, "_color_scheme_panel"):
             self._color_scheme_panel.schedule_update()
-
-    def _apply_points_coloring_from_metadata(self, layer: Points) -> None:
-        """Apply categorical coloring using centralized resolver policy."""
-        resolver = self._color_scheme_panel._resolver
-        cycles = resolver.get_face_color_cycles(layer)
-        if not cycles:
-            try:
-                layer.face_color_mode = "direct"
-            except Exception:
-                pass
-            return
-
-        prop = resolver.get_active_color_property(layer)
-        if prop not in cycles or not cycles[prop]:
-            return
-
-        props = getattr(layer, "properties", {}) or {}
-        values = props.get(prop, None)
-
-        # id mode on single-animal / blank ids -> fallback to label
-        if prop == "id":
-            try:
-                vals = np.asarray(values, dtype=object).ravel() if values is not None else np.array([], dtype=object)
-                if len(vals) == 0 or all(v in ("", None) or keypoints.is_nan_value(v) for v in vals):
-                    prop = "label"
-                    values = props.get("label", None)
-            except Exception:
-                prop = "label"
-                values = props.get("label", None)
-
-        if values is None or len(values) == 0 or keypoints.array_has_nan(values):
-            try:
-                layer.face_color_mode = "direct"
-            except Exception:
-                pass
-            return
-
-        try:
-            layer.face_color = prop
-            layer.face_color_cycle = cycles[prop]
-            layer.face_color_mode = "cycle"
-            layer.events.face_color()
-        except Exception:
-            try:
-                layer.face_color_mode = "direct"
-            except Exception:
-                pass
 
     def _on_show_trails_toggled(self, state):
         self._trails_controller.toggle(Qt.CheckState(state) == Qt.CheckState.Checked)
@@ -1324,14 +757,13 @@ class KeypointControls(ViewerSingletonWidget):
         * Hides all KeypointsDropdownMenu that aren't for the selected layer
         * Sets the visibility of the "Color mode" box to True if the selected layer
             is a multi-animal one, or False otherwise
+        (The layer status refreshes itself: ui/layer_status.py.)
         """
         layer = getattr(event, "value", None)
 
         with log_timing(logger, f"on_active_layer_change value={getattr(layer, 'name', None)!r}", threshold_ms=0.0):
             self._color_grp.setVisible(self.layer_manager.is_multianimal(layer))
             self._sync_dropdown_visibility()
-
-            self._refresh_layer_status_panel()
 
     def _update_colormap(self, colormap_name: str):
         for layer in self.viewer.layers.selection:
@@ -1340,30 +772,7 @@ class KeypointControls(ViewerSingletonWidget):
 
             set_marker_style(layer, config_colormap=colormap_name)
             mark_layer_presentation_changed(layer)
-            self._apply_points_coloring_from_metadata(layer)
+            self.coloring.apply(layer)
 
             self._update_color_scheme()
             self._trails_controller.on_points_visual_inputs_changed(checkbox_checked=self._trail_cb.isChecked())
-
-    def _resolved_cycle_for_layer(self, layer: Points) -> dict:
-        """
-        Return the resolved category->color mapping used by the points layer,
-        so trails match the exact displayed colors.
-        """
-        resolver = self._color_scheme_panel._resolver
-        cycles = resolver.get_face_color_cycles(layer) or {}
-
-        prop = resolver.get_active_color_property(layer)
-        props = getattr(layer, "properties", {}) or {}
-        values = props.get(prop)
-
-        if prop == "id":
-            try:
-                vals = np.asarray(values, dtype=object).ravel() if values is not None else np.array([], dtype=object)
-                if len(vals) == 0 or all(v in ("", None) or keypoints.is_nan_value(v) for v in vals):
-                    prop = "label"
-            except Exception:
-                prop = "label"
-
-        cycle = cycles.get(prop, {}) or {}
-        return {str(k): np.asarray(v, dtype=float) for k, v in cycle.items()}

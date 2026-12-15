@@ -348,9 +348,9 @@ def test_an_open_proposals_layer_can_lose_its_last_frame(viewer, keypoint_contro
 def test_the_point_size_slider_stops_at_32(keypoint_controls):
     from napari_deeplabcut.ui.layer_stats import MAX_POINT_SIZE
 
-    slider = keypoint_controls._layer_status_panel._size_slider
+    slider = keypoint_controls.layer_status.panel._size_slider
     assert MAX_POINT_SIZE == 32 and slider.maximum() == 32
-    keypoint_controls._layer_status_panel.set_point_size(80)
+    keypoint_controls.layer_status.panel.set_point_size(80)
     assert slider.value() == 32
 
 

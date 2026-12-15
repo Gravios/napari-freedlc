@@ -373,11 +373,11 @@ def recolor_by_bodypart(layer: Points) -> None:
     would stay transparent. With points to color, this puts the layer back on its
     cycles, as the Keypoint controls' color mode says when the layer has them.
     """
-    from napari_deeplabcut.core.keypoints import controls_of
+    from napari_deeplabcut.core.keypoints import coloring_of
 
-    controls = controls_of(layer)
-    if controls is not None and hasattr(controls, "_apply_points_coloring_from_metadata"):
-        controls._apply_points_coloring_from_metadata(layer)
+    apply = coloring_of(layer)
+    if apply is not None:
+        apply(layer)
         if str(layer.face_color_mode) == "cycle":
             return
     cycles = marker_style(layer).face_color_cycles

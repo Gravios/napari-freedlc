@@ -162,7 +162,7 @@ def test_the_point_size_is_kept_through_fdlc_display(viewer, keypoint_controls, 
     log = _fake(tmp_path, monkeypatch)
     folder = make_workspace(tmp_path)
     viewer.layers.selection.active = _open(viewer, qtbot, folder)["clip-01 labels"]
-    keypoint_controls._commit_active_points_size_to_config(11)
+    keypoint_controls.layer_status.commit_size(11)
     qtbot.waitUntil(lambda: "kept in" in str(viewer.status), timeout=10_000)
     root = str(folder.parent.parent.parent)
     assert ["display", "--dotsize", "11", "--project", root] in _log(log)

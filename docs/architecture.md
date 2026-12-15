@@ -41,6 +41,23 @@ routes the work to modules of its own package:
 | `classify.py`, `catalog.py` | what a layer is; which layers the trajectory plot and tracking merges can use |
 | `registry.py` | the managed layers and their stores |
 
+## Keypoint controls
+
+`_widgets.KeypointControls` lays out the dock widget and coordinates its parts; each part
+lives in `ui/` and follows the bus or napari itself:
+
+| Part | Module |
+| --- | --- |
+| colouring markers by bodypart or individual (`keypoints.coloring_of(layer)` for core) | `ui/points_coloring.py` |
+| the trajectory plot, its checkbox and its selection sync | `ui/trajectory_dock.py` |
+| the layer status panel: folder, label progress, point size | `ui/layer_status.py` |
+| the SuperAnimal keypoint mapping button | `ui/superkeypoints.py` |
+| asking how to apply an opened config | `ui/config_merge_dialog.py` |
+| help buttons and menu entries | `ui/help_actions.py` |
+
+The lifecycle manager reaches the widget only through bus events and the decision
+provider it is handed; nothing in `core` calls the widget.
+
 ## Layer metadata
 
 What a layer is and what the plugin knows about it live in the layer's `metadata` dict.
