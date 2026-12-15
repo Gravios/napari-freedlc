@@ -575,7 +575,7 @@ def _choose_chunk_size(
     return int(min(max(chunk, min_chunk_size), max_chunk_size))
 
 
-def read_video(filename: str, *, dlc_meta: dict | None = None, chunk_size: int | None = None):
+def read_video(filename: str, *, chunk_size: int | None = None):
     probe = Video(filename)
     try:
         n_frames = len(probe)
@@ -632,8 +632,6 @@ def read_video(filename: str, *, dlc_meta: dict | None = None, chunk_size: int |
             "root": root,
         },
     }
-    if dlc_meta is not None:
-        params["metadata"]["dlc"] = dlc_meta
-    stamp(params["metadata"], LayerRecord(LayerRole.VIDEO))
+    stamp(params["metadata"], LayerRecord(LayerRole.VIDEO))  # a plain video: no project, no session
 
     return [(movie, params, "image")]

@@ -394,3 +394,16 @@ def test_load_superkeypoints_diagram():
     """Test loading of superkeypoints diagram to ensure file is present and correctly read."""
     diagram = load_superkeypoints_diagram("superanimal_quadruped")
     assert diagram.ndim == 3  # should be an RGB image
+
+
+def test_a_video_opens_as_a_plain_layer_even_in_a_project(video_path, tmp_path):
+    """A video file belongs to no project and no session, whatever is next to it."""
+    from types import SimpleNamespace
+
+    from napari_deeplabcut.core.layer_record import LayerRole, record_of, session_info
+
+    (Path(video_path).parent / "config.yaml").write_text("scorer: me\nbodyparts: [nose]\n")
+    [(_data, params, kind)] = _reader.get_video_reader(str(video_path))(str(video_path))
+    layer = SimpleNamespace(metadata=params["metadata"])
+    assert kind == "image" and record_of(layer).role is LayerRole.VIDEO
+    assert session_info(layer) is None

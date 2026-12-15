@@ -428,41 +428,6 @@ def infer_dlc_project_from_image_layer(
     )
 
 
-def infer_dlc_project_from_video_path(
-    video_path: str | Path,
-    *,
-    max_levels: int = 5,
-) -> DLCProjectContext | None:
-    """
-    Infer DLC project context for a directly opened video.
-
-    Important:
-    ----------
-    A directly opened video should count as a DLC session video only if it can
-    be confidently associated with a DLC project context (typically via a nearby
-    config.yaml). A video opened before its project's config.yaml joins the session
-    when a keypoint layer of that project is opened (see the lifecycle manager's
-    ``SessionImage.adopt_videos_now_in_a_project``).
-
-    Returns
-    -------
-    DLCProjectContext | None
-        Returns None if no recognizable DLC project context can be inferred.
-    """
-    ctx = infer_dlc_project_from_opened(
-        video_path,
-        explicit_root=None,
-        prefer_project_root=True,
-        max_levels=max_levels,
-    )
-
-    # For directly opened videos, require a recognizable project context.
-    if ctx.project_root is None and ctx.config_path is None:
-        return None
-
-    return ctx
-
-
 # -----------------------------------------------------------------------------
 # Lifecycle/session helpers
 # -----------------------------------------------------------------------------

@@ -1,9 +1,10 @@
 """The session's image layer: the frames (or video) the keypoint layers are drawn on.
 
-One image layer at a time is the session's: a workspace video's frames, or a video in a
-DLC project. :class:`SessionImage` accepts it (or turns away a second one), keeps what it
-says -- its frame paths, root, shape and name (``meta``) and its project -- and hands
-that to the keypoint layers. The lifecycle manager owns one and routes image layers to it.
+One image layer at a time is the session's: a workspace video's frames (a video file
+opens as a plain layer and is no session's). :class:`SessionImage` accepts it (or turns
+away a second one), keeps what it says -- its frame paths, root, shape and name
+(``meta``) and its project -- and hands that to the keypoint layers. The lifecycle
+manager owns one and routes image layers to it.
 """
 
 from __future__ import annotations
@@ -15,12 +16,10 @@ from napari.layers import Image, Points
 
 from ...core.config_sync import layer_source_path
 from ...core.io import is_video
-from ...core.layer_record import frame_paths, root_of, session_info, set_project, set_session_info
+from ...core.layer_record import frame_paths, root_of, session_info, set_project
 from ...core.metadata import MergePolicy, infer_image_root, read_points_meta, sync_points_from_image, write_points_meta
 from ...core.models import ImageMetadata, PointsMetadata
 from ...core.project_paths import (
-    dlc_layer_meta,
-    infer_dlc_project_from_video_path,
     resolve_project_path_from_image_layer,
 )
 from ...core.video_sessions import role_of
@@ -60,7 +59,7 @@ class SessionImage:
         role = payload.get("session_role", None)
         ctx = payload.get("project_context", None)
 
-        return role in {"image", "video"} and isinstance(ctx, dict) and bool(ctx)
+        return role == "image" and isinstance(ctx, dict) and bool(ctx)
 
     def layer(self) -> Image | None:
         if self.layer_id is None:
@@ -80,13 +79,8 @@ class SessionImage:
             return True, None
         return (
             False,
-            "A DLC project/video is already open.\n"
-            "The plugin will attempt to load annotations from the new project, "
-            "but will not load the video.\n\n"
-            "If you meant to load extra annotations for the current video, "
-            "please only load the corresponding h5 files.\n"
-            "If you meant to switch to a different project/video, "
-            "please save and clear the current layers before loading the new labeled data folder.",
+            "A workspace video is already open in this window, so the frames of the new one were not "
+            "added.\n\nTo switch videos, save and close the open video's layers first.",
         )
 
     def _reject(self, layer: Image, reason: str) -> None:
@@ -263,31 +257,3 @@ class SessionImage:
         except (AttributeError, IndexError):
             shape = self.meta.shape
         self.meta = self.meta.model_copy(update={"paths": list(paths) if paths else None, "shape": shape})
-
-    def adopt_videos_now_in_a_project(self) -> bool:
-        """Bring a video opened before its project was known into the session.
-
-        A video opened with no config.yaml near it is a plain layer. When a keypoint
-        layer arrives later (its config.yaml opened, say, or the file created since),
-        the plugin's plain video layers are looked at again, and the first one that now
-        has a project becomes the session video. Nothing happens while there is one.
-        Returns whether a video joined.
-        """
-        if self.layer() is not None:
-            return False
-        for layer in list(self._manager.viewer.layers):
-            if not isinstance(layer, Image) or self.is_session_image(layer):
-                continue
-            if session_info(layer) is None:
-                continue  # not opened by the plugin's video reader
-            path = getattr(getattr(layer, "source", None), "path", None)
-            if not path or not is_video(str(path)):
-                continue
-            context = infer_dlc_project_from_video_path(path)
-            if context is None:
-                continue
-            set_session_info(layer, dlc_layer_meta(session_role="video", project_context=context))
-            if self.accept(layer, list(self._manager.viewer.layers).index(layer)):
-                logger.info("Video %r joined the session of project %s", layer.name, context.project_root)
-                return True
-        return False

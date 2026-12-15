@@ -371,8 +371,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             outcome = self._setup_points_layer(layer, allow_merge=True)
             should_remap = outcome is PointsInsertResult.ADDED
             emit_insert_processed = outcome is PointsInsertResult.ADDED
-            if outcome in (PointsInsertResult.ADDED, PointsInsertResult.CONFIG_PLACEHOLDER_MERGED):
-                should_remap = self.session.adopt_videos_now_in_a_project() or should_remap
 
             if outcome is PointsInsertResult.CONFIG_PLACEHOLDER_MERGED:
                 if should_remap:
@@ -428,7 +426,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         elif isinstance(layer, Points):
             if not self.registry.is_managed(layer):
                 self._setup_points_layer(layer, allow_merge=False)
-            self.session.adopt_videos_now_in_a_project()
 
         if not isinstance(layer, Image):
             self._remap_frame_indices(layer)
