@@ -63,6 +63,7 @@ from .core.layer_lifecycle import (
     PointsLayerSetupRequest,
     get_or_create_layer_manager,
 )
+from .core.layer_record import record_of
 from .core.layer_versioning import mark_layer_presentation_changed
 from .core.layers import (
     PointsInteractionEvent,
@@ -833,7 +834,10 @@ class KeypointControls(ViewerSingletonWidget):
         if not np.any(found):
             return
 
-        project_path = points_layer.metadata["project"]
+        project_path = record_of(points_layer).project
+        if project_path is None:
+            self.viewer.status = "This keypoint layer has no project: the keypoint mapping cannot be saved"
+            return
         config_path = str(Path(project_path) / "config.yaml")
         if not Path(config_path).is_file():
             self.viewer.status = f"No config.yaml in {project_path}: the keypoint mapping cannot be saved"

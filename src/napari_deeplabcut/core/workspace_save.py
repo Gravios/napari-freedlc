@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 from napari.layers import Points
 
+from napari_deeplabcut.core.layer_record import frame_names
 from napari_deeplabcut.core.models import ConflictEntry, OverwriteConflictReport
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
@@ -61,7 +62,7 @@ def labels_of_layer(layer: Points) -> pd.DataFrame:
     marker twice (an individual's bodypart placed again), the last one counts, as the
     DeepLabCut writer had it.
     """
-    images = [Path(str(p)).name for p in (layer.metadata or {}).get("paths") or []]
+    images = frame_names(layer)
     data = np.asarray(layer.data, dtype=float)
     if data.size == 0 or not images:
         return pd.DataFrame(columns=_COLUMNS)

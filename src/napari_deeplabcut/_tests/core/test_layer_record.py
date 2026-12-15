@@ -7,7 +7,16 @@ from napari.layers import Image, Points
 
 from napari_deeplabcut._tests.workspace_utils import FRAMES, labels_long, make_workspace, write_manifest
 from napari_deeplabcut.core.io import read_config
-from napari_deeplabcut.core.layer_record import RECORD_KEY, LayerRecord, LayerRole, record_of, stamp
+from napari_deeplabcut.core.layer_record import (
+    RECORD_KEY,
+    LayerRecord,
+    LayerRole,
+    frame_names,
+    frame_paths,
+    record_of,
+    set_frame_paths,
+    stamp,
+)
 from napari_deeplabcut.core.workspace_annotations import find_workspace_annotation
 from napari_deeplabcut.core.workspace_reader import read_workspace_annotation
 from napari_deeplabcut.tracking.core.data import build_tracking_result_metadata
@@ -79,3 +88,12 @@ def test_layers_without_a_stamp_are_inferred_or_other(tmp_path):
 def test_an_unreadable_stamp_falls_back_to_inference():
     layer = Points(np.zeros((0, 3)), metadata={RECORD_KEY: {"role": "no such role"}})
     assert record_of(layer).role is LayerRole.OTHER
+
+
+def test_a_layer_s_frames_read_and_written_by_one_name():
+    layer = Points(np.zeros((0, 3)))
+    assert frame_paths(layer) == [] and frame_names(layer) == []
+    set_frame_paths(layer, ("frames/original/img0002.png", "frames/original/img0007.png"))
+    assert frame_paths(layer) == ["frames/original/img0002.png", "frames/original/img0007.png"]
+    assert frame_names(layer) == ["img0002.png", "img0007.png"]
+    assert isinstance(layer.metadata["paths"], list)  # what napari and older code read

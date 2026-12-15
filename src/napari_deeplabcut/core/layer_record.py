@@ -19,7 +19,16 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-__all__ = ["RECORD_KEY", "LayerRecord", "LayerRole", "record_of", "stamp"]
+__all__ = [
+    "RECORD_KEY",
+    "LayerRecord",
+    "LayerRole",
+    "frame_names",
+    "frame_paths",
+    "record_of",
+    "set_frame_paths",
+    "stamp",
+]
 
 RECORD_KEY = "napari_freedlc"
 
@@ -99,6 +108,29 @@ def record_of(layer) -> LayerRecord:
         except (ValueError, KeyError):
             pass
     return _inferred(layer, metadata if isinstance(metadata, dict) else {})
+
+
+# ---------------------------------------------------------------------------- a layer's frames
+def frame_paths(layer) -> list[str]:
+    """The frame images a layer's frame axis stands for, in order (its ``paths`` metadata).
+
+    A workspace video's frames, labels and proposals layers all hold the image layer's
+    list (core/video_sessions.py aligns them); empty for a layer with no frames.
+    """
+    metadata = getattr(layer, "metadata", None) or {}
+    return [str(p) for p in (metadata.get("paths") or [])]
+
+
+def frame_names(layer) -> list[str]:
+    """The file names of :func:`frame_paths` (``img0042.png``)."""
+    return [Path(p).name for p in frame_paths(layer)]
+
+
+def set_frame_paths(layer, paths) -> None:
+    """Say which frame images the layer's frame axis stands for (see :func:`frame_paths`)."""
+    if layer.metadata is None:
+        layer.metadata = {}
+    layer.metadata["paths"] = list(paths)
 
 
 # ---------------------------------------------------------------------------- layers with no stamp

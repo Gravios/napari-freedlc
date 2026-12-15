@@ -56,6 +56,7 @@ from qtpy.QtWidgets import (
 
 from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.config.settings import get_fdlc_pcutoff, set_fdlc_pcutoff
+from napari_deeplabcut.core.layer_record import frame_names, frame_paths
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import (
     apply_bodypart_sizes,
@@ -141,7 +142,7 @@ def show_frame_proposals(viewer, annotation: WorkspaceAnnotation, names) -> Poin
         row[0] = frame_index(existing, Path(table_paths[int(row[0])]).name)
     new_features = pd.DataFrame(props["properties"]).iloc[rows].reindex(columns=existing.features.columns)
 
-    shown = (existing.metadata or {}).get("paths") or []
+    shown = frame_paths(existing)
     old_frames = np.asarray(existing.data)[:, 0].astype(int) if len(existing.data) else np.zeros(0, int)
     keep = np.array([Path(str(shown[f])).name not in names for f in old_frames], dtype=bool)
     added = keep_and_add_markers(existing, keep, new_data, new_features)
@@ -170,7 +171,7 @@ def _proposals_by_frame(annotation: WorkspaceAnnotation, frames) -> dict[str, tu
 
 def _drop_frame(layer: Points, frame: str) -> None:
     """Take ``frame``'s markers out of ``layer`` (an open proposals layer)."""
-    shown = (layer.metadata or {}).get("paths") or []
+    shown = frame_paths(layer)
     if not len(layer.data):
         return
     frames = np.asarray(layer.data)[:, 0].astype(int)
@@ -342,7 +343,7 @@ class FdlcPanel(QWidget):
         if session is not None and session.image is not None:
             names = session.frames()
         else:
-            names = [Path(str(p)).name for p in ((layer.metadata or {}).get("paths") or [])]
+            names = frame_names(layer)
         step = self.viewer.dims.current_step
         index = int(step[0]) if len(step) else 0
         return names[index] if 0 <= index < len(names) else None
@@ -352,7 +353,7 @@ class FdlcPanel(QWidget):
         labels = points_layer_of(self.viewer, annotation, LABELS_FILE)
         if labels is None:
             return None
-        paths = (labels.metadata or {}).get("paths") or []
+        paths = frame_paths(labels)
         data = np.asarray(labels.data)
         labeled = set(data[:, 0].astype(int)) if len(data) else set()
         return [Path(str(path)).name for i, path in enumerate(paths) if i not in labeled]
@@ -603,7 +604,7 @@ class FdlcPanel(QWidget):
             labels = points_layer_of(self.viewer, run.annotation, LABELS_FILE)
             raise RuntimeError(
                 f"the labels layer {labels.name!r} does not show {run.frames[0]} (its frames are not the video's "
-                f"{len(labels.metadata.get('paths') or [])} frames). The markers are in proposals.parquet; "
+                f"{len(frame_paths(labels))} frames). The markers are in proposals.parquet; "
                 "File > Reload video frames, or closing the video's layers and opening it again, reads them in."
             )
         if counts is None:

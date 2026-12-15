@@ -15,6 +15,7 @@ from vispy import keys
 from napari_deeplabcut import _widgets
 from napari_deeplabcut.core import io, keypoints
 from napari_deeplabcut.core.io import populate_keypoint_layer_properties
+from napari_deeplabcut.core.layer_record import RECORD_KEY
 from napari_deeplabcut.napari_compat.window import qt_viewer
 from napari_deeplabcut.ui.color_scheme_display import ColorSchemeDisplay
 from napari_deeplabcut.ui.dialogs import ShortcutRow
@@ -454,6 +455,7 @@ def test_widget_map_keypoints_writes_to_config(keypoint_controls, qtbot, points,
     project_dir = tmp_path
     config_path = project_dir / "config.yaml"
     points.metadata["project"] = str(project_dir)
+    points.metadata[RECORD_KEY]["project"] = str(project_dir)  # the record says which project
     points.metadata["tables"] = {"superanimal_quadruped": {}}
 
     import pandas as pd

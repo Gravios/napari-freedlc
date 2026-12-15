@@ -35,6 +35,7 @@ from napari.layers import Points
 from qtpy.QtWidgets import QMessageBox
 
 from napari_deeplabcut.core.edit_history import history_of
+from napari_deeplabcut.core.layer_record import frame_paths, set_frame_paths
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import per_point_styles, set_markers
 from napari_deeplabcut.core.workspace_annotations import (
@@ -191,23 +192,23 @@ class FrameRemoval:
         index = frame_index(anchor, self.name) if anchor is not None else None
         if index is None:
             return None
-        self._index, self._entry = index, str((anchor.metadata.get("paths") or [])[index])
+        self._index, self._entry = index, str(frame_paths(anchor)[index])
 
         self._image = None
         if image is not None:
-            paths = list(image.metadata.get("paths") or [])
+            paths = frame_paths(image)
             self._image = (weakref.ref(image), image.data, paths)
             data = image.data
             join = np.concatenate if isinstance(data, np.ndarray) else _dask_concatenate
             # the paths first: listeners to the data count the frames by them
-            image.metadata["paths"] = paths[:index] + paths[index + 1 :]
+            set_frame_paths(image, paths[:index] + paths[index + 1 :])
             image.data = join([data[:index], data[index + 1 :]], axis=0)
             if self._on_frames_changed is not None:
                 self._on_frames_changed(image)
 
         self._points = []
         for layer in layers:
-            paths = list(layer.metadata.get("paths") or [])
+            paths = frame_paths(layer)
             data, features = np.asarray(layer.data), layer.features
             frames = data[:, 0].astype(int) if len(data) else np.zeros(0, int)
             keep = frames != index
@@ -224,7 +225,7 @@ class FrameRemoval:
             )
             shifted = data[keep].copy()
             shifted[:, 0] -= (frames[keep] > index).astype(shifted.dtype)
-            layer.metadata["paths"] = paths[:index] + paths[index + 1 :]  # before the data, as for the image
+            set_frame_paths(layer, paths[:index] + paths[index + 1 :])  # before the data, as for the image
             set_markers(layer, shifted, features[keep], {name: values[keep] for name, values in styles.items()})
             mark_layer_presentation_changed(layer)
 
@@ -238,7 +239,7 @@ class FrameRemoval:
             ref, data, paths = self._image
             image = ref()
             if image is not None:
-                image.metadata["paths"] = list(paths)
+                set_frame_paths(image, list(paths))
                 image.data = data
                 if self._on_frames_changed is not None:
                     self._on_frames_changed(image)
@@ -255,7 +256,7 @@ class FrameRemoval:
                 full = np.empty(len(before.keep), dtype=np.result_type(now, removed))
                 full[before.keep], full[~before.keep] = now, removed
                 styles[name] = full
-            layer.metadata["paths"] = list(before.paths)
+            set_frame_paths(layer, list(before.paths))
             set_markers(layer, before.data.copy(), before.features.copy(), styles)
             mark_layer_presentation_changed(layer)
         self._make_room_in_later_layers()
@@ -274,11 +275,11 @@ class FrameRemoval:
             layer = points_layer_of(viewer, self.annotation, file_name)
             if layer is None or id(layer) in restored or frame_index(layer, self.name) is not None:
                 continue
-            paths = list(layer.metadata.get("paths") or [])
+            paths = frame_paths(layer)
             data = np.array(layer.data, copy=True)
             if len(data):
                 data[:, 0] += (data[:, 0] >= self._index).astype(data.dtype)
-            layer.metadata["paths"] = paths[: self._index] + [self._entry] + paths[self._index :]
+            set_frame_paths(layer, paths[: self._index] + [self._entry] + paths[self._index :])
             set_markers(layer, data, layer.features.copy(), per_point_styles(layer))
             mark_layer_presentation_changed(layer)
 
@@ -320,7 +321,7 @@ def remove_current_frame(viewer, layer, *, parent=None, on_frames_changed: Calla
     annotation = workspace_annotation_of(layer, LABELS_FILE) or workspace_annotation_of(layer, PROPOSALS_FILE)
     if annotation is None or viewer is None:
         return False
-    paths = (layer.metadata or {}).get("paths") or []
+    paths = frame_paths(layer)
     step = viewer.dims.current_step
     index = int(step[0]) if len(step) else 0
     if not 0 <= index < len(paths):

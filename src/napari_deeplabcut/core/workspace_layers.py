@@ -13,7 +13,7 @@ from pathlib import Path
 
 from napari.layers import Image, Points
 
-from napari_deeplabcut.core.layer_record import LayerRole, record_of
+from napari_deeplabcut.core.layer_record import LayerRole, frame_paths, record_of
 from napari_deeplabcut.core.video_sessions import video_sessions
 from napari_deeplabcut.core.workspace_annotations import LABELS_FILE, PROPOSALS_FILE, WorkspaceAnnotation
 
@@ -72,7 +72,7 @@ def image_layer_of(viewer, annotation: WorkspaceAnnotation) -> Image | None:
 
 def frame_index(layer, name: str) -> int | None:
     """The position of the frame image ``name`` in a layer's frames (its ``paths`` metadata)."""
-    for i, path in enumerate((layer.metadata or {}).get("paths") or []):
+    for i, path in enumerate(frame_paths(layer)):
         if Path(str(path)).name == name:
             return i
     return None

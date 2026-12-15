@@ -13,6 +13,7 @@ from napari.utils.events import Event
 from napari.utils.history import update_save_history
 from qtpy.QtCore import QObject
 
+from napari_deeplabcut.core.layer_record import frame_paths, set_frame_paths
 from napari_deeplabcut.core.video_sessions import role_of
 
 from ...core import keypoints
@@ -206,7 +207,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         """The session image layer lost or regained a frame: refresh the cached paths and shape."""
         if self._active_dlc_image_layer_id != id(layer):
             return
-        paths = (layer.metadata or {}).get("paths")
+        paths = frame_paths(layer)
         try:
             shape = tuple(layer.level_shapes[0])
         except Exception:
@@ -697,8 +698,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
         if not layer.metadata.get("root") and self._image_meta.root:
             layer.metadata["root"] = self._image_meta.root
-        if not layer.metadata.get("paths") and self._image_meta.paths:
-            layer.metadata["paths"] = self._image_meta.paths
+        if not frame_paths(layer) and self._image_meta.paths:
+            set_frame_paths(layer, self._image_meta.paths)
 
         if root := layer.metadata.get("root"):
             update_save_history(root)
@@ -910,7 +911,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                     layer.data = res.data
 
             if res.accept_paths_update:
-                layer.metadata["paths"] = list(new_paths)
+                set_frame_paths(layer, list(new_paths))
                 if isinstance(layer, Points):
                     mark_layer_presentation_changed(layer)
 

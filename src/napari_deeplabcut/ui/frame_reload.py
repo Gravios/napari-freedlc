@@ -19,11 +19,11 @@ from pathlib import Path
 from napari.layers import Image, Points
 from qtpy.QtWidgets import QMessageBox
 
+from napari_deeplabcut.core.layer_record import LayerRole, frame_names, record_of
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
     WorkspaceAnnotation,
-    find_workspace_annotation,
 )
 from napari_deeplabcut.core.workspace_layers import (
     frame_index,
@@ -45,8 +45,8 @@ def active_annotation(viewer) -> WorkspaceAnnotation | None:
     layer = unwrap(viewer.layers.selection.active)
     if isinstance(layer, Points):
         return workspace_annotation_of(layer, LABELS_FILE) or workspace_annotation_of(layer, PROPOSALS_FILE)
-    if isinstance(layer, Image) and (layer.metadata or {}).get("root"):
-        return find_workspace_annotation(layer.metadata["root"])
+    if isinstance(layer, Image) and record_of(layer).role is LayerRole.FRAMES:
+        return record_of(layer).workspace_annotation()
     return None
 
 
@@ -57,7 +57,7 @@ def reload_video_frames(viewer, *, has_unsaved_edits: Callable[[], bool] = lambd
         viewer.status = f"{ACTION_TEXT}: make a FreeDLC workspace video's layer active first"
         return False
     image = image_layer_of(viewer, annotation)
-    shown = [Path(str(p)).name for p in ((image.metadata or {}).get("paths") or [])] if image is not None else []
+    shown = frame_names(image) if image is not None else []
     on_disk = [Path(p).name for p in annotation.frames()]
     added, gone = set(on_disk) - set(shown), set(shown) - set(on_disk)
     if not added and not gone:

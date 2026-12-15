@@ -36,7 +36,7 @@ import numpy as np
 from napari.layers import Image, Points
 
 from napari_deeplabcut.core.edit_history import not_an_edit
-from napari_deeplabcut.core.layer_record import LayerRole, record_of
+from napari_deeplabcut.core.layer_record import LayerRole, frame_names, frame_paths, record_of, set_frame_paths
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import per_point_styles, set_markers
 from napari_deeplabcut.core.workspace_annotations import (
@@ -155,7 +155,7 @@ class VideoSession:
         """The video's frame names in the order shown: the image layer's, else the folder's."""
         image = self.image
         if image is not None:
-            return _names((image.metadata or {}).get("paths"))
+            return frame_names(image)
         return [p.name for p in self.annotation.frames()]
 
     def align(self, layer: Points) -> bool:
@@ -168,9 +168,9 @@ class VideoSession:
         image = self.image
         if image is None:
             return False
-        image_paths = list((image.metadata or {}).get("paths") or [])
+        image_paths = frame_paths(image)
         shown = _names(image_paths)
-        own = _names((layer.metadata or {}).get("paths"))
+        own = frame_names(layer)
         if not shown or own == shown:
             return bool(shown)
         position = {name: i for i, name in enumerate(shown)}
@@ -189,7 +189,7 @@ class VideoSession:
                 )
                 return False
         with not_an_edit(layer):
-            layer.metadata["paths"] = image_paths
+            set_frame_paths(layer, image_paths)
             if len(data):
                 set_markers(layer, data, layer.features.copy(), per_point_styles(layer))
         mark_layer_presentation_changed(layer)
