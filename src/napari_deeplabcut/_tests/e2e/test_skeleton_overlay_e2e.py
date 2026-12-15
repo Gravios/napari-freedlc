@@ -58,3 +58,45 @@ def test_the_skeleton_joins_the_markers_on_the_frame_shown(viewer, keypoint_cont
 
     keypoint_controls._skeleton_cb.setChecked(False)
     assert _overlay(viewer) is None
+
+
+def _delete(viewer, qtbot, layer):
+    viewer.layers.selection = {layer}
+    viewer.window._qt_viewer.layerButtons.deleteButton.click()  # the layer list's trash button
+    qtbot.wait(5)  # the overlay adds and removes its layer on the next event-loop turn
+
+
+def test_deleting_the_skeleton_layer_turns_show_skeleton_off(viewer, keypoint_controls, qtbot, tmp_path):
+    # It used to come straight back (and leave napari's sliders out of step: IndexError).
+    labels = _open_with_skeleton(viewer, qtbot, tmp_path)
+    keypoint_controls._skeleton_cb.setChecked(True)
+    _delete(viewer, qtbot, _overlay(viewer))
+    assert _overlay(viewer) is None and not keypoint_controls._skeleton_cb.isChecked()
+    viewer.layers.selection.active = labels
+    viewer.dims.set_current_step(0, 1)
+    qtbot.wait(5)
+    assert _overlay(viewer) is None  # stays off
+    keypoint_controls._skeleton_cb.setChecked(True)
+    assert _overlay(viewer) is not None
+
+
+def test_with_the_skeleton_shown_a_video_reloads_and_its_layers_can_be_deleted(
+    viewer, keypoint_controls, qtbot, tmp_path
+):
+    # Reloading removed the image while napari was still removing the labels' skeleton:
+    # IndexError in napari's sliders, the video not reopened, layers no longer deletable.
+    from skimage.io import imsave
+
+    from ..workspace_utils import FRAME_SHAPE
+
+    _open_with_skeleton(viewer, qtbot, tmp_path)
+    keypoint_controls._skeleton_cb.setChecked(True)
+    frames = unwrap(viewer.layers.selection.active).metadata["root"]  # frames/original
+    imsave(f"{frames}/img0004.png", np.zeros((*FRAME_SHAPE, 3), np.uint8), check_contrast=False)
+    assert keypoint_controls._reload_video_frames()
+    qtbot.wait(5)
+    assert sorted(ly.name for ly in viewer.layers) == ["clip-01 labels", "images", LAYER_NAME]
+    assert len(_overlay(viewer).data) == 2 and keypoint_controls._skeleton_cb.isChecked()
+    for name in ("images", "clip-01 labels"):
+        _delete(viewer, qtbot, next(ly for ly in viewer.layers if ly.name == name))
+    assert not len(viewer.layers)  # the skeleton went with its labels

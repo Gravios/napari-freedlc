@@ -250,6 +250,12 @@ class KeypointControls(ViewerSingletonWidget):
         )
         self._skeleton_cb.toggled.connect(self._skeleton_overlay.set_shown)
 
+        def _skeleton_deleted() -> None:  # the skeleton layer was deleted by hand
+            with QSignalBlocker(self._skeleton_cb):
+                self._skeleton_cb.setChecked(False)
+
+        self._skeleton_overlay.on_hidden = _skeleton_deleted
+
         grid.addWidget(self._confirm_overwrite_cb, 0, 0)
         grid.addWidget(self._show_traj_plot_cb, 1, 0)
         grid.addWidget(self._trail_cb, 2, 0)
