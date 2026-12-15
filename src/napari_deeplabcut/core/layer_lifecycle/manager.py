@@ -377,8 +377,15 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         Do not remove synchronously inside the insert callback:
         napari may still be finalizing list insertion / selection.
         """
-        self.viewer.status = reason
-        self.bus.publish(SessionConflict(reason=reason))
+        from ...core.video_sessions import role_of
+
+        mine, open_ = role_of(layer), role_of(self.active_dlc_image_layer())
+        if mine is not None and open_ is not None and mine[0] == open_[0]:
+            # the same workspace video opened again: the video sessions take its layers out and say so
+            logger.debug("Same video opened again; its image layer %r is taken out", layer.name)
+        else:
+            self.viewer.status = reason
+            self.bus.publish(SessionConflict(reason=reason))
 
         def _remove_later(ly=layer):
             try:

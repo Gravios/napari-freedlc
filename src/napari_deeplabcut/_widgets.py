@@ -75,6 +75,7 @@ from .core.metadata import (
     read_points_meta,
 )
 from .core.trails import TrailsController
+from .core.video_sessions import install_video_sessions
 from .events import (
     DEFAULT_LAYER_KINDS,
     ActiveLayerChanged,
@@ -243,6 +244,7 @@ class KeypointControls(ViewerSingletonWidget):
         self._show_traj_plot_cb.setChecked(False)
         self._show_traj_plot_cb.setEnabled(False)
         self._view_scheme_cb = QCheckBox("Show color scheme", parent=self)
+        install_video_sessions(self.viewer)  # one owner per open workspace video (core/video_sessions.py)
         self._skeleton_overlay = SkeletonOverlay(self.viewer)
         self._skeleton_cb = QCheckBox("Show skeleton", parent=self)
         self._skeleton_cb.setToolTip(
@@ -433,12 +435,10 @@ class KeypointControls(ViewerSingletonWidget):
         return False
 
     def _on_session_conflict_detected(self, reason: str) -> None:
-        QMessageBox.warning(
-            self,
-            "A labeled data folder is already loaded!",
-            f"{reason}\n\n",
-            QMessageBox.StandardButton.Ok,
-        )
+        # opened without blocking: this comes while napari is still inserting the layer
+        box = QMessageBox(QMessageBox.Icon.Warning, "A labeled data folder is already loaded!", reason, parent=self)
+        box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        box.open()
 
     def _show_debug_window(self) -> None:
         try:

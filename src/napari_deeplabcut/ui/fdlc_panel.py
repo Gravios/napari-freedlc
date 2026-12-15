@@ -301,11 +301,18 @@ class FdlcPanel(QWidget):
         return None
 
     def current_frame(self, layer: Points) -> str | None:
-        """The file name of the frame on screen."""
-        paths = (layer.metadata or {}).get("paths") or []
+        """The file name of the frame on screen: the video's image layer's (else ``layer``'s) frame shown."""
+        from napari_deeplabcut.core.video_sessions import video_sessions
+
+        sessions = video_sessions(self.viewer)
+        session = sessions.session_of(layer) if sessions is not None else None
+        if session is not None and session.image is not None:
+            names = session.frames()
+        else:
+            names = [Path(str(p)).name for p in ((layer.metadata or {}).get("paths") or [])]
         step = self.viewer.dims.current_step
         index = int(step[0]) if len(step) else 0
-        return Path(str(paths[index])).name if 0 <= index < len(paths) else None
+        return names[index] if 0 <= index < len(names) else None
 
     def unlabeled_frames(self, annotation: WorkspaceAnnotation) -> list[str] | None:
         """The frames with no marker in the open labels layer (edits not saved yet count); None without one."""
@@ -463,8 +470,15 @@ class FdlcPanel(QWidget):
                 f"{type(err).__name__}: {err}\n\nThey are in proposals.parquet; the log has the details.",
             )
             return
-        if counts is None or (not run.all_unlabeled and frame_index_of_labels(self.viewer, run) is None):
-            # no labels layer shows the frames: the proposals layer does
+        if counts is not None and not run.all_unlabeled and frame_index_of_labels(self.viewer, run) is None:
+            labels = points_layer_of(self.viewer, run.annotation, LABELS_FILE)
+            raise RuntimeError(
+                f"the labels layer {labels.name!r} does not show {run.frames[0]} (its frames are not the video's "
+                f"{len(labels.metadata.get('paths') or [])} frames). The markers are in proposals.parquet; "
+                "File > Reload video frames, or closing the video's layers and opening it again, reads them in."
+            )
+        if counts is None:
+            # no labels layer: the proposals layer shows the frames
             layer = show_frame_proposals(self.viewer, run.annotation, run.frames)
             if layer is not None:
                 self.viewer.layers.selection.active = layer

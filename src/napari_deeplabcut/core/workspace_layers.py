@@ -35,7 +35,17 @@ def workspace_annotation_of(layer, file_name: str, annotation: WorkspaceAnnotati
 
 
 def points_layer_of(viewer, annotation: WorkspaceAnnotation, file_name: str) -> Points | None:
-    """The open layer of ``annotation``'s ``file_name`` table (labels or proposals)."""
+    """The open layer of ``annotation``'s ``file_name`` table (labels or proposals).
+
+    With the viewer's video sessions (:mod:`.video_sessions`, installed by the Keypoint
+    controls) it is the video's own layer, put on the frames of the video's image layer.
+    """
+    from napari_deeplabcut.core.video_sessions import video_sessions
+
+    sessions = video_sessions(viewer)
+    if sessions is not None:
+        session = sessions.session(annotation)
+        return session.layer(file_name, aligned=True) if session is not None else None
     for layer in viewer.layers:
         if workspace_annotation_of(layer, file_name, annotation) is not None:
             return layer
@@ -44,6 +54,12 @@ def points_layer_of(viewer, annotation: WorkspaceAnnotation, file_name: str) -> 
 
 def image_layer_of(viewer, annotation: WorkspaceAnnotation) -> Image | None:
     """The open image layer of ``annotation``'s extracted frames."""
+    from napari_deeplabcut.core.video_sessions import video_sessions
+
+    sessions = video_sessions(viewer)
+    if sessions is not None:
+        session = sessions.session(annotation)
+        return session.image if session is not None else None
     frames_dir = annotation.frames_dir.resolve()
     for layer in viewer.layers:
         root = (layer.metadata or {}).get("root") if isinstance(layer, Image) else None
