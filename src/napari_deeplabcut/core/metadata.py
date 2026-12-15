@@ -428,9 +428,6 @@ class MergePolicy(str, Enum):
     REPLACE = "replace"
 
 
-# _EMPTY = (None, "", [], {})
-
-
 def _is_empty_value(v: Any) -> bool:
     # Treat 0 and False as legitimate values, not "empty"
     if v is None:

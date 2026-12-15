@@ -14,7 +14,7 @@ tracking key, the header), and is :attr:`LayerRole.OTHER` when nothing fits.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -60,10 +60,6 @@ class LayerRecord:
     project: str | None = None
     multi_animal: bool = False
 
-    @property
-    def is_keypoints(self) -> bool:
-        return self.role in KEYPOINT_ROLES
-
     def workspace_annotation(self):
         """The workspace video (``WorkspaceAnnotation``) of a frames, labels or proposals layer."""
         if self.annotation is None:
@@ -85,9 +81,6 @@ class LayerRecord:
             project=data.get("project"),
             multi_animal=bool(data.get("multi_animal", False)),
         )
-
-    def with_role(self, role: LayerRole) -> LayerRecord:
-        return replace(self, role=role)
 
 
 def stamp(metadata: dict, record: LayerRecord) -> dict:

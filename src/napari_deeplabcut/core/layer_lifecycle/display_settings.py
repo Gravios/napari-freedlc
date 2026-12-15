@@ -107,20 +107,6 @@ def apply_points_display_settings(
     return layer
 
 
-def apply_tracking_result_display_settings(
-    layer: Points,
-    *,
-    source: Points | None = None,
-) -> Points:
-    """Apply the standard visual style for tracking-result Points layers."""
-
-    return apply_points_display_settings(
-        layer,
-        TRACKING_RESULT_POINTS_DISPLAY,
-        source=source,
-    )
-
-
 def _safe_set(obj: Any, attr: str, value: Any) -> None:
     try:
         setattr(obj, attr, value)

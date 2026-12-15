@@ -201,16 +201,6 @@ class DLCHeaderModel(BaseModel):
         except ValueError:
             return None
 
-    def _get_level_values(self, idx: int) -> list[str]:
-        if not self.columns:
-            return []
-        vals = []
-        for t in self.columns:
-            if idx < len(t):
-                vals.append(str(t[idx]))
-        # stable unique, preserve order
-        return list(dict.fromkeys(vals))
-
     def _canonical_4(self) -> list[tuple[str, str, str, str]]:
         """
         Return canonical 4-tuples (scorer, individuals, bodyparts, coords).

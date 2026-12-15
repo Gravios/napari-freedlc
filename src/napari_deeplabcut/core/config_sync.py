@@ -25,7 +25,8 @@ def _coerce_point_size(value, *, default: int = 6, minimum: int = 1, maximum: in
     return max(minimum, min(maximum, size))
 
 
-def _layer_source_path(layer) -> str | None:
+def layer_source_path(layer) -> str | None:
+    """The file napari read the layer from, if any."""
     try:
         src = getattr(layer, "source", None)
         p = getattr(src, "path", None) if src is not None else None
@@ -110,7 +111,7 @@ def resolve_config_path_from_layer(
     for value in (
         md.get("project"),
         md.get("root"),
-        _layer_source_path(layer),
+        layer_source_path(layer),
         fallback_project,
         fallback_root,
     ):

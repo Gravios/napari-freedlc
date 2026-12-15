@@ -34,8 +34,6 @@ from napari_deeplabcut.events import ActiveLayerChanged, KeybindingsChanged, app
 from napari_deeplabcut.napari_compat.window import dock_of, docked_widgets
 from napari_deeplabcut.ui.input_prefs_dialog import InputPreferencesDialog
 
-# from napari_deeplabcut.core.dataframes import summarize_keypoint_conflicts
-
 Tip = namedtuple("Tip", ["msg", "pos"])
 
 # --------------------------------------------------------------------------------
@@ -327,11 +325,6 @@ class Shortcuts(QDialog):
             if not active_is_points:
                 return False, "No active Points layer."
             return True, None
-
-        # Optional: support extra conditions later, e.g. multi-animal-only
-        # if getattr(spec, "requires_multianimal", False):
-        #     if not active_is_points or not self._is_multianimal(active):
-        #         return False, "Only available for multi-animal Points layers."
 
         return True, None
 

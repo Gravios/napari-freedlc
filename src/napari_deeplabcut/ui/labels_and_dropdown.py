@@ -36,9 +36,6 @@ class DropdownMenu(QComboBox):
         super().__init__(parent)
         self.update_items(labels)
 
-        # Targets the opened dropdown list (when clicking)
-        self.view().installEventFilter(self)
-
     def _do_skip_key(self, event) -> bool:
         if event.type() != QEvent.Type.KeyPress:
             return False
@@ -55,14 +52,6 @@ class DropdownMenu(QComboBox):
             event.ignore()
             return
         super().keyPressEvent(event)
-
-    def eventFilter(self, watched, event):  # opened dropdown list
-        # disabled for now as menu behaves correctly when focused
-        # if watched is self.view() and self._do_skip_key(event):
-        #     event.ignore()
-        #     return True
-
-        return super().eventFilter(watched, event)
 
     def update_to(self, text: str):
         index = self.findText(str(text))

@@ -282,9 +282,6 @@ class KeypointControls(ViewerSingletonWidget):
         self._view_scheme_cb.setChecked(True)
         self._view_scheme_cb.toggled.connect(self._show_color_scheme)
         self._show_color_scheme()
-        # self._color_scheme_panel.display.added.connect(
-        #     lambda w: w.part_label.clicked.connect(self._on_color_scheme_label_clicked),
-        # )
 
         self._points_interactions = PointsInteractionObserver(
             self.viewer,
@@ -330,16 +327,13 @@ class KeypointControls(ViewerSingletonWidget):
 
         # Slightly delay docking so it is shown underneath the KeypointsControls widget
         # NOTE we may want to switch to timers owned by the widget instead of fire-and-forget
-        # QTimer.singleShot(10, self.silently_dock_canvas)
         self._schedule_once("startup_dock_canvas", 10, self.silently_dock_canvas)
 
         # If layers already exist (user loaded data before opening this widget),
         # adopt them so keypoint controls take ownership immediately.
-        # QTimer.singleShot(0, self._adopt_existing_layers)
         self.layer_manager.schedule_initial_adoption()
 
         # Refresh layers stats widget
-        # QTimer.singleShot(0, self._refresh_layer_status_panel)
         self._schedule_once("initial_layer_status_refresh", 0, self._refresh_layer_status_panel)
 
     @cached_property
@@ -913,7 +907,6 @@ class KeypointControls(ViewerSingletonWidget):
         except Exception:
             return None
 
-        # if isinstance(res, ValidationError):
         if hasattr(res, "errors"):
             return None
 
@@ -1336,7 +1329,6 @@ class KeypointControls(ViewerSingletonWidget):
 
         with log_timing(logger, f"on_active_layer_change value={getattr(layer, 'name', None)!r}", threshold_ms=0.0):
             self._color_grp.setVisible(self.layer_manager.is_multianimal(layer))
-            # self._update_color_scheme() # if needed
             self._sync_dropdown_visibility()
 
             self._refresh_layer_status_panel()

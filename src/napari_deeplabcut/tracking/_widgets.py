@@ -78,7 +78,6 @@ class TrackingControls(ViewerSingletonWidget):
         self._singleton_finalize_init()
         self._viewer = self.canonical_viewer(viewer)
         self.lifecycle_manager = get_or_create_layer_manager(viewer)
-        # self.setObjectName("napari-deeplabcut-tracking-controls")
         self.setProperty("ndlc_tracking_controls", True)
 
         # Layout
@@ -454,9 +453,7 @@ class TrackingControls(ViewerSingletonWidget):
                 return
 
             max_frames = self.video_layer.data.shape[0] - 1
-            # logger.debug(f"Updating tracking controls for video with {max_frames + 1} frames.")
             current_frame = max(0, min(self._viewer.dims.current_step[0], max_frames))
-            # logger.debug(f"Current frame: {current_frame}")
             self._reference_spinbox.setRange(0, max_frames)
             self._reference_spinbox.setValue(current_frame)
 
@@ -553,7 +550,6 @@ class TrackingControls(ViewerSingletonWidget):
     @Slot()
     def tracking_started(self):
         self.is_tracking = True
-        # self._tracking_progress_bar.setValue(0) # let model handle this
         self._tracking_progress_bar.setMaximum(0)  # indeterminate progress until model sends an update
 
     @Slot(object)
@@ -870,7 +866,6 @@ class TrackingControls(ViewerSingletonWidget):
         range_controls_layout = QGridLayout()  # 3 by 5
         self._backward_slider.setRange(-100, 0)
         # NOTE : check why this is not inverting the slider appearance as expected
-        # self._backward_slider.setInvertedAppearance(True)
         range_controls_layout.addWidget(self._backward_slider, 0, 0, 1, 2)
         self._backward_spinbox_absolute.setRange(0, 100)
         self._backward_spinbox_absolute.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -945,12 +940,6 @@ class TrackingControls(ViewerSingletonWidget):
 
         tracking_controls_layout = QGridLayout()  # 2 by 3
         # NOTE : leaving previous unicode characters as comments for reference
-        # self._tracking_backward_button.setText("⇤")
-        # self._tracking_backward_end_button.setText("⇤⇤")
-        # self._tracking_stop_button.setText("□")
-        # self._tracking_forward_button.setText("⇥")
-        # self._tracking_forward_end_button.setText("⇥⇥")
-        # self._tracking_bothway_button.setText("↹")
         self._tracking_backward_button.setIcon(themed_icon("go-previous", QStyle.StandardPixmap.SP_ArrowLeft))
         tracking_controls_layout.addWidget(self._tracking_backward_button, 0, 0)
         self._tracking_backward_end_button.setIcon(

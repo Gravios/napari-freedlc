@@ -327,9 +327,6 @@ class TrailsController:
     def layer(self) -> Tracks | None:
         return self._trails
 
-    def has_live_trails(self) -> bool:
-        return self._trails is not None
-
     def current_source_layer(self) -> Points | None:
         active = self._viewer.layers.selection.active
         managed = list(self._managed_points_layers_getter())

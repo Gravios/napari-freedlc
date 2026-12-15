@@ -281,17 +281,6 @@ class KeypointStore:
             self._layer_ref = None
             self._strong_layer_ref = layer
 
-        # Avoid repeated validated metadata reads when rebinding the same live layer.
-        # NOTE: metadata/header may have changed even when layer is the same,
-        # therefore this is unsafe. Properly skipping would require checking header signatures
-        # if same_layer:
-        #     logger.debug(
-        #         "Skipping KeypointStore header refresh for same layer_id=%r name=%r",
-        #         self._layer_id,
-        #         getattr(layer, "name", layer),
-        #     )
-        #     return
-
         self._refresh_header_from_layer(layer)
 
     def _refresh_header_from_layer(self, layer: Points) -> None:

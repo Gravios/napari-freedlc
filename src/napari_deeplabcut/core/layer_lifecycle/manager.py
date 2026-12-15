@@ -17,6 +17,7 @@ from napari_deeplabcut.core.layer_record import frame_paths, set_frame_paths
 from napari_deeplabcut.core.video_sessions import role_of
 
 from ...core import keypoints
+from ...core.config_sync import layer_source_path
 from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
 from ...core.layer_changes import deferred_while_busy
@@ -409,15 +410,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
     # ------------------------------------------------------------------ #
     # Layer setup managers                                               #
     # ------------------------------------------------------------------ #
-    @staticmethod
-    def _layer_source_path(layer) -> str | None:
-        """Best-effort access to napari layer source path (may not exist)."""
-        try:
-            src = getattr(layer, "source", None)
-            p = getattr(src, "path", None) if src is not None else None
-            return str(p) if p else None
-        except Exception:
-            return None
 
     @staticmethod
     def get_header_model_from_metadata(md: dict) -> DLCHeaderModel | None:
@@ -500,9 +492,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
     def validate_header(self, layer: Points) -> bool:
         res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
         if hasattr(res, "errors") or getattr(res, "header", None) is None:
-            # self.viewer.status = (
-            #     "This Points layer does not look like a DLC keypoints layer. Missing a valid DLC header."
-            # )
             logger.debug("Points layer %r failed DLC header validation: %s", getattr(layer, "name", layer), res)
             return False
         return True
@@ -526,7 +515,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         root = infer_image_root(
             explicit_root=md.get("root"),
             paths=paths,
-            source_path=self._layer_source_path(layer),
+            source_path=layer_source_path(layer),
         )
 
         incoming = ImageMetadata(
@@ -974,15 +963,10 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             )
             return None
 
-        # current_keypoint_set = set(reference_header.bodyparts)
-        # new_keypoint_set = set(new_header.bodyparts)
-        # diff = tuple(sorted(new_keypoint_set.difference(current_keypoint_set)))
         headers_equal = reference_header.model_dump() == new_header.model_dump()
         current_kpt_set = set(reference_header.bodyparts)
         new_kpt_set = set(new_header.bodyparts)
         diff = tuple(sorted(new_kpt_set.difference(current_kpt_set)))
-
-        # message = f"New keypoint{'s' if len(diff) > 1 else ''} {', '.join(diff)} found from config." if diff else ""
 
         if diff:
             message = f"New keypoint{'s' if len(diff) > 1 else ''} {', '.join(diff)} found from config."

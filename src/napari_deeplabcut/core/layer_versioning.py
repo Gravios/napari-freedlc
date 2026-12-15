@@ -154,10 +154,6 @@ class LayerChangeRegistry:
 _LAYER_CHANGES = LayerChangeRegistry()
 
 
-def ensure_layer_change_hooks(layer: Layer) -> LayerChangeGenerations:
-    return _LAYER_CHANGES.ensure_hooks(layer)
-
-
 def layer_change_generations(layer: Layer) -> LayerChangeGenerations:
     return _LAYER_CHANGES.generations_for(layer)
 

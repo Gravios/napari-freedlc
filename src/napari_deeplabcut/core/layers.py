@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 import numpy as np
-from napari.layers import Image, Points, Shapes, Tracks
+from napari.layers import Image, Points
 from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.core.keypoints import build_color_cycles
@@ -163,20 +163,6 @@ def find_first_layer(
     return None
 
 
-def find_last_layer(
-    viewer_or_layers: Any,
-    layer_type: type[T],
-    predicate: Callable[[T], bool] | None = None,
-) -> T | None:
-    """Return the last layer of type ``layer_type`` that matches ``predicate``."""
-    pred = predicate or (lambda _ly: True)
-    last: T | None = None
-    for ly in iter_layers(viewer_or_layers):
-        if isinstance(ly, layer_type) and pred(ly):
-            last = ly
-    return last
-
-
 # --------------------
 # Convenience wrappers
 # --------------------
@@ -213,14 +199,6 @@ def get_points_layer_with_tables(viewer_or_layers: Any) -> Any | None:
             return False
 
     return find_first_layer(viewer_or_layers, Points, _has_tables)
-
-
-def get_first_shapes_layer(viewer_or_layers: Any) -> Any | None:
-    return find_first_layer(viewer_or_layers, Shapes)
-
-
-def get_first_tracks_layer(viewer_or_layers: Any) -> Any | None:
-    return find_first_layer(viewer_or_layers, Tracks)
 
 
 @dataclass(frozen=True)
@@ -450,13 +428,6 @@ def per_point_styles(layer: Points) -> dict[str, np.ndarray]:
         if values.ndim >= 1 and len(values) == n:
             out[name] = values.copy()
     return out
-
-
-def set_per_point_styles(layer: Points, styles: dict[str, np.ndarray]) -> None:
-    """Set the per-point arrays in ``styles`` that fit ``layer``'s points."""
-    for name, values in styles.items():
-        if len(values) == len(layer.data):
-            setattr(layer, name, values)
 
 
 def set_features(layer: Points, features) -> None:
@@ -929,46 +900,6 @@ class PointsInteractionEvent:
     viewer: Any
     layer: Points | None
     reasons: frozenset[str]
-
-
-def capture_points_state(
-    layer: Points,
-    *,
-    include_data: bool = False,
-    include_properties: bool = False,
-) -> dict[str, Any]:
-    """
-    Best-effort snapshot helper for future history/undo systems.
-
-    This is intentionally separate from the observer so callers can choose
-    whether they want lightweight interaction events or heavier snapshots.
-    """
-    data = getattr(layer, "data", None)
-    try:
-        n_points = 0 if data is None else len(data)
-    except Exception:
-        n_points = 0
-
-    state: dict[str, Any] = {
-        "name": getattr(layer, "name", None),
-        "selected_data": tuple(sorted(int(i) for i in getattr(layer, "selected_data", set()) or set())),
-        "n_points": n_points,
-    }
-
-    if include_data:
-        try:
-            state["data"] = getattr(layer, "data", None).copy()
-        except Exception:
-            state["data"] = None
-
-    if include_properties:
-        try:
-            props = getattr(layer, "properties", {}) or {}
-            state["properties"] = {k: v.copy() if hasattr(v, "copy") else v for k, v in dict(props).items()}
-        except Exception:
-            state["properties"] = None
-
-    return state
 
 
 class PointsInteractionObserver:

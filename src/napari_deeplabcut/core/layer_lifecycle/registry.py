@@ -133,10 +133,6 @@ class RuntimeRegistry(Generic[StoreT]):
         resolved = entry.resolve_layer()
         return resolved is layer
 
-    def contains_layer_id(self, layer_id: int) -> bool:
-        """Whether a registry entry exists for this id (live or stale)."""
-        return layer_id in self._entries_by_id
-
     def register(self, layer: Any, runtime: ManagedPointsRuntime[StoreT]) -> None:
         layer_id = id(layer)
         if layer_id in self._entries_by_id:

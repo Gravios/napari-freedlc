@@ -80,15 +80,6 @@ def canonical_key(key: str) -> str:
     return str(binding)
 
 
-def _canonical_keys(keys: Iterable[str]) -> tuple[str, ...]:
-    out: list[str] = []
-    for key in keys:
-        text = canonical_key(key)
-        if text not in out:
-            out.append(text)
-    return tuple(out)
-
-
 @dataclass(frozen=True)
 class Command:
     """One rebindable shortcut."""

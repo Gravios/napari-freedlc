@@ -27,12 +27,12 @@ def test_coerce_point_size_rounds_and_clamps():
 
 def test_layer_source_path_returns_string_when_available():
     layer = DummyLayer(source_path="/tmp/some/file.png")
-    assert cs._layer_source_path(layer) == "/tmp/some/file.png"
+    assert cs.layer_source_path(layer) == "/tmp/some/file.png"
 
 
 def test_layer_source_path_returns_none_when_source_missing():
     layer = DummyLayer()
-    assert cs._layer_source_path(layer) is None
+    assert cs.layer_source_path(layer) is None
 
 
 def test_layer_source_path_returns_none_when_source_path_access_fails():
@@ -43,7 +43,7 @@ def test_layer_source_path_returns_none_when_source_path_access_fails():
 
     layer = DummyLayer()
     layer.source = BadSource()
-    assert cs._layer_source_path(layer) is None
+    assert cs.layer_source_path(layer) is None
 
 
 # -----------------------------------------------------------------------------

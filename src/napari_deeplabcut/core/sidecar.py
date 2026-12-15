@@ -95,20 +95,9 @@ def _migrate_sidecar_payload(payload: dict[str, Any]) -> dict[str, Any]:
     out = dict(payload)
     version = out.get("schema_version", 1)
 
-    # Future-proof migration chain template:
-    while version < _SCHEMA_VERSION:
-        if version == 1:
-            # Example for a future v2 migration:
-            # out = _migrate_v1_to_v2(out)
-            # version = 2
-            break
-        # elif version == 2:
-        #     out = _migrate_v2_to_v3(out)
-        #     version = 3
-        # ...
-        else:
-            logger.debug("Unknown sidecar schema_version=%r; falling back conservatively.", version)
-            break
+    # v1 is the only schema so far. Add a step here (v1 -> v2, ...) when _SCHEMA_VERSION goes up.
+    if version < _SCHEMA_VERSION:
+        logger.debug("Unknown sidecar schema_version=%r; falling back conservatively.", version)
 
     out["schema_version"] = _SCHEMA_VERSION
     return out

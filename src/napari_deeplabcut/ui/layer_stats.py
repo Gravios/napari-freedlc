@@ -49,7 +49,6 @@ class LayerStatusPanel(QGroupBox):
         self._progress_value.setCursor(Qt.CursorShape.WhatsThisCursor)
         self._progress_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
-        # self._progress_info = QLabel("ℹ")
         self._progress_info = QToolButton(self)
         theme = None
         if self.viewer is not None:
@@ -121,12 +120,6 @@ class LayerStatusPanel(QGroupBox):
         # Ensure non-mouse / programmatic changes also update the visual layer size
         self.point_size_changed.emit(int(value))  # visual update on commit
         self.point_size_commit_requested.emit(int(value))  # save / persist
-
-    def _emit_commit(self) -> None:
-        self.point_size_commit_requested.emit(self.point_size())
-
-    def point_size(self) -> int:
-        return int(self._size_slider.value())
 
     def set_point_size(self, value: int) -> None:
         blocker = QSignalBlocker(self._size_slider)
@@ -245,17 +238,17 @@ class LayerStatusPanel(QGroupBox):
         self._progress_container.setToolTip(details_text)
 
     def set_no_active_points_layer(self) -> None:
-        self._progress_value.setText("No active keypoints layer")
-        self._progress_value.setToolTip("")
-        self._progress_info.setToolTip("")
-        self._progress_container.setToolTip("")
-        self._progress_details_text = ""
-        self.set_point_size_enabled(False, reason="Select a DLC keypoints layer to edit point size.")
+        self._show_unavailable("No active keypoints layer", "Select a DLC keypoints layer to edit point size.")
 
     def set_invalid_points_layer(self) -> None:
-        self._progress_value.setText("Active layer is not a DLC keypoints layer")
+        self._show_unavailable(
+            "Active layer is not a DLC keypoints layer", "This control only works for DLC keypoints layers."
+        )
+
+    def _show_unavailable(self, text: str, reason: str) -> None:
+        self._progress_value.setText(text)
         self._progress_value.setToolTip("")
         self._progress_info.setToolTip("")
         self._progress_container.setToolTip("")
         self._progress_details_text = ""
-        self.set_point_size_enabled(False, reason="This control only works for DLC keypoints layers.")
+        self.set_point_size_enabled(False, reason=reason)

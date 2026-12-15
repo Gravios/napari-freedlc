@@ -82,7 +82,6 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
 
         with mplstyle.context(self.mpl_style_sheet_path):
             self.canvas = FigureCanvas()
-            # self.canvas.figure.set_size_inches(4, 2, forward=True)
             self.canvas.figure.set_layout_engine("constrained")
             self.ax = self.canvas.figure.subplots()
             self._reset_axes()
@@ -123,8 +122,6 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         slider_row.addWidget(self.slider, stretch=1)
         slider_row.addWidget(self.slider_value, stretch=0)
         layout.addLayout(slider_row, stretch=0)
-
-        # self.setLayout(layout)
 
         self.frames = []
         self.keypoints = []
@@ -823,20 +820,6 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
                 )
             elif text == "Zoom":
                 action.setToolTip("Zoom to rectangle; Click once to activate; Click again to deactivate")
-
-    def _df_has_individuals(self) -> bool:
-        if self._plot_state is None:
-            return False
-        if self._plot_state.df is None:
-            return False
-        try:
-            cols = self._plot_state.df.columns
-            if "individuals" not in cols.names:
-                return False
-            vals = [str(v) for v in cols.get_level_values("individuals").unique()]
-            return any(v != "" for v in vals)
-        except Exception:
-            return False
 
     def _resolved_face_color_cycles(self, layer: Points) -> dict[str, dict]:
         """
