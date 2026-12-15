@@ -23,6 +23,7 @@ from napari_deeplabcut.core.provenance import (
     resolve_output_path_from_metadata,
     should_nan_clear_existing_for_save,
 )
+from napari_deeplabcut.core.workspace_annotations import is_workspace_table, what_saving_writes
 
 
 def compute_overwrite_report_for_points_save(
@@ -152,6 +153,9 @@ def compute_overwrite_report_for_points_save(
         return None
 
     df_old = read_annotation_table(out, scorer=header_for_save.scorer)
+    if is_workspace_table(out):
+        # the save merges with what FreeDLC changed on disk: check what it will write
+        df_new = what_saving_writes(out, df_new, scorer=header_for_save.scorer)
 
     key_conflict = keypoint_conflicts(df_old, df_new)
 

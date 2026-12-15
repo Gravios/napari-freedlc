@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 
 import numpy as np
 import pandas as pd
@@ -51,3 +52,40 @@ def test_the_video_s_folder_holds_freedlc_s_lock_while_it_is_open(viewer, keypoi
     for layer in list(viewer.layers):
         viewer.layers.remove(layer)
     assert not lock.exists()  # the video closed: FreeDLC may change its labels again
+
+
+def test_a_video_open_in_another_napari_is_said_in_the_viewer(viewer, keypoint_controls, qtbot, tmp_path):
+    # It used to be only logged: two napari windows saving the same video went unnoticed.
+    folder = make_workspace(tmp_path, labels=labels_long(FRAMES[:1]))
+    other = {"pid": os.getppid(), "host": socket.gethostname(), "tool": "napari-freedlc", "contract": 2}
+    (folder / ANNOTATOR_LOCK).write_text(json.dumps(other))
+    _open(viewer, qtbot, folder)
+    assert "open in another napari" in viewer.status
+    assert json.loads((folder / ANNOTATOR_LOCK).read_text())["pid"] == os.getppid()  # theirs is left alone
+
+
+def test_the_save_check_names_only_napari_s_changes_not_freedlc_s(
+    viewer, keypoint_controls, qtbot, tmp_path, overwrite_confirm
+):
+    # It asked to confirm deleting the markers fdlc import labels --force had added: the
+    # save keeps them, so it only names what napari itself deletes or moves.
+    overwrite_confirm.capture()
+    folder = make_workspace(tmp_path, labels=labels_long(FRAMES[:2]))
+    labels = unwrap(_open(viewer, qtbot, folder)["clip-01 labels"])
+    disk = pd.read_parquet(folder / "labels.parquet")
+    pd.concat([disk, labels_long([FRAMES[3]])]).to_parquet(folder / "labels.parquet", index=False)  # FreeDLC's
+    _save(viewer, keypoint_controls, qtbot, labels)
+    assert not overwrite_confirm.calls  # nothing on disk is lost or changed by napari
+    assert FRAMES[3] in set(pd.read_parquet(folder / "labels.parquet").dropna()["image"])
+
+    data = np.array(labels.data, copy=True)
+    gone = int(np.flatnonzero(data[:, 0] == 1)[0])
+    data[gone, 1:] = np.nan  # napari deletes a marker of frame 1
+    features = labels.features.copy()
+    labels.data = data
+    labels.features = features
+    _save(viewer, keypoint_controls, qtbot, labels)
+    assert len(overwrite_confirm.calls) == 1 and overwrite_confirm.calls[0]["n_deletions"] == 1
+    saved = set(pd.read_parquet(folder / "labels.parquet").dropna()["image"])
+    assert FRAMES[3] in saved  # a second save keeps FreeDLC's markers too: napari never had them
+    assert "kept" not in viewer.status  # and does not report them as new again

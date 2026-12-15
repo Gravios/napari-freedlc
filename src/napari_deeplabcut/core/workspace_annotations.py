@@ -90,7 +90,8 @@ from napari_deeplabcut.core.workspace_contract import LABEL_COLUMNS as _LONG_COL
 
 _KEY = ["image", "individual", "bodypart"]
 #: the labels as napari last read or wrote them, by labels.parquet: the base of a save's merge
-_bases: dict[str, Any] = {}
+_bases: dict[str, Any] = {}  # what napari's layer holds of a video's labels: what a save merges against
+_written: dict[str, Any] = {}  # what napari last read or wrote in labels.parquet: what a save notes as kept
 #: what the last saves found and kept (changes made on disk meanwhile), for the save to report
 _save_notes: list[str] = []
 
@@ -410,9 +411,21 @@ def _write_labels_record(ann: WorkspaceAnnotation) -> None:
     write_whole(ann.labels_record, lambda partial: partial.write_text(tomli_w.dumps(record), encoding="utf-8"))
 
 
-def remember_base(ann: WorkspaceAnnotation, long) -> None:
-    """Remember ``long`` (original pixels) as the labels napari has of ``ann``: what a save merges against."""
-    _bases[str(ann.labels.resolve())] = long[_LONG_COLUMNS].copy() if long is not None else None
+def remember_base(ann: WorkspaceAnnotation, long, *, written=None) -> None:
+    """Remember ``long`` (original pixels) as the labels napari has of ``ann``: what a save merges against.
+
+    ``written``: what labels.parquet holds now, when that differs from napari's labels
+    (a save that kept markers FreeDLC added, which napari's layer does not show);
+    ``long`` otherwise.
+    """
+    key = str(ann.labels.resolve())
+    _bases[key] = long[_LONG_COLUMNS].copy() if long is not None else None
+    written = long if written is None else written
+    _written[key] = written[_LONG_COLUMNS].copy() if written is not None else None
+
+
+def _written_of(ann: WorkspaceAnnotation):
+    return _written.get(str(ann.labels.resolve()))
 
 
 def base_of(ann: WorkspaceAnnotation):
@@ -436,7 +449,7 @@ def _cells(long):
     return table.drop_duplicates(_KEY, keep="last").set_index(_KEY)[["x", "y"]].astype(float)
 
 
-def three_way_merge(base, disk, mine):
+def three_way_merge(base, disk, mine, *, written=None):
     """Merge napari's labels (``mine``) with ``disk``'s, given what napari read (``base``).
 
     Each marker (image, individual, bodypart) is napari's when napari changed it since
@@ -445,13 +458,16 @@ def three_way_merge(base, disk, mine):
     napari's own edits are written. A marker changed on both sides keeps napari's.
     Images left with no marker placed are not written. Returns the merged long table
     and ``(kept, conflicts)``: how many markers came from the disk's changes, and how
-    many changed on both sides.
+    many changed on both sides. ``written`` (default ``base``): what napari last wrote
+    in the file, so markers it kept from the disk at an earlier save are not counted
+    as changed there again.
     """
     import numpy as np
 
     b, d, m = _cells(base), _cells(disk), _cells(mine)
-    keys = d.index.union(m.index).union(b.index)
-    b, d, m = (t.reindex(keys) for t in (b, d, m))
+    w = b if written is None else _cells(written)
+    keys = d.index.union(m.index).union(b.index).union(w.index)
+    b, d, m, w = (t.reindex(keys) for t in (b, d, m, w))
 
     def same(p, q):
         return ((p.isna() & q.isna()) | ((p - q).abs() < 1e-6)).all(axis=1).to_numpy()
@@ -459,8 +475,9 @@ def three_way_merge(base, disk, mine):
     mine_changed, disk_changed = ~same(m, b), ~same(d, b)
     merged = d.copy()
     merged[mine_changed] = m[mine_changed]
-    kept = int((disk_changed & ~mine_changed).sum())
-    conflicts = int((mine_changed & disk_changed & ~same(m, d)).sum())
+    new_on_disk = ~same(d, w)
+    kept = int((new_on_disk & disk_changed & ~mine_changed).sum())
+    conflicts = int((mine_changed & disk_changed & new_on_disk & ~same(m, d)).sum())
     long = merged.reset_index()
     placed = long["x"].notna() & long["y"].notna()
     labeled = set(long.loc[placed, "image"])
@@ -468,6 +485,42 @@ def three_way_merge(base, disk, mine):
     long = long.sort_values(_KEY, kind="stable").reset_index(drop=True)[_LONG_COLUMNS]
     long[["x", "y"]] = long[["x", "y"]].astype(np.float64)
     return long, (kept, conflicts)
+
+
+def _placed(long):
+    placed = long["x"].notna() & long["y"].notna()
+    return long[placed].reset_index(drop=True)
+
+
+def what_saving_writes(path: str | Path, wide, *, scorer: str | None = None):
+    """The labels saving ``wide`` (napari's wide table) to ``path`` writes, as a table like ``wide``.
+
+    That is napari's labels merged with what changed in ``labels.parquet`` since napari
+    read it (:func:`three_way_merge`), so a save's overwrite and deletion check names
+    only what napari changes, not markers FreeDLC added meanwhile that the save keeps.
+    ``wide`` itself when there is nothing to merge with. ``scorer`` is unused (the
+    scorer level of ``wide`` is kept); it is accepted for callers that name it.
+    """
+    import pandas as pd
+
+    ann = find_workspace_annotation(path)
+    base = base_of(ann) if ann is not None else None
+    if base is None or Path(path).name != LABELS_FILE or not ann.labels.is_file():
+        return wide
+    disk = read_long(ann.labels, space=read_labels_space(ann))
+    merged, _ = three_way_merge(base, disk, wide_to_long(wide), written=_written_of(ann))
+    cells = _cells(merged)
+    images = [_image_name(k) for k in wide.index]
+    names = list(wide.columns.names)
+    result = wide.copy()
+    for column in wide.columns:
+        fields = dict(zip(names, column, strict=True))
+        if fields.get("coords") not in ("x", "y"):
+            continue
+        individual = str(fields.get("individuals", "") or SINGLE_INDIVIDUAL)
+        keys = pd.MultiIndex.from_arrays([images, [individual] * len(images), [str(fields["bodyparts"])] * len(images)])
+        result[column] = cells[fields["coords"]].reindex(keys).to_numpy()
+    return result
 
 
 def write_labels(ann: WorkspaceAnnotation, long) -> list[Path]:
@@ -484,7 +537,8 @@ def write_labels(ann: WorkspaceAnnotation, long) -> list[Path]:
     base = base_of(ann)
     if base is not None and ann.labels.is_file():
         disk = read_long(ann.labels, space=read_labels_space(ann))
-        long, (kept, conflicts) = three_way_merge(base, disk, long)
+        mine = long
+        long, (kept, conflicts) = three_way_merge(base, disk, mine, written=_written_of(ann))
         if kept or conflicts:
             note = f"{ann.video_id}: kept {kept} marker(s) changed in labels.parquet since napari read it"
             if conflicts:
@@ -492,11 +546,14 @@ def write_labels(ann: WorkspaceAnnotation, long) -> list[Path]:
             logger.warning("%s", note)
             _save_notes.append(note)
     else:
+        mine = long
         labeled = labeled_images(long)
         long = long[long["image"].isin(labeled)].reset_index(drop=True)
     _write_parquet(long, ann.labels)
     _write_labels_record(ann)
-    remember_base(ann, long)
+    # napari's layer holds its own labels, not the markers kept from the disk: the next
+    # save merges against those, or it would take them out as deleted in napari
+    remember_base(ann, _placed(mine), written=long)
     written = [ann.labels, ann.labels_record]
     if prune_proposals(ann, labeled_images(long)):
         written.append(ann.proposals)

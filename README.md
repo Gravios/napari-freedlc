@@ -21,7 +21,11 @@ A napari plugin for keypoint annotation and label refinement, also used within D
 
 This repository is **napari-freedlc**, the fork of napari-deeplabcut used by
 [FreeDLC](https://github.com/Gravios/FreeDLC); see FreeDLC's
-[workspace guide](https://github.com/Gravios/FreeDLC/blob/main/docs/workspace_cli.md).
+[workspace guide](https://github.com/Gravios/FreeDLC/blob/main/docs/workspace_cli.md), and
+[docs/freedlc.md](docs/freedlc.md) for how the two work together: the annotation
+contract, the lock FreeDLC honours while a video is open, saving that keeps FreeDLC's
+changes, labeling with FreeDLC's model from napari, and `tools/ndlc_diag.py` for a bug
+report.
 Differences from upstream:
 
 - it opens a FreeDLC workspace video directly: open the video's folder,
@@ -45,7 +49,8 @@ Differences from upstream:
   its `models/` (`--model-id`; `fdlc models --import` brings one from another
   project). **Label all unlabeled frames** does the same for every frame with no
   marker yet, in one run and one undo step. Correct them and save
-  (`ui/fdlc_panel.py`; needs a FreeDLC with `--relabel`);
+  (`ui/fdlc_panel.py`; FreeDLC is kept running between runs, shows progress and can be
+  stopped -- see [docs/freedlc.md](docs/freedlc.md));
 - it reads a workspace `project.toml` for the keypoint schema
   (`core/workspace_config.py`), including its `[display]` table. `project.toml` on
   its own names no video, so a layer opened from it alone is refused on save;

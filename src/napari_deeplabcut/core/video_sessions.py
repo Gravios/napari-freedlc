@@ -64,6 +64,21 @@ def _release_all() -> None:
 atexit.register(_release_all)
 
 
+def _warn_other_annotator(viewer, annotation: WorkspaceAnnotation, other: dict) -> None:
+    """Say in the viewer that another napari had ``annotation``'s video open first."""
+    message = (
+        f"{annotation.video_id} is open in another napari too (pid {other.get('pid')} on {other.get('host')}): "
+        "the one that saves last keeps its changes to a marker both changed"
+    )
+    viewer.status = message
+    try:
+        from napari.utils.notifications import show_warning
+
+        show_warning(message)
+    except Exception:  # pragma: no cover - a notification is a courtesy
+        logger.debug("Could not show the notification", exc_info=True)
+
+
 def _key(annotation: WorkspaceAnnotation) -> tuple[str, str]:
     return str(Path(annotation.root).resolve()), str(annotation.video_id)
 
@@ -212,6 +227,8 @@ class VideoSessions:
             found = self._sessions[key] = VideoSession(viewer, annotation)
             found.other_annotator = found.lock.acquire()
             _held_locks.add(found.lock)
+            if found.other_annotator is not None:
+                _warn_other_annotator(viewer, annotation, found.other_annotator)
         return found
 
     def session_of(self, layer) -> VideoSession | None:
