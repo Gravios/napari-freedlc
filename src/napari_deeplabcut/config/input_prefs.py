@@ -30,6 +30,9 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from napari_deeplabcut.config.chords import canonical_chord, is_pointer_chord
+from napari_deeplabcut.events import KeybindingsChanged, app_bus
+
 from .chords import chord_device
 
 logger = logging.getLogger(__name__)
@@ -59,7 +62,6 @@ def canonical_key(key: str) -> str:
     Raises:
         ValueError: if ``key`` is neither a key napari can bind nor a chord.
     """
-    from .chords import canonical_chord, is_pointer_chord
 
     if is_pointer_chord(key):
         return canonical_chord(key)
@@ -299,7 +301,6 @@ class InputPreferences:
         and tooltips that list keys subscribe to it.
         """
         # imported here: the events need Qt, which this module keeps out of its import (as napari)
-        from napari_deeplabcut.events import KeybindingsChanged, app_bus
 
         self._bindings = [record for record in self._bindings if record.provider() is not None]
         for record in reversed(self._bindings):  # release last-bound first, so restores unwind

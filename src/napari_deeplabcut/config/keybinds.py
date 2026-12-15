@@ -17,6 +17,13 @@ from napari.components._viewer_key_bindings import (
 from napari.layers import Points
 from qtpy.QtCore import QElapsedTimer, QTimer
 
+from napari_deeplabcut.config.chords import is_pointer_chord
+from napari_deeplabcut.config.input_prefs import Command, input_preferences
+from napari_deeplabcut.core.clipboard import copy_selected, paste
+from napari_deeplabcut.core.edit_history import history_of, step_history
+from napari_deeplabcut.ui.errors import reports_errors
+from napari_deeplabcut.ui.frame_removal import remove_current_frame
+
 from .settings import TRACKING_SHORTCUTS_ENABLED
 
 _global_points_bindings_installed = False
@@ -273,7 +280,6 @@ def _jump_unlabeled_frame_back(ctx: BindingContext):
 
 def _step_history(ctx: BindingContext, *, redo: bool):
     """Undo or redo the active keypoint layer's last edit (core/edit_history.py)."""
-    from napari_deeplabcut.core.edit_history import history_of, step_history
 
     def callback(layer):
         history = history_of(layer)
@@ -302,7 +308,6 @@ def _copy(ctx: BindingContext):
     """Copy the selected markers (core/clipboard.py)."""
 
     def callback(layer):
-        from napari_deeplabcut.core.clipboard import copy_selected
 
         count = copy_selected(layer)
         if ctx.viewer is not None and count:
@@ -315,7 +320,6 @@ def _paste(ctx: BindingContext):
     """Paste the copied markers onto the frame on screen, leaving out keypoints it already has."""
 
     def callback(layer):
-        from napari_deeplabcut.core.clipboard import paste
 
         viewer = ctx.viewer if ctx.viewer is not None else getattr(ctx.store, "viewer", None)
         if viewer is None:
@@ -333,7 +337,6 @@ def _remove_frame(ctx: BindingContext):
     """Delete the frame on screen from a workspace video's annotation set; elsewhere, the selected points."""
 
     def callback(layer):
-        from napari_deeplabcut.ui.frame_removal import remove_current_frame
 
         manager = getattr(ctx.controls, "layer_manager", None)
         removed = remove_current_frame(
@@ -544,7 +547,6 @@ class TrackingKeybindConfig:
     @property
     def key(self) -> str:
         """The first key currently bound to this command ("" when unbound)."""
-        from .input_prefs import input_preferences
 
         keys = input_preferences().effective_keys(self.command_id)
         return keys[0] if keys else ""
@@ -665,7 +667,6 @@ def _declared_shortcuts() -> tuple[ShortcutSpec, ...]:
 
 def all_commands():
     """The rebindable commands, one per declared shortcut (see :mod:`.input_prefs`)."""
-    from .input_prefs import Command
 
     return [
         Command(
@@ -685,8 +686,6 @@ def iter_shortcuts() -> Iterable[ShortcutSpec]:
     """The declared shortcuts, with the keys currently bound to them (the user's or the defaults)."""
     from dataclasses import replace
 
-    from .input_prefs import input_preferences
-
     prefs = input_preferences()
     for spec in _declared_shortcuts():
         keys = prefs.effective_keys(spec.id)
@@ -699,7 +698,6 @@ def _bind_each_key(layer: Points, keys: tuple[str, ...], callback, *, overwrite:
 
 
 def install_points_layer_keybindings(layer: Points, controls, store, viewer=None) -> None:
-    from .input_prefs import input_preferences
 
     prefs = input_preferences()
     ctx = BindingContext(controls=controls, store=store, viewer=viewer)
@@ -718,7 +716,6 @@ def install_points_layer_keybindings(layer: Points, controls, store, viewer=None
 
 def _reporting(spec: ShortcutSpec, callback: Callable) -> Callable:
     """``callback`` with its errors shown (ui/errors.py), named by the shortcut's description."""
-    from napari_deeplabcut.ui.errors import reports_errors
 
     return reports_errors(f"Shortcut: {spec.description}")(callback)
 
@@ -729,7 +726,6 @@ def _nothing(layer) -> None:
 
 def install_viewer_keybindings(viewer, controls=None, store=None) -> None:
     # Still needed so A/D work without a Points layer
-    from .input_prefs import input_preferences
 
     prefs = input_preferences()
     ctx = BindingContext(controls=controls, store=store, viewer=viewer)
@@ -748,9 +744,6 @@ def dropdown_skip_keys() -> set[int]:
     bodypart instead. Every key bound without modifiers is passed on instead.
     """
     from qtpy.QtGui import QKeySequence
-
-    from .chords import is_pointer_chord
-    from .input_prefs import input_preferences
 
     codes: set[int] = set()
     for keys in input_preferences().effective_bindings().values():
@@ -801,8 +794,6 @@ def install_global_points_keybindings() -> None:
     global _global_points_bindings_installed
     if _global_points_bindings_installed:
         return
-
-    from .input_prefs import input_preferences
 
     prefs = input_preferences()
     for spec in SHORTCUTS:

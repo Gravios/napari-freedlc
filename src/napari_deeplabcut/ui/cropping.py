@@ -15,14 +15,15 @@ from qtpy.QtCore import QTimer
 from qtpy.QtWidgets import QCheckBox, QGroupBox, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
 import napari_deeplabcut.core.io as io
-from napari_deeplabcut._writer import _write_image
 from napari_deeplabcut.core.conflicts import compute_overwrite_report_for_extracted_labels_row
 from napari_deeplabcut.core.dataframes import align_old_new, form_df, guarantee_multiindex_rows
+from napari_deeplabcut.core.io import write_image as _write_image
 from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY
 from napari_deeplabcut.core.project_paths import (
     canonicalize_path,
     infer_dlc_project,
     infer_dlc_project_from_image_layer,
+    resolve_project_path_from_image_layer,
 )
 from napari_deeplabcut.events import event_bus
 from napari_deeplabcut.ui.dialogs import maybe_confirm_overwrite
@@ -875,17 +876,6 @@ def get_active_or_last_layer(viewer, layer_type):
         if isinstance(layer, layer_type):
             return layer
     return None
-
-
-def resolve_project_path_from_image_layer(layer: Image) -> str | None:
-    """Best-effort project path string from DLC project context."""
-    try:
-        ctx = infer_dlc_project_from_image_layer(layer, prefer_project_root=True)
-    except Exception:
-        return None
-
-    project_path = ctx.project_root or ctx.root_anchor
-    return str(project_path) if project_path is not None else None
 
 
 def update_video_panel_context(viewer, panel) -> None:

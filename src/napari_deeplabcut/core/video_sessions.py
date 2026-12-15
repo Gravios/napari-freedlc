@@ -35,12 +35,17 @@ from pathlib import Path
 import numpy as np
 from napari.layers import Image, Points
 
+from napari_deeplabcut.core.edit_history import not_an_edit
+from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
+from napari_deeplabcut.core.layers import per_point_styles, set_markers
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
     WorkspaceAnnotation,
     find_workspace_annotation,
 )
+from napari_deeplabcut.core.workspace_contract import AnnotatorLock
+from napari_deeplabcut.events import unwrap
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +115,6 @@ class VideoSession:
     """The open layers of one workspace video."""
 
     def __init__(self, viewer, annotation: WorkspaceAnnotation):
-        from napari_deeplabcut.core.workspace_contract import AnnotatorLock
 
         self._viewer = weakref.ref(viewer)
         self.annotation = annotation
@@ -164,9 +168,6 @@ class VideoSession:
         Not an edit: undo does not go back past it. A layer whose markers are on a frame
         the image does not show is left as it is (and logged).
         """
-        from napari_deeplabcut.core.edit_history import not_an_edit
-        from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
-        from napari_deeplabcut.core.layers import per_point_styles, set_markers
 
         image = self.image
         if image is None:
@@ -321,7 +322,6 @@ class VideoSessions:
 
 def install_video_sessions(viewer) -> VideoSessions:
     """The viewer's :class:`VideoSessions`, made on the first call."""
-    from napari_deeplabcut.events import unwrap
 
     viewer = unwrap(viewer)
     found = _by_viewer.get(viewer)
@@ -332,6 +332,5 @@ def install_video_sessions(viewer) -> VideoSessions:
 
 def video_sessions(viewer) -> VideoSessions | None:
     """The viewer's :class:`VideoSessions`, when installed (the Keypoint controls install it)."""
-    from napari_deeplabcut.events import unwrap
 
     return _by_viewer.get(unwrap(viewer)) if viewer is not None else None

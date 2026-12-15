@@ -56,6 +56,7 @@ from napari.layers.base import ActionType
 from napari_deeplabcut.config.chords import button_chord, wheel_chord
 from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.core.edit_history import history_of
+from napari_deeplabcut.core.keypoints import Keypoint
 from napari_deeplabcut.events import event_bus, unwrap
 from napari_deeplabcut.napari_compat.mouse import (
     clear_selection_box,
@@ -346,8 +347,6 @@ def _delete(layer: Points, event, store):
     layer.selected_data = {marker}
     layer.remove_selected()
     if store is not None:
-        from napari_deeplabcut.core.keypoints import Keypoint
-
         try:
             store.current_keypoint = Keypoint(label, individual)
         except Exception:

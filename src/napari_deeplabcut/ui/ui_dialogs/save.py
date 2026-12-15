@@ -14,7 +14,10 @@ from napari.utils.history import get_save_history
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
-from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY
+from napari_deeplabcut.core.models import (
+    DLC_CANONICAL_H5_KEY,
+    PointsMetadata,  # local import to avoid unnecessary module load in import path
+)
 
 from ...core.conflicts import compute_overwrite_report_for_points_save
 from ...core.errors import MissingProvenanceError
@@ -547,8 +550,6 @@ class PointsLayerSaveWorkflow:
         if not getattr(layer, "metadata", None):
             layer.metadata = {}
 
-        from ...core.models import PointsMetadata  # local import to avoid unnecessary module load in import path
-
         if not safe_folder_anchor_from_points_layer(layer):
             # Preserve old fast path for non-machine layers
             return True
@@ -695,7 +696,6 @@ class PointsLayerSaveWorkflow:
         """Optionally prepare save-time metadata by associating a project-less labeled
         folder with an explicit DLC project chosen via config.yaml.
         """
-        from ...core.models import PointsMetadata  # local import to avoid unnecessary module load in import path
 
         res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
         if hasattr(res, "errors"):

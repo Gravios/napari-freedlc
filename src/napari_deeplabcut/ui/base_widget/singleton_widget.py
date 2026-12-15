@@ -5,7 +5,8 @@ from typing import ClassVar
 
 from qtpy.QtWidgets import QWidget
 
-from ._qt_timers import OwnedTimersMixin
+from napari_deeplabcut.napari_compat.window import docked_widgets
+from napari_deeplabcut.utils.qt_timers import OwnedTimersMixin
 
 
 class ViewerSingletonWidget(QWidget, OwnedTimersMixin):
@@ -99,7 +100,6 @@ class ViewerSingletonWidget(QWidget, OwnedTimersMixin):
     @classmethod
     def is_docked(cls, viewer, widget) -> bool:
         """Whether ``widget`` is one of the widgets docked in the viewer's window."""
-        from napari_deeplabcut.napari_compat.window import docked_widgets
 
         return widget is not None and any(docked is widget for _name, docked in docked_widgets(viewer))
 

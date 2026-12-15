@@ -65,10 +65,12 @@ from napari_deeplabcut.core.layers import (
     replace_frame_markers,
 )
 from napari_deeplabcut.core.unsure_markers import SURE_LIKELIHOOD, mark_unsure
+from napari_deeplabcut.core.video_sessions import video_sessions
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
     WorkspaceAnnotation,
+    tomllib,  # tomli on Python 3.10
 )
 from napari_deeplabcut.core.workspace_contract import CONTRACT_VERSION
 from napari_deeplabcut.core.workspace_layers import frame_index, points_layer_of, workspace_annotation_of
@@ -236,7 +238,6 @@ def add_frame_proposals_to_labels(viewer, annotation: WorkspaceAnnotation, frame
 
 def project_models(root: Path) -> list[tuple[str, str]]:
     """The models of the project at ``root``, newest first: ``(model_id, description)``."""
-    from napari_deeplabcut.core.workspace_annotations import tomllib  # tomli on Python 3.10
 
     found = []
     models = Path(root) / "models"
@@ -335,7 +336,6 @@ class FdlcPanel(QWidget):
 
     def current_frame(self, layer: Points) -> str | None:
         """The file name of the frame on screen: the video's image layer's (else ``layer``'s) frame shown."""
-        from napari_deeplabcut.core.video_sessions import video_sessions
 
         sessions = video_sessions(self.viewer)
         session = sessions.session_of(layer) if sessions is not None else None

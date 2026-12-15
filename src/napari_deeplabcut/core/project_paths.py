@@ -782,3 +782,14 @@ def dlc_layer_meta(
         "project_context": project_context.model_dump(mode="python", exclude_none=True),
         "session_key": session_key_from_project_context(project_context),
     }
+
+
+def resolve_project_path_from_image_layer(layer) -> str | None:
+    """Best-effort project path string from an image layer's DLC project context."""
+    try:
+        ctx = infer_dlc_project_from_image_layer(layer, prefer_project_root=True)
+    except Exception:
+        return None
+
+    project_path = ctx.project_root or ctx.root_anchor
+    return str(project_path) if project_path is not None else None

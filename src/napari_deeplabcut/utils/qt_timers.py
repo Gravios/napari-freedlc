@@ -1,4 +1,4 @@
-# src/napari_deeplabcut/ui/base_widget/_qt_timers.py
+# src/napari_deeplabcut/utils/qt_timers.py
 from __future__ import annotations
 
 from qtpy.QtCore import QTimer

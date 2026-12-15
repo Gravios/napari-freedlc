@@ -13,6 +13,7 @@ from pathlib import Path
 
 from napari.layers import Image, Points
 
+from napari_deeplabcut.core.video_sessions import video_sessions
 from napari_deeplabcut.core.workspace_annotations import WorkspaceAnnotation, find_workspace_annotation
 
 __all__ = ["frame_index", "image_layer_of", "points_layer_of", "workspace_annotation_of"]
@@ -40,7 +41,6 @@ def points_layer_of(viewer, annotation: WorkspaceAnnotation, file_name: str) -> 
     With the viewer's video sessions (:mod:`.video_sessions`, installed by the Keypoint
     controls) it is the video's own layer, put on the frames of the video's image layer.
     """
-    from napari_deeplabcut.core.video_sessions import video_sessions
 
     sessions = video_sessions(viewer)
     if sessions is not None:
@@ -54,7 +54,6 @@ def points_layer_of(viewer, annotation: WorkspaceAnnotation, file_name: str) -> 
 
 def image_layer_of(viewer, annotation: WorkspaceAnnotation) -> Image | None:
     """The open image layer of ``annotation``'s extracted frames."""
-    from napari_deeplabcut.core.video_sessions import video_sessions
 
     sessions = video_sessions(viewer)
     if sessions is not None:

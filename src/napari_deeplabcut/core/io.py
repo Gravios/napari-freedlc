@@ -1108,3 +1108,17 @@ def read_video(filename: str, *, dlc_meta: dict | None = None, chunk_size: int |
         params["metadata"]["dlc"] = dlc_meta
 
     return [(movie, params, "image")]
+
+
+def write_image(data, output_path, plugin=None) -> None:
+    """Write one frame as an 8-bit image file (frame extraction; not a napari writer)."""
+    from skimage.io import imsave
+    from skimage.util import img_as_ubyte
+
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+    imsave(
+        output_path,
+        img_as_ubyte(data).squeeze(),
+        plugin=plugin,
+        check_contrast=False,
+    )

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from qtpy.QtCore import QObject, Signal
 
-from napari_deeplabcut.ui.base_widget._qt_timers import OwnedTimersMixin
+from napari_deeplabcut.utils.qt_timers import OwnedTimersMixin
 
 
 class DummyOwner(QObject, OwnedTimersMixin):
@@ -93,7 +93,7 @@ def patch_qtimer(monkeypatch, fake_qtimer_state):
         return timer
 
     monkeypatch.setattr(
-        "napari_deeplabcut.ui.base_widget._qt_timers.QTimer",
+        "napari_deeplabcut.utils.qt_timers.QTimer",
         fake_qtimer,
     )
 

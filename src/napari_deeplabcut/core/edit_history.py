@@ -37,7 +37,8 @@ import pandas as pd
 from napari.layers import Points
 from qtpy.QtCore import QTimer
 
-from napari_deeplabcut.events import event_bus
+from napari_deeplabcut.core.layers import apply_bodypart_sizes, set_markers
+from napari_deeplabcut.events import LayerRemoved, event_bus, unwrap
 
 logger = logging.getLogger(__name__)
 
@@ -181,8 +182,6 @@ class EditHistory:
             layer, ("data", "properties"), lambda event: self._on_change(event.layer), owner=layer
         )
         if not self._forgetting:
-            from napari_deeplabcut.events import LayerRemoved
-
             event_bus(self._viewer()).subscribe(LayerRemoved, lambda event: self.forget(event.layer), owner=self)
             self._forgetting = True
 
@@ -192,7 +191,6 @@ class EditHistory:
         Steps of other layers, and actions (a frame deletion puts files back even when
         its layers are gone), stay.
         """
-        from napari_deeplabcut.events import unwrap
 
         layer = unwrap(layer)
         if layer not in self._baselines:
@@ -369,7 +367,6 @@ class EditHistory:
 
 
 def _restore(layer: Points, state: _State) -> None:
-    from napari_deeplabcut.core.layers import apply_bodypart_sizes, set_markers
 
     set_markers(layer, state.data.copy(), state.features.copy())
     apply_bodypart_sizes(layer)  # the sizes follow the rows' bodyparts again (no-op without any)

@@ -4,10 +4,8 @@
 import logging
 from pathlib import Path
 
-from skimage.io import imsave
-from skimage.util import img_as_ubyte
-
 from napari_deeplabcut.core.io import write_hdf
+from napari_deeplabcut.core.io import write_image as _write_image  # noqa: F401 -- the name frame extraction used
 
 logger = logging.getLogger(__name__)
 
@@ -39,14 +37,3 @@ def write_hdf_napari_dlc(path: str, data, attributes: dict) -> list[str]:
     )
 
     return written
-
-
-def _write_image(data, output_path, plugin=None):
-    """Write one frame as an 8-bit image file (used by frame extraction; not a napari writer)."""
-    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    imsave(
-        output_path,
-        img_as_ubyte(data).squeeze(),
-        plugin=plugin,
-        check_contrast=False,
-    )

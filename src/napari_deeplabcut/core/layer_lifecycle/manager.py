@@ -13,7 +13,8 @@ from napari.utils.events import Event
 from napari.utils.history import update_save_history
 from qtpy.QtCore import QObject
 
-from ...config.keybinds import install_points_layer_keybindings, install_viewer_keybindings
+from napari_deeplabcut.core.video_sessions import role_of
+
 from ...core import keypoints
 from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
@@ -29,7 +30,12 @@ from ...core.metadata import (
     write_points_meta,
 )
 from ...core.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
-from ...core.project_paths import PathMatchPolicy, dlc_layer_meta, infer_dlc_project_from_video_path
+from ...core.project_paths import (
+    PathMatchPolicy,
+    dlc_layer_meta,
+    infer_dlc_project_from_video_path,
+    resolve_project_path_from_image_layer,
+)
 from ...core.remap import remap_layer_data_by_paths
 from ...events import (
     ExistingLayersAdopted,
@@ -51,10 +57,8 @@ from ...events import (
 from ...napari_compat import install_add_wrapper
 from ...napari_compat.window import keep_keys_on_canvas
 from ...tracking.core.data import TRACKING_LAYER_METADATA_KEY, is_tracking_result_points_layer
-from ...ui.base_widget._qt_timers import OwnedTimersMixin
-from ...ui.cropping import resolve_project_path_from_image_layer
-from ...ui.mouse_scheme import install_mouse_scheme
 from ...utils.debug import log_timing
+from ...utils.qt_timers import OwnedTimersMixin
 from .display_settings import PointsDisplaySource, apply_points_display_role
 from .merge import PlaceholderConfigAction, PlaceholderConfigDecisionProvider
 from .registry import (
@@ -378,7 +382,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         Do not remove synchronously inside the insert callback:
         napari may still be finalizing list insertion / selection.
         """
-        from ...core.video_sessions import role_of
 
         mine, open_ = role_of(layer), role_of(self.active_dlc_image_layer())
         if mine is not None and open_ is not None and mine[0] == open_[0]:
@@ -1172,6 +1175,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         get_label_mode: Callable[[], Any],
         schedule_recolor: Callable[[Points], None],
         existing_resources: PointsRuntimeResources | None = None,
+        install_input: Callable[..., None] | None = None,
+        install_viewer_input: Callable[[Any], None] | None = None,
     ) -> PointsRuntimeResources:
         """Attach managed runtime behavior to a Points layer.
 
@@ -1182,7 +1187,9 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         - install paste patch
         - install add wrapper
         - add/connect query_next_frame event
-        - install points-layer keybindings
+        - install points-layer keybindings and the mouse scheme, through ``install_input``
+          and ``install_viewer_input`` (``ui/layer_input.py``): the caller hands them in,
+          so this core module does not import the ui and config layers
 
         This helper does NOT:
         - register the runtime in the lifecycle registry
@@ -1214,12 +1221,12 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
                 pass
 
         if not resources.keybindings_installed:
-            install_points_layer_keybindings(layer, controls, store, self.viewer)
+            if install_input is not None:
+                install_input(layer, controls=controls, store=store, viewer=self.viewer)
             install_edit_history(layer, viewer=self.viewer)
-            install_mouse_scheme(layer, viewer=self.viewer, store=store)
             share_current_style(layer)
-            if not self.viewer_keybinds_installed:
-                install_viewer_keybindings(self.viewer)
+            if install_viewer_input is not None and not self.viewer_keybinds_installed:
+                install_viewer_input(self.viewer)
                 self.viewer_keybinds_installed = True
             resources.keybindings_installed = True
 

@@ -44,6 +44,9 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
 )
 
+from napari_deeplabcut.core.workspace_annotations import LABELS_FILE, PROPOSALS_FILE, pop_save_notes
+from napari_deeplabcut.core.workspace_layers import workspace_annotation_of
+
 from .config import settings
 from .config.keybinds import (
     install_global_points_keybindings,
@@ -119,6 +122,7 @@ from .ui.labels_and_dropdown import (
     DropdownMenu,
     KeypointsDropdownMenu,
 )
+from .ui.layer_input import install_layer_input, install_viewer_input
 from .ui.layer_stats import LayerStatusPanel
 from .ui.plots.trajectory import TrajectoryMatplotlibCanvas
 from .ui.skeleton_overlay import SkeletonOverlay
@@ -632,6 +636,8 @@ class KeypointControls(ViewerSingletonWidget):
                 get_label_mode=lambda: self._label_mode,
                 schedule_recolor=self._schedule_recolor,
                 existing_resources=req.existing_resources,
+                install_input=install_layer_input,
+                install_viewer_input=install_viewer_input,
             )
             req.runtime_resources = resources
 
@@ -990,8 +996,6 @@ class KeypointControls(ViewerSingletonWidget):
         layer = self._current_dlc_points_layer()
         if layer is None:
             return
-        from .core.workspace_annotations import LABELS_FILE, PROPOSALS_FILE
-        from .core.workspace_layers import workspace_annotation_of
 
         annotation = workspace_annotation_of(layer, LABELS_FILE) or workspace_annotation_of(layer, PROPOSALS_FILE)
         if annotation is not None:  # a workspace project: FreeDLC owns project.toml
@@ -1339,7 +1343,6 @@ class KeypointControls(ViewerSingletonWidget):
         self._is_saved = True
         if outcome.status_message:
             self.viewer.status = outcome.status_message
-        from .core.workspace_annotations import pop_save_notes
 
         notes = pop_save_notes()  # changes made on disk meanwhile (FreeDLC), kept by the save's merge
         if notes:

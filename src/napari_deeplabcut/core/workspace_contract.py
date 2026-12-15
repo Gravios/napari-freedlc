@@ -118,6 +118,16 @@ def file_lock(path: str | Path, *, timeout: float = 30.0, stale: float = 120.0) 
             lock.unlink()
 
 
+def _plugin_version() -> str:
+    """napari-freedlc's installed version, read without importing the package root."""
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("napari-deeplabcut")
+    except PackageNotFoundError:  # pragma: no cover - a source tree that is not installed
+        return "unknown"
+
+
 def _alive(pid: int) -> bool:
     if pid <= 0:
         return False
@@ -169,10 +179,7 @@ class AnnotatorLock:
                 other.get("host"),
             )
             return other
-        try:
-            from napari_deeplabcut import __version__
-        except ImportError:  # pragma: no cover
-            __version__ = "unknown"
+        __version__ = _plugin_version()
         info = {
             "pid": os.getpid(),
             "host": socket.gethostname(),
