@@ -3,15 +3,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-import pytest
-
 from napari_deeplabcut.core.models import FolderUIState, TrailsDisplayConfig
 from napari_deeplabcut.core.sidecar import (
     _migrate_sidecar_payload,
-    get_default_scorer,
     get_trails_config,
     read_sidecar_state,
-    set_default_scorer,
     set_trails_config,
     sidecar_path,
     update_sidecar_state,
@@ -98,18 +94,6 @@ def test_update_sidecar_state_shallow_patch_preserves_other_fields(tmp_path: Pat
     assert updated.trails.tail_width == 5.0
 
 
-def test_get_and_set_default_scorer_roundtrip(tmp_path: Path):
-    assert get_default_scorer(tmp_path) is None
-
-    set_default_scorer(tmp_path, "John")
-    assert get_default_scorer(tmp_path) == "John"
-
-
-def test_set_default_scorer_rejects_empty(tmp_path: Path):
-    with pytest.raises(ValueError, match="default_scorer must be non-empty"):
-        set_default_scorer(tmp_path, "   ")
-
-
 def test_get_trails_config_returns_defaults_when_absent(tmp_path: Path):
     cfg = get_trails_config(tmp_path)
     assert cfg == TrailsDisplayConfig()
@@ -181,14 +165,6 @@ def test_update_trails_config_patches_only_requested_fields(tmp_path: Path):
 
     reloaded = get_trails_config(tmp_path)
     assert reloaded == updated
-
-
-def test_sidecar_json_written_with_schema_version(tmp_path: Path):
-    set_default_scorer(tmp_path, "John")
-
-    raw = json.loads(sidecar_path(tmp_path).read_text(encoding="utf-8"))
-    assert raw["schema_version"] == 1
-    assert raw["default_scorer"] == "John"
 
 
 def test_read_sidecar_state_old_payload_gets_default_trails(tmp_path: Path):

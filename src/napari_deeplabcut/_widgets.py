@@ -91,8 +91,6 @@ from .events import (
     LayerEdited,
     SessionConflict,
     TracksLayerRemoved,
-    VideoContextChanged,
-    VideoLayerAvailability,
     event_bus,
     unwrap,
 )
@@ -103,13 +101,6 @@ from .napari_compat import (
 from .napari_compat.window import main_window, qt_viewer
 from .ui.base_widget import ViewerSingletonWidget
 from .ui.color_scheme_display import ColorSchemePanel
-from .ui.cropping import (
-    build_video_action_menu,
-    handle_apply_crop_toggled,
-    run_extract_current_frame,
-    run_store_crop_coordinates,
-    update_video_panel_context,
-)
 from .ui.debug_window import DebugTextWindow, make_issue_report_provider
 from .ui.dialogs import Shortcuts, Tutorial
 from .ui.edit_menu import install_edit_menu
@@ -193,17 +184,7 @@ class KeypointControls(ViewerSingletonWidget):
         # one keypoint menu, bound to the active keypoint layer's store (made with the first layer)
         self._keypoint_menu: KeypointsDropdownMenu | None = None
 
-        self._video_group = build_video_action_menu(
-            on_extract_frame=self._extract_single_frame,
-            on_store_crop=self._store_crop_coordinates,
-        )
-        self.video_widget = self.viewer.window.add_dock_widget(self._video_group, name="video", area="right")
-        self.video_widget.setVisible(False)
-        self._video_group.export_labels_cb.toggled.connect(lambda _checked: self._refresh_video_panel_context())
-        self._video_group.apply_crop_cb.toggled.connect(self._on_apply_crop_toggled)
         self._subscribe_to_events()
-        # QTimer.singleShot(0, self._refresh_video_panel_context)
-        self._schedule_once("startup_video_panel_refresh", 0, self._refresh_video_panel_context)
 
         # form helper display
         self._keypoint_mapping_button = None
@@ -318,9 +299,6 @@ class KeypointControls(ViewerSingletonWidget):
             layer_manager=self.layer_manager,
             trails_controller=self._trails_controller,
             trail_checkbox_getter=lambda: self._trail_cb.isChecked(),
-            resolve_config_path_for_layer=self._resolve_config_path_for_layer,
-            current_project_path_getter=lambda: self.layer_manager.project_path,
-            current_image_meta_getter=lambda: self.layer_manager.image_meta,
             logger=logger,
         )
         ### UI setup ends here
@@ -660,12 +638,6 @@ class KeypointControls(ViewerSingletonWidget):
                 getattr(layer, "name", layer),
                 exc_info=True,
             )
-
-    def _on_video_widget_visibility_requested(self, visible: bool) -> None:
-        try:
-            self.video_widget.setVisible(bool(visible))
-        except Exception:
-            logger.debug("Failed to update video widget visibility", exc_info=True)
 
     def _on_points_layer_removed_requested(self, layer: Points, remaining_points_layers: int) -> None:
         self._on_points_layer_removed_ui(layer, remaining_points_layers=remaining_points_layers)
@@ -1051,9 +1023,7 @@ class KeypointControls(ViewerSingletonWidget):
         bus, me = self.bus, self
         # what the lifecycle manager reports
         bus.subscribe(SessionConflict, lambda e: me._on_session_conflict_detected(e.reason), owner=me)
-        bus.subscribe(VideoContextChanged, lambda e: me._refresh_video_panel_context(), owner=me)
         bus.subscribe(LabelProgressChanged, lambda e: me._refresh_layer_status_panel(), owner=me)
-        bus.subscribe(VideoLayerAvailability, lambda e: me._on_video_widget_visibility_requested(e.available), owner=me)
         bus.subscribe(ImageLayerAdopted, me._on_image_layer_adopted, owner=me)
         bus.subscribe(KeypointLayerAdded, lambda e: me._on_points_layer_setup_requested(e.request), owner=me)
         bus.subscribe(KeypointLayersMerged, lambda e: me._on_points_layers_merged_requested(e.layers), owner=me)
@@ -1063,8 +1033,6 @@ class KeypointControls(ViewerSingletonWidget):
         bus.subscribe(TracksLayerRemoved, lambda e: me._on_tracks_layer_removed_requested(e.layer), owner=me)
         # what the viewer reports
         bus.subscribe(ActiveLayerChanged, lambda e: me.on_active_layer_change(e), owner=me)
-        bus.subscribe(ActiveLayerChanged, lambda e: me._refresh_video_panel_context(), owner=me)
-        bus.subscribe(FrameChanged, lambda e: me._refresh_video_panel_context(), owner=me)
         # edits of keypoint layers (the manager has the adapter watch each one): moved, added,
         # deleted (data) or relabeled (properties) points need saving again. Other widgets have
         # other layers and kinds watched too (the legend, the selection), so check both.
@@ -1246,34 +1214,6 @@ class KeypointControls(ViewerSingletonWidget):
         layout.addWidget(self._keypoint_mapping_button)
         return layout
 
-    def _refresh_video_panel_context(self) -> None:
-        update_video_panel_context(self.viewer, self._video_group)
-
-    def _extract_single_frame(self, *args):
-        ok, msg = run_extract_current_frame(
-            self.viewer,
-            self._video_group,
-            validate_points_layer=self.layer_manager.validate_header,
-        )
-        self.viewer.status = msg
-        self._refresh_video_panel_context()
-
-    def _on_apply_crop_toggled(self, checked) -> None:
-        handle_apply_crop_toggled(self.viewer, self._video_group, bool(checked))
-        self._refresh_video_panel_context()
-
-    def _store_crop_coordinates(self, *args):
-        ok, msg, project_path = run_store_crop_coordinates(
-            self.viewer,
-            self._video_group,
-            explicit_project_path=self.layer_manager.project_path,
-            fallback_video_name=self.layer_manager.image_meta.name,
-        )
-        if project_path is not None:
-            self.layer_manager.project_path = project_path
-        self.viewer.status = msg
-        self._refresh_video_panel_context()
-
     def _update_color_scheme(self):
         if hasattr(self, "_color_scheme_panel"):
             self._color_scheme_panel.schedule_update()
@@ -1395,7 +1335,6 @@ class KeypointControls(ViewerSingletonWidget):
             # self._update_color_scheme() # if needed
             self._sync_dropdown_visibility()
 
-            self._refresh_video_panel_context()
             self._refresh_layer_status_panel()
 
     def _update_colormap(self, colormap_name: str):

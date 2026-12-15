@@ -7,7 +7,7 @@ napari with the Keypoint controls, then records, to the log file (default:
 ndlc_diag.log in the current folder):
 
 * the installed versions: napari, Qt, napari-freedlc and where it is imported from,
-  and whether its code has the fixes of the ndlc-0001..0011 patches;
+  and whether its code has the fixes of the ndlc-0001..0014 patches;
 * the annotation contract napari-freedlc keeps, which FreeDLC it would run, and that
   FreeDLC's ``fdlc version --json`` answer;
 * the video folder's lock (``.napari.lock``) before opening, once open, and at the end;
@@ -166,8 +166,18 @@ out(
 )
 out(
     "  ndlc-0011 save check and later saves keep FreeDLC's markers; another napari said:",
-    has("napari_deeplabcut.core.workspace_annotations", "what_saving_writes"),
+    has("napari_deeplabcut.core.workspace_annotations", "written_of"),
     has("napari_deeplabcut.core.video_sessions", "_warn_other_annotator"),
+)
+out("  ndlc-0012 module layers:", has("napari_deeplabcut.ui.layer_input", "install_layer_input"))
+out(
+    "  ndlc-0013 workspace labels saved straight to parquet:",
+    has("napari_deeplabcut.core.workspace_save", "save_labels_layer"),
+)
+out(
+    "  ndlc-0014 no h5 (workspace and config.yaml only):",
+    not has("napari_deeplabcut.core.io", "write_hdf"),
+    has("napari_deeplabcut.core.workspace_save", "accept_proposals_layer"),
 )
 try:
     from napari_deeplabcut.core import workspace_contract as contract

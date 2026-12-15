@@ -1,5 +1,14 @@
 # src/napari_deeplabcut/_reader.py
-"""Readers for DeepLabCut data formats."""
+"""napari's readers for napari-freedlc.
+
+* a FreeDLC workspace video: its annotation folder, its ``frames/original/`` folder, or its
+  ``labels.parquet`` / ``proposals.parquet`` (core/workspace_reader.py);
+* a keypoint schema: a DeepLabCut ``config.yaml`` or a FreeDLC ``project.toml``;
+* a video file, as frames.
+
+Labels are kept only in FreeDLC workspace videos: DeepLabCut's h5 files and
+``labeled-data`` folders are not read (FreeDLC imports them).
+"""
 
 from __future__ import annotations
 
@@ -8,44 +17,13 @@ from functools import partial
 from pathlib import Path
 
 from napari_deeplabcut.config._autostart import maybe_install_keypoint_controls_autostart
-from napari_deeplabcut.core.discovery import discover_annotations
-from napari_deeplabcut.core.io import (
-    SUPPORTED_IMAGES,
-    SUPPORTED_VIDEOS,
-    read_config,
-    read_hdf,
-    read_hdf_single,
-    read_images,
-    read_video,
-)
-from napari_deeplabcut.core.project_paths import (
-    dlc_layer_meta,
-    infer_dlc_project_from_labeled_folder,
-    infer_dlc_project_from_video_path,
-    looks_like_dlc_labeled_folder,
-)
+from napari_deeplabcut.core.io import SUPPORTED_VIDEOS, read_config, read_video
+from napari_deeplabcut.core.project_paths import dlc_layer_meta, infer_dlc_project_from_video_path
 from napari_deeplabcut.core.workspace_annotations import find_workspace_annotation, is_workspace_table
 from napari_deeplabcut.core.workspace_config import is_workspace_manifest
 from napari_deeplabcut.core.workspace_reader import read_workspace_annotation
 
 logger = logging.getLogger(__name__)
-
-
-def get_hdf_reader(path):
-    if isinstance(path, list):
-        path = path[0]
-    if not str(path).endswith(".h5"):
-        return None
-    maybe_install_keypoint_controls_autostart()
-    return read_hdf
-
-
-def get_image_reader(path):
-    if isinstance(path, list):
-        path = path[0]
-    if not any(str(path).lower().endswith(ext) for ext in SUPPORTED_IMAGES):
-        return None
-    return read_images
 
 
 def get_video_reader(path):
@@ -82,10 +60,6 @@ def get_config_reader(path):
     return read_config
 
 
-def _filter_extensions(image_paths, valid_extensions=SUPPORTED_IMAGES) -> list[Path]:
-    return [Path(p) for p in image_paths if Path(p).suffix.lower() in valid_extensions]
-
-
 def get_workspace_table_reader(path):
     """A FreeDLC workspace video's ``labels.parquet`` or ``proposals.parquet``: open its whole folder."""
     if isinstance(path, list):
@@ -105,69 +79,4 @@ def get_folder_parser(path):
     if annotation is not None:
         maybe_install_keypoint_controls_autostart()
         return lambda _: read_workspace_annotation(annotation)
-    if not looks_like_dlc_labeled_folder(path):
-        # not ours: napari tries its other readers (raising would stop them)
-        logger.debug(
-            "Not reading %s as DLC labeled data: no CollectedData/machinelabels file in it, "
-            "it is not inside a labeled-data folder, and it is not a FreeDLC workspace annotation",
-            path,
-        )
-        return None
-
-    layers = []
-    images = _filter_extensions(Path(path).iterdir(), valid_extensions=SUPPORTED_IMAGES)
-
-    if not images:
-        has_video = any(Path(path).glob(f"*{ext}") for ext in SUPPORTED_VIDEOS)
-        if has_video:
-            logger.info(
-                "No supported images found in '%s' (extensions: %s). "
-                "A supported video appears to be present; open the video directly to view frames.",
-                path,
-                SUPPORTED_IMAGES,
-            )
-        else:
-            logger.warning(
-                "No supported images found in '%s' (extensions: %s), and no supported videos found (extensions: %s).",
-                path,
-                SUPPORTED_IMAGES,
-                SUPPORTED_VIDEOS,
-            )
-        return None
-
-    ctx = infer_dlc_project_from_labeled_folder(path)
-
-    layers.extend(
-        read_images(
-            images,
-            dlc_meta=dlc_layer_meta(
-                session_role="image",
-                project_context=ctx,
-            ),
-        )
-    )
-
-    # Deterministic discovery: load ALL H5 artifacts
-    artifacts = discover_annotations(path)
-    h5_artifacts = [(Path(a.h5_path), a.kind) for a in artifacts if a.h5_path is not None]
-
-    if not h5_artifacts:
-        return lambda _: layers
-
-    errors = []
-    for h5_path, kind in h5_artifacts:
-        try:
-            layers.extend(read_hdf_single(h5_path, kind=kind))
-        except Exception as e:
-            logger.debug("Could not read annotation data from %s", h5_path, exc_info=True)
-            errors.append((RuntimeError, f"Could not read annotation data from {h5_path}", e))
-
-    n_points_layers = sum(1 for _, _, layer_type in layers if layer_type == "points")
-    if n_points_layers == 0 and errors:
-        exc_type, msg, cause = errors[0]
-        raise exc_type(msg) from cause
-
-    if n_points_layers > 0:
-        maybe_install_keypoint_controls_autostart()
-
-    return lambda _: layers
+    return None  # not ours: napari tries its other readers (raising would stop them)

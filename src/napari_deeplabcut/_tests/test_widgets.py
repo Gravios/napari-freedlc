@@ -3,7 +3,6 @@ NOTE: This file can be somewhat non-specific, please ensure functionalities from
 in the _tests/ui folder and consider moving tests below to more specific files as needed."""
 
 # src/napari_deeplabcut/_tests/test_widgets.py
-import os
 import types
 
 import numpy as np
@@ -68,21 +67,6 @@ def test_show_trails(viewer, keypoint_controls, store):
     assert trails is not None
     assert isinstance(trails, Tracks)
     assert trails.visible is True
-
-
-@pytest.mark.usefixtures("qtbot")
-def test_extract_single_frame(keypoint_controls, viewer, images):
-    viewer.layers.selection.add(images)
-    keypoint_controls._extract_single_frame()
-
-
-@pytest.mark.usefixtures("qtbot")
-def test_store_crop_coordinates(keypoint_controls, viewer, images, config_path):
-    viewer.layers.selection.add(images)
-    _ = viewer.add_shapes(np.random.random((4, 3)), shape_type="rectangle")
-    keypoint_controls.layer_manager.project_path = os.path.dirname(config_path)
-    # Stores crop coordinates from a rectangle shape into the project's config.yaml
-    keypoint_controls._store_crop_coordinates()
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -589,30 +573,3 @@ def test_points_layer_with_tables_button_not_lost_on_merge_path(keypoint_control
     controls._on_points_layers_merged_requested((points,))
 
     assert not controls._keypoint_mapping_button.isHidden()
-
-
-@pytest.mark.usefixtures("qtbot")
-def test_video_panel_has_extraction_options(keypoint_controls):
-    controls = keypoint_controls
-    panel = controls._video_group
-    assert panel.extract_button.text() == "Extract current frame"
-    assert panel.crop_button.text() == "Save crop to config"
-    assert panel.export_labels_cb.text() == "Also export labels"
-    assert panel.apply_crop_cb.text() == "Crop to rectangle"
-
-
-@pytest.mark.usefixtures("qtbot")
-def test_extract_single_frame_warns_without_image_layer(keypoint_controls, qtbot, monkeypatch):
-    controls = keypoint_controls
-    qtbot.addWidget(controls)
-
-    seen = {}
-
-    monkeypatch.setattr(
-        "napari_deeplabcut.ui.cropping.show_warning",
-        lambda msg: seen.setdefault("warning", msg),
-    )
-
-    controls._extract_single_frame()
-
-    assert "No image/video layer is active." in seen["warning"]

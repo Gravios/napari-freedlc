@@ -7,14 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 import napari_deeplabcut.core.project_paths as paths_mod
-from napari_deeplabcut.core.project_paths import (
-    coerce_paths_to_dlc_row_keys,
-    dataset_folder_has_files,
-    infer_dlc_project_from_config,
-    infer_dlc_project_from_labeled_folder,
-    resolve_project_root_from_config,
-    target_dataset_folder_for_config,
-)
+from napari_deeplabcut.core.project_paths import infer_dlc_project_from_config, resolve_project_root_from_config
 
 
 # -----------------------------------------------------------------------------
@@ -133,90 +126,6 @@ def test_find_matching_depth_returns_none_for_empty_inputs(old_paths, new_paths)
 # -----------------------------------------------------------------------------
 # config.yaml / DLC artifact heuristics
 # -----------------------------------------------------------------------------
-def test_is_config_yaml_true_only_for_existing_config_yaml(tmp_path: Path):
-    cfg = tmp_path / "config.yaml"
-    cfg.touch()
-
-    other = tmp_path / "not_config.yaml"
-    other.touch()
-
-    assert paths_mod.is_config_yaml(cfg) is True
-    assert paths_mod.is_config_yaml(other) is False
-    assert paths_mod.is_config_yaml(tmp_path / "missing_config.yaml") is False
-
-
-def test_is_config_yaml_returns_false_for_bad_input():
-    assert paths_mod.is_config_yaml(None) is False
-
-
-def test_has_dlc_datafiles_detects_collecteddata_and_machinelabels(tmp_path: Path):
-    folder = tmp_path / "dataset"
-    folder.mkdir()
-
-    assert paths_mod.has_dlc_datafiles(folder) is False
-
-    (folder / "CollectedData_Jane.h5").touch()
-    assert paths_mod.has_dlc_datafiles(folder) is True
-
-    # also cover another supported pattern
-    other = tmp_path / "dataset2"
-    other.mkdir()
-    (other / "machinelabels_alex.csv").touch()
-    assert paths_mod.has_dlc_datafiles(other) is True
-
-
-def test_has_dlc_datafiles_returns_false_for_missing_or_non_directory(tmp_path: Path):
-    missing = tmp_path / "missing"
-    file_path = tmp_path / "a_file.txt"
-    file_path.touch()
-
-    assert paths_mod.has_dlc_datafiles(missing) is False
-    assert paths_mod.has_dlc_datafiles(file_path) is False
-
-
-def test_looks_like_dlc_labeled_folder_true_when_artifacts_present(tmp_path: Path):
-    folder = tmp_path / "some_folder"
-    folder.mkdir()
-    (folder / "CollectedData_Jane.csv").touch()
-
-    assert paths_mod.looks_like_dlc_labeled_folder(folder) is True
-
-
-def test_looks_like_dlc_labeled_folder_true_inside_labeled_data(tmp_path: Path):
-    folder = tmp_path / "project" / "labeled-data" / "mouse1"
-    folder.mkdir(parents=True)
-
-    assert paths_mod.looks_like_dlc_labeled_folder(folder) is True
-
-
-def test_looks_like_dlc_labeled_folder_false_for_regular_folder(tmp_path: Path):
-    folder = tmp_path / "images"
-    folder.mkdir()
-
-    assert paths_mod.looks_like_dlc_labeled_folder(folder) is False
-
-
-def test_should_force_dlc_reader_true_for_config_yaml(tmp_path: Path):
-    cfg = tmp_path / "config.yaml"
-    cfg.touch()
-
-    assert paths_mod.should_force_dlc_reader(cfg) is True
-
-
-def test_should_force_dlc_reader_true_for_labeled_folder(tmp_path: Path):
-    folder = tmp_path / "project" / "labeled-data" / "mouse1"
-    folder.mkdir(parents=True)
-
-    assert paths_mod.should_force_dlc_reader(folder) is True
-
-
-def test_should_force_dlc_reader_false_for_empty_or_regular_inputs(tmp_path: Path):
-    regular = tmp_path / "images"
-    regular.mkdir()
-
-    assert paths_mod.should_force_dlc_reader([]) is False
-    assert paths_mod.should_force_dlc_reader(regular) is False
-    assert paths_mod.should_force_dlc_reader([regular]) is False
 
 
 # -----------------------------------------------------------------------------
@@ -547,54 +456,6 @@ def test_resolve_project_root_from_config(tmp_path):
     assert resolve_project_root_from_config(project / "missing" / "config.yaml") is None
 
 
-def test_coerce_paths_to_dlc_row_keys_for_projectless_folder(tmp_path):
-    source_root = tmp_path / "session_42"
-    source_root.mkdir()
-
-    inside_abs = source_root / "img001.png"
-    nested_abs = source_root / "nested" / "img_nested.png"
-    nested_abs.parent.mkdir()
-    outside_abs = tmp_path / "elsewhere" / "img999.png"
-    outside_abs.parent.mkdir()
-
-    rewritten, unresolved = coerce_paths_to_dlc_row_keys(
-        [
-            inside_abs,
-            "img002.png",
-            "labeled-data\\session_42\\img003.png",
-            nested_abs,
-            outside_abs,
-        ],
-        source_root=source_root,
-    )
-
-    assert rewritten == [
-        "labeled-data/session_42/img001.png",
-        "labeled-data/session_42/img002.png",
-        "labeled-data/session_42/img003.png",
-        nested_abs.as_posix(),
-        outside_abs.as_posix(),
-    ]
-    assert unresolved == (3, 4)
-
-
-def test_target_dataset_folder_and_existing_files_guard(tmp_path):
-    project = tmp_path / "proj"
-    project.mkdir()
-    cfg = project / "config.yaml"
-    cfg.write_text("scorer: John\n", encoding="utf-8")
-
-    target = target_dataset_folder_for_config(cfg, dataset_name="session_42")
-    assert target == project / "labeled-data" / "session_42"
-    assert not dataset_folder_has_files(target)
-
-    target.mkdir(parents=True)
-    assert not dataset_folder_has_files(target)
-
-    (target / "img001.png").write_bytes(b"x")
-    assert dataset_folder_has_files(target)
-
-
 def test_infer_dlc_project_from_config_returns_explicit_project_context(tmp_path):
     project = tmp_path / "my-project"
     project.mkdir()
@@ -624,85 +485,3 @@ def test_infer_dlc_project_from_config_rejects_invalid_path(tmp_path):
 # -----------------------------------------------------------------------------
 # infer_dlc_project_from_labeled_folder
 # -----------------------------------------------------------------------------
-def test_infer_dlc_project_from_labeled_folder_without_config_uses_dataset_as_anchor(
-    tmp_path: Path,
-):
-    dataset = tmp_path / "labeled-data" / "mouse1"
-    dataset.mkdir(parents=True)
-
-    ctx = infer_dlc_project_from_labeled_folder(dataset)
-
-    assert ctx.dataset_folder == dataset.resolve()
-    assert ctx.root_anchor == dataset.resolve()
-    assert ctx.project_root is None
-    assert ctx.config_path is None
-
-
-def test_infer_dlc_project_from_labeled_folder_with_config_prefers_project_root(
-    tmp_path: Path,
-):
-    project = tmp_path / "project"
-    dataset = project / "labeled-data" / "mouse1"
-    dataset.mkdir(parents=True)
-
-    cfg = project / "config.yaml"
-    cfg.touch()
-
-    ctx = infer_dlc_project_from_labeled_folder(
-        dataset,
-        prefer_project_root=True,
-    )
-
-    assert ctx.dataset_folder == dataset.resolve()
-    assert ctx.project_root == project.resolve()
-    assert ctx.config_path == cfg.resolve()
-    assert ctx.root_anchor == project.resolve()
-
-
-def test_infer_dlc_project_from_labeled_folder_with_config_can_keep_dataset_anchor(
-    tmp_path: Path,
-):
-    project = tmp_path / "project"
-    dataset = project / "labeled-data" / "mouse1"
-    dataset.mkdir(parents=True)
-
-    cfg = project / "config.yaml"
-    cfg.touch()
-
-    ctx = infer_dlc_project_from_labeled_folder(
-        dataset,
-        prefer_project_root=False,
-    )
-
-    assert ctx.dataset_folder == dataset.resolve()
-    assert ctx.project_root == project.resolve()
-    assert ctx.config_path == cfg.resolve()
-    assert ctx.root_anchor == dataset.resolve()
-
-
-def test_infer_dlc_project_from_labeled_folder_respects_max_levels(tmp_path: Path):
-    project = tmp_path / "project"
-    dataset = project / "a" / "b" / "c" / "labeled-data" / "mouse1"
-    dataset.mkdir(parents=True)
-
-    cfg = project / "config.yaml"
-    cfg.touch()
-
-    # Too shallow: should not reach project/config.yaml
-    ctx = infer_dlc_project_from_labeled_folder(dataset, max_levels=2)
-    assert ctx.dataset_folder == dataset.resolve()
-    assert ctx.root_anchor == dataset.resolve()
-    assert ctx.project_root is None
-    assert ctx.config_path is None
-
-    # Deep enough: should find config and elevate to project root by default
-    ctx = infer_dlc_project_from_labeled_folder(dataset, max_levels=5)
-    assert ctx.dataset_folder == dataset.resolve()
-    assert ctx.project_root == project.resolve()
-    assert ctx.config_path == cfg.resolve()
-    assert ctx.root_anchor == project.resolve()
-
-
-def test_infer_dlc_project_from_labeled_folder_rejects_unusable_input():
-    with pytest.raises(ValueError, match="Could not normalize labeled folder"):
-        infer_dlc_project_from_labeled_folder(object())

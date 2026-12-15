@@ -20,9 +20,11 @@ Possible next steps:
 - **Opening `project.toml`** gives the keypoint schema only, and saving that layer is
   refused, since the manifest names no video. It could offer the project's videos and
   open the one picked.
-- **The crop panel's frame export** writes a frame and its markers into a
-  `labeled-data` folder (`machinelabels-iter0.h5`). For a workspace video it would
-  add the frame to `frames/original/` and its markers to `proposals.parquet`.
+
+Labels are kept only in workspace videos: DeepLabCut's h5 files, `labeled-data`
+folders, machine-label refinement and the crop panel were removed (ndlc-0014);
+`fdlc migrate` converts a DeepLabCut project. A DeepLabCut `config.yaml` still opens
+as a keypoint schema.
 
 ## Event system
 

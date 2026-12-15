@@ -20,11 +20,18 @@ FRAME_SHAPE = (48, 64)  # height, width
 FRAMES = [f"img{i:04d}.png" for i in (2, 7, 12, 17, 22, 27)]
 
 
-def write_manifest(root: Path, *, multi: bool = False, unique: tuple[str, ...] = ()) -> Path:
-    individuals = "[" + ", ".join(f'"{i}"' for i in INDIVIDUALS) + "]" if multi else "[]"
+def write_manifest(
+    root: Path,
+    *,
+    multi: bool = False,
+    unique: tuple[str, ...] = (),
+    bodyparts=BODYPARTS,
+    individuals_named=INDIVIDUALS,
+) -> Path:
+    individuals = "[" + ", ".join(f'"{i}"' for i in individuals_named) + "]" if multi else "[]"
     text = (
         'task = "reach"\n'
-        "bodyparts = [" + ", ".join(f'"{b}"' for b in BODYPARTS) + "]\n"
+        "bodyparts = [" + ", ".join(f'"{b}"' for b in bodyparts) + "]\n"
         'experimenters = ["gravio"]\n'
         f"multi_animal = {'true' if multi else 'false'}\n"
         f"individuals = {individuals}\n"
@@ -94,3 +101,59 @@ def placed(path: Path) -> pd.DataFrame:
     """The placed markers of a long-form parquet, indexed (image, individual, bodypart)."""
     long = pd.read_parquet(path)
     return long.dropna(subset=["x", "y"]).set_index(["image", "individual", "bodypart"]).sort_index()
+
+
+def workspace_from_wide(
+    tmp_path: Path, wide: pd.DataFrame, *, frame_shape=FRAME_SHAPE, video_id: str = VIDEO_ID, n_frames: int = 10
+) -> Path:
+    """A workspace video holding a DeepLabCut-style wide table's labels, one frame per row.
+
+    Its bodyparts and individuals come from the table's columns (an empty individual is a
+    single-animal project); its frames are named ``img0000.png``, ``img0001.png``, ...,
+    one per row and at least ``n_frames``. Returns the video's annotation folder.
+    """
+    names = list(wide.columns.names)
+    bodyparts = list(dict.fromkeys(str(c[names.index("bodyparts")]) for c in wide.columns))
+    individuals = (
+        list(dict.fromkeys(str(c[names.index("individuals")]) for c in wide.columns))
+        if "individuals" in names
+        else [""]
+    )
+    multi = individuals != [""]
+    images = [f"img{i:04d}.png" for i in range(max(len(wide), n_frames))]
+    root = tmp_path / "ws"
+    write_manifest(root, multi=multi, bodyparts=bodyparts, individuals_named=individuals)
+    write_video_record(root, "original", frame_shape[1], frame_shape[0], video_id=video_id)
+    annotation = root / "sources" / "annotations" / video_id
+    frames = annotation / "frames" / "original"
+    frames.mkdir(parents=True)
+    rng = np.random.default_rng(0)
+    for name in images:
+        imsave(frames / name, rng.integers(0, 255, (*frame_shape, 3), dtype=np.uint8), check_contrast=False)
+    rows = []
+    for i, image in enumerate(images[: len(wide)]):
+        for individual in individuals:
+            for bodypart in bodyparts:
+                key = (individual, bodypart) if "individuals" in names else (bodypart,)
+                cell = wide.iloc[i].xs(key, level=[n for n in names if n in ("individuals", "bodyparts")])
+                rows.append(
+                    {
+                        "image": image,
+                        "individual": individual or "single",
+                        "bodypart": bodypart,
+                        "x": float(cell.xs("x", level="coords").iloc[0]),
+                        "y": float(cell.xs("y", level="coords").iloc[0]),
+                    }
+                )
+    columns = ["image", "individual", "bodypart", "x", "y"]
+    pd.DataFrame(rows, columns=columns).to_parquet(annotation / "labels.parquet", index=False)
+    (annotation / "labels.toml").write_text(
+        f'video_id = "{video_id}"\nspace = "original"\nscale_x = 1.0\nscale_y = 1.0\nschema_version = 1\n'
+    )
+    return annotation
+
+
+def open_labels_layer(viewer, folder: Path):
+    """Open a workspace video's folder; its labels layer."""
+    layers = viewer.open(str(folder), plugin="napari-deeplabcut")
+    return next(layer for layer in layers if " labels" in layer.name)

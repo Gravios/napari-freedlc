@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -41,16 +40,14 @@ class DummyViewer:
 
 class DummyLayerManager:
     def __init__(self):
-        self.image_root = None
-        self.image_paths = None
-        self._active_image = None
         self._managed_points = ()
-
-    def active_dlc_image_layer(self):
-        return self._active_image
+        self.placeholders = set()
 
     def managed_points_layers(self):
         return tuple(self._managed_points)
+
+    def is_config_placeholder_points_layer(self, layer):
+        return id(layer) in self.placeholders
 
 
 class DummyTrailsController:
@@ -97,7 +94,7 @@ def image_layer():
 
 @pytest.fixture
 def workflow_factory():
-    def _make(*, viewer=None, layer_manager=None, trails_controller=None, trail_checked=False, resolve_config=None):
+    def _make(*, viewer=None, layer_manager=None, trails_controller=None, trail_checked=False):
         viewer = viewer or DummyViewer()
         layer_manager = layer_manager or DummyLayerManager()
         trails_controller = trails_controller or DummyTrailsController()
@@ -108,9 +105,6 @@ def workflow_factory():
             layer_manager=layer_manager,
             trails_controller=trails_controller,
             trail_checkbox_getter=lambda: trail_checked,
-            resolve_config_path_for_layer=resolve_config or (lambda _layer: None),
-            current_project_path_getter=lambda: None,
-            current_image_meta_getter=lambda: None,
             logger=logging.getLogger("test.save_workflow"),
         )
         return wf, viewer, layer_manager, trails_controller
@@ -119,11 +113,11 @@ def workflow_factory():
 
 
 # ---------------------------------------------------------------------
-# _save_multiple_layers
+# _save_with_napari
 # ---------------------------------------------------------------------
 
 
-def test_save_multiple_layers_returns_false_when_dialog_cancelled(
+def test_save_with_napari_returns_false_when_dialog_cancelled(
     monkeypatch,
     workflow_factory,
     points_layer,
@@ -144,14 +138,14 @@ def test_save_multiple_layers_returns_false_when_dialog_cancelled(
     viewer = DummyViewer([points_layer])
     wf, viewer, _lm, trails = workflow_factory(viewer=viewer)
 
-    outcome = wf._save_multiple_layers(selected=True, selected_layers=[points_layer])
+    outcome = wf._save_with_napari(selected=True, selected_layers=[points_layer])
 
     assert outcome.saved is False
     assert viewer.layers.save_calls == []
     assert trails.persist_calls == []
 
 
-def test_save_multiple_layers_selected_persists_only_selected_points_layers(
+def test_save_with_napari_selected_persists_only_selected_points_layers(
     monkeypatch,
     workflow_factory,
     points_layer,
@@ -178,7 +172,7 @@ def test_save_multiple_layers_selected_persists_only_selected_points_layers(
     wf, viewer, _lm, trails = workflow_factory(viewer=viewer, trail_checked=True)
 
     selected_layers = [points_layer, image_layer]
-    outcome = wf._save_multiple_layers(selected=True, selected_layers=selected_layers)
+    outcome = wf._save_with_napari(selected=True, selected_layers=selected_layers)
 
     assert outcome.saved is True
     assert outcome.status_message == "Data successfully saved"
@@ -193,7 +187,7 @@ def test_save_multiple_layers_selected_persists_only_selected_points_layers(
     assert captured["dialog_kwargs"]["dir"] == r"C:\start"
 
 
-def test_save_multiple_layers_all_uses_managed_points_layers(
+def test_save_with_napari_all_uses_managed_points_layers(
     monkeypatch,
     workflow_factory,
     points_layer,
@@ -219,7 +213,7 @@ def test_save_multiple_layers_all_uses_managed_points_layers(
         trail_checked=False,
     )
 
-    outcome = wf._save_multiple_layers(selected=False, selected_layers=[])
+    outcome = wf._save_with_napari(selected=False, selected_layers=[])
 
     assert outcome.saved is True
     assert viewer.layers.save_calls == [((r"C:\tmp\all_layers.npy",), {"selected": False})]
@@ -248,7 +242,7 @@ def test_save_layers_dispatches_to_save_multiple_for_non_single_points_selection
         called["selected_layers"] = list(selected_layers)
         return save_mod.SaveOutcome(saved=True, status_message="ok")
 
-    monkeypatch.setattr(wf, "_save_multiple_layers", _fake_save_multiple)
+    monkeypatch.setattr(wf, "_save_with_napari", _fake_save_multiple)
 
     outcome = wf.save_layers(selected=True)
 
@@ -258,262 +252,52 @@ def test_save_layers_dispatches_to_save_multiple_for_non_single_points_selection
 
 
 # ---------------------------------------------------------------------
-# _best_image_context_layer
+# A keypoint schema with no video
 # ---------------------------------------------------------------------
-
-
-def test_best_image_context_layer_prefers_lifecycle_owned_active_image(
-    workflow_factory,
-    image_layer,
-):
-    selected_image = Image(np.zeros((2, 2), dtype=np.uint8), name="selected")
-    first_image = Image(np.zeros((2, 2), dtype=np.uint8), name="first")
-
-    viewer = DummyViewer([first_image])
-    viewer.layers.selection.active = selected_image
-
-    lm = DummyLayerManager()
-    lm._active_image = image_layer
-
-    wf, *_ = workflow_factory(viewer=viewer, layer_manager=lm)
-
-    assert wf._best_image_context_layer() is image_layer
-
-
-def test_best_image_context_layer_falls_back_to_selected_image(workflow_factory):
-    selected_image = Image(np.zeros((2, 2), dtype=np.uint8), name="selected")
-    viewer = DummyViewer([selected_image])
-    viewer.layers.selection.active = selected_image
-
-    wf, *_ = workflow_factory(viewer=viewer)
-
-    assert wf._best_image_context_layer() is selected_image
-
-
-def test_best_image_context_layer_falls_back_to_first_image_in_viewer(workflow_factory):
-    img1 = Image(np.zeros((2, 2), dtype=np.uint8), name="img1")
-    img2 = Image(np.zeros((2, 2), dtype=np.uint8), name="img2")
-
-    viewer = DummyViewer([img1, img2])
-    viewer.layers.selection.active = None
-
-    wf, *_ = workflow_factory(viewer=viewer)
-
-    assert wf._best_image_context_layer() is img1
-
-
-# ---------------------------------------------------------------------
-# _enrich_points_metadata_for_save
-# ---------------------------------------------------------------------
-
-
-def test_enrich_metadata_returns_unchanged_if_root_already_present(
-    workflow_factory,
-    points_layer,
-):
-    wf, _viewer, lm, _trails = workflow_factory()
-    lm.image_root = r"C:\project\labeled-data\ctx"
-    lm.image_paths = ["img001.png", "img002.png"]
-
-    md = {"root": r"C:\already\set", "paths": []}
-
-    out = wf._enrich_points_metadata_for_save(points_layer, md)
-
-    # Current behavior: early return if root exists
-    assert out == md
-
-
-def test_enrich_metadata_fills_from_layer_manager_image_context(
-    workflow_factory,
-    points_layer,
-):
-    wf, _viewer, lm, _trails = workflow_factory()
-    lm.image_root = r"C:\project\labeled-data\session1"
-    lm.image_paths = ["img001.png", "img002.png"]
-
-    out = wf._enrich_points_metadata_for_save(points_layer, {})
-
-    assert out["root"] == r"C:\project\labeled-data\session1"
-    assert out["paths"] == ["img001.png", "img002.png"]
-
-
-def test_enrich_metadata_returns_unchanged_when_no_context_and_no_config(
-    workflow_factory,
-    points_layer,
-):
-    wf, *_ = workflow_factory(resolve_config=lambda _layer: None)
-
-    md = {}
-    out = wf._enrich_points_metadata_for_save(points_layer, md)
-
-    assert out == {}
-
-
-def test_enrich_metadata_adds_project_when_config_resolves_but_no_image_layer(
-    monkeypatch,
-    workflow_factory,
-    points_layer,
-    tmp_path,
-):
-    project_root = tmp_path / "project"
-    config_path = project_root / "config.yaml"
-    project_root.mkdir()
-    config_path.write_text("dummy", encoding="utf-8")
-
-    monkeypatch.setattr(save_mod, "resolve_project_root_from_config", lambda p: project_root)
-
-    wf, *_ = workflow_factory(resolve_config=lambda _layer: config_path)
-
-    out = wf._enrich_points_metadata_for_save(points_layer, {})
-
-    assert out["project"] == str(project_root)
-    assert "root" not in out
-
-
-def test_enrich_metadata_uses_source_anchor_when_it_looks_like_labeled_folder(
-    monkeypatch,
-    workflow_factory,
-    points_layer,
-    tmp_path,
-):
-    project_root = tmp_path / "project"
-    project_root.mkdir()
-    config_path = project_root / "config.yaml"
-    config_path.write_text("dummy", encoding="utf-8")
-
-    inferred_root = project_root / "labeled-data" / "sessionA"
-
-    monkeypatch.setattr(save_mod, "resolve_project_root_from_config", lambda p: project_root)
-    monkeypatch.setattr(save_mod, "normalize_anchor_candidate", lambda src: inferred_root)
-    monkeypatch.setattr(save_mod, "looks_like_dlc_labeled_folder", lambda p: True)
-
-    lm = DummyLayerManager()
-    lm._active_image = SimpleNamespace(
-        source=SimpleNamespace(path=r"C:\whatever\img001.png"),
-        name="ignored",
-        metadata={},
-    )
-
-    wf, _viewer, _lm, _trails = workflow_factory(
-        layer_manager=lm,
-        resolve_config=lambda _layer: config_path,
-    )
-
-    out = wf._enrich_points_metadata_for_save(points_layer, {})
-
-    assert out["project"] == str(project_root)
-    assert out["root"] == str(inferred_root)
-
-
-def test_enrich_metadata_falls_back_to_project_labeled_data_image_name_folder(
-    monkeypatch,
-    workflow_factory,
-    points_layer,
-    tmp_path,
-):
-    project_root = tmp_path / "project"
-    dataset_dir = project_root / "labeled-data" / "session42"
-    dataset_dir.mkdir(parents=True)
-    config_path = project_root / "config.yaml"
-    config_path.write_text("dummy", encoding="utf-8")
-
-    monkeypatch.setattr(save_mod, "resolve_project_root_from_config", lambda p: project_root)
-    monkeypatch.setattr(save_mod, "normalize_anchor_candidate", lambda src: None)
-
-    lm = DummyLayerManager()
-    lm._active_image = SimpleNamespace(
-        source=SimpleNamespace(path=None),
-        name="session42",
-        metadata={},
-    )
-
-    wf, _viewer, _lm, _trails = workflow_factory(
-        layer_manager=lm,
-        resolve_config=lambda _layer: config_path,
-    )
-
-    out = wf._enrich_points_metadata_for_save(points_layer, {})
-
-    assert out["project"] == str(project_root)
-    assert out["root"] == str(dataset_dir)
-
-
-# ---------------------------------------------------------------------
-# refusals: what cannot be saved says why
-# ---------------------------------------------------------------------
-class _Warnings:
-    """QMessageBox.warning and message boxes shown with exec(), recorded instead of shown."""
-
-    def __init__(self, monkeypatch):
-        self.shown = []
-        monkeypatch.setattr(
-            save_mod.QMessageBox,
-            "warning",
-            staticmethod(lambda parent, title, text, *a, **k: self.shown.append((title, text))),
-        )
-        monkeypatch.setattr(
-            save_mod.QMessageBox, "exec", lambda box: self.shown.append((box.windowTitle(), box.text()))
-        )
 
 
 @pytest.fixture
 def warnings_shown(monkeypatch):
-    return _Warnings(monkeypatch)
-
-
-def _ready_to_check(monkeypatch, wf, metadata):
-    """Get a layer through the steps before the overwrite check, with ``metadata`` to save."""
-    monkeypatch.setattr(wf, "_ensure_promotion_save_target", lambda layer: True)
-    monkeypatch.setattr(wf, "_maybe_prepare_project_path_override_metadata", lambda layer: (None, False))
-    monkeypatch.setattr(wf, "_enrich_points_metadata_for_save", lambda layer, md: dict(metadata))
-
-
-def test_labels_made_on_a_video_without_extracted_frames_are_not_saved(
-    workflow_factory, points_layer, monkeypatch, warnings_shown, qapp
-):
-    video = Image(np.zeros((3, 8, 8)), name="mouse.mp4")
-    viewer = DummyViewer(layers=[video])
-    viewer.layers.selection = DummySelection([video], active=video)
-    wf, *_ = workflow_factory(viewer=viewer)
-    _ready_to_check(monkeypatch, wf, {"project": "/nowhere"})
-    assert wf._is_video_context_layer(video)
-
-    outcome = wf._save_single_points_layer(points_layer)
-    assert not outcome.saved
-    ((title, text),) = warnings_shown.shown
-    assert title == "Cannot save labels from video directly" and "mouse.mp4" in text
-
-
-def test_a_layer_without_provenance_says_what_is_missing(workflow_factory, points_layer, monkeypatch, warnings_shown):
-    wf, *_ = workflow_factory()
-    _ready_to_check(monkeypatch, wf, {"paths": ["img0001.png"], "root": "/data/labeled-data/v"})
-
-    def no_provenance(data, attributes):
-        raise save_mod.MissingProvenanceError("no source")
-
-    monkeypatch.setattr(save_mod, "compute_overwrite_report_for_points_save", no_provenance)
-    assert not wf._save_single_points_layer(points_layer).saved
-    ((title, text),) = warnings_shown.shown
-    assert title == "Cannot save keypoints"
-    assert "Dataset folder (root): /data/labeled-data/v" in text and "Paths metadata: 1 item(s)" in text
-
-
-def test_a_failure_while_preparing_is_reported_and_nothing_saved(
-    workflow_factory, points_layer, monkeypatch, warnings_shown
-):
-    wf, viewer, *_ = workflow_factory()
-    _ready_to_check(monkeypatch, wf, {"paths": ["img0001.png"], "root": "/data/labeled-data/v"})
+    shown = []
     monkeypatch.setattr(
-        save_mod, "compute_overwrite_report_for_points_save", lambda *a: (_ for _ in ()).throw(OSError("disk gone"))
+        save_mod.QMessageBox,
+        "warning",
+        lambda *args, **kwargs: shown.append(args) or save_mod.QMessageBox.StandardButton.Ok,
     )
-    assert not wf._save_single_points_layer(points_layer).saved
-    ((_, text),) = warnings_shown.shown
-    assert "disk gone" in text
+    return shown
 
 
-def test_declining_the_overwrite_saves_nothing(workflow_factory, points_layer, monkeypatch, warnings_shown):
-    wf, viewer, *_ = workflow_factory()
-    _ready_to_check(monkeypatch, wf, {"paths": ["img0001.png"], "root": "/data/labeled-data/v"})
-    monkeypatch.setattr(save_mod, "compute_overwrite_report_for_points_save", lambda *a: object())
-    monkeypatch.setattr(save_mod, "maybe_confirm_overwrite", lambda **k: False)
-    assert not wf._save_single_points_layer(points_layer).saved and not viewer.layers.save_calls
+def test_a_config_yaml_schema_layer_is_not_saved_and_says_how_to_open_a_video(
+    workflow_factory, points_layer, warnings_shown
+):
+    viewer = DummyViewer([points_layer])
+    viewer.layers.selection.select_only(points_layer)
+    lm = DummyLayerManager()
+    lm.placeholders.add(id(points_layer))
+    wf, viewer, _lm, _trails = workflow_factory(viewer=viewer, layer_manager=lm)
+
+    outcome = wf.save_layers(selected=True)
+
+    assert outcome.saved is False and viewer.layers.save_calls == []
+    assert warnings_shown[0][1] == "No video to save these labels to"
+    assert "fdlc annotate" in warnings_shown[0][2]
+
+
+def test_a_layer_of_another_plugin_is_saved_with_napari_s_writers(monkeypatch, workflow_factory, points_layer):
+    class FakeDialog:
+        def setHistory(self, hist):
+            pass
+
+        def getSaveFileName(self, **kwargs):
+            return "/tmp/tracked.csv", "ignored"
+
+    monkeypatch.setattr(save_mod, "QFileDialog", FakeDialog)
+    monkeypatch.setattr(save_mod, "get_save_history", lambda: [])
+    viewer = DummyViewer([points_layer])
+    viewer.layers.selection.select_only(points_layer)
+    wf, viewer, _lm, _trails = workflow_factory(viewer=viewer)
+
+    outcome = wf.save_layers(selected=True)
+
+    assert outcome.saved is True
+    assert viewer.layers.save_calls == [(("/tmp/tracked.csv",), {"selected": True})]

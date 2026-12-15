@@ -21,19 +21,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterable
 from enum import Enum
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
 
 from napari_deeplabcut.core.models import DLCProjectContext, PointsMetadata
-from napari_deeplabcut.core.workspace_config import is_workspace_manifest
 
 logger = logging.getLogger(__name__)
-
-
-def is_windows_absolute_path(value: str | Path) -> bool:
-    try:
-        return PureWindowsPath(str(value)).is_absolute()
-    except Exception:
-        return False
 
 
 # -----------------------------------------------------------------------------
@@ -134,81 +126,6 @@ def find_matching_depth(
 # -----------------------------------------------------------------------------
 # DLC path heuristics
 # -----------------------------------------------------------------------------
-
-
-def is_config_yaml(path: str | Path) -> bool:
-    """Return True if path points to a DLC config.yaml file."""
-    try:
-        p = Path(path)
-    except TypeError:
-        return False
-    return p.is_file() and p.name.lower() == "config.yaml"
-
-
-def has_dlc_datafiles(folder: str | Path) -> bool:
-    """
-    True if folder contains DLC label artifacts such as:
-    - CollectedData*.h5 / .csv
-    - machinelabels*.h5 / .csv
-    """
-    # FUTURE NOTE @C-Achard 2026-02-17: Do not hardcode these patterns
-    # and clearly expose these if data file formats change or expand.
-    p = Path(folder)
-    if not p.exists() or not p.is_dir():
-        return False
-
-    patterns = (
-        "CollectedData*.h5",
-        "CollectedData*.csv",
-        "machinelabels*.h5",
-        "machinelabels*.csv",
-    )
-    return any(any(p.glob(pat)) for pat in patterns)
-
-
-def looks_like_dlc_labeled_folder(folder: str | Path) -> bool:
-    """
-    Heuristic for DLC labeled-data folders.
-
-    True if:
-    - DLC artifacts are present, OR
-    - Folder is inside a 'labeled-data' directory.
-    """
-    p = Path(folder)
-    if not p.exists() or not p.is_dir():
-        return False
-
-    if has_dlc_datafiles(p):
-        return True
-
-    return any(part.lower() == "labeled-data" for part in p.parts)
-
-
-def should_force_dlc_reader(paths: str | Path | Iterable[str | Path]) -> bool:
-    """
-    Decide whether napari-deeplabcut reader should be preferred.
-
-    Rules (unchanged from legacy behavior):
-    - Any config.yaml -> DLC reader
-    - Any folder that looks like DLC labeled-data -> DLC reader
-    """
-    if isinstance(paths, (str, Path)):
-        paths = [paths]
-
-    paths = list(paths)
-    if not paths:
-        return False
-
-    if any(is_config_yaml(p) for p in paths):
-        return True
-
-    if any(is_workspace_manifest(p) for p in paths):
-        return True
-
-    if any(looks_like_dlc_labeled_folder(p) for p in paths):
-        return True
-
-    return False
 
 
 # -----------------------------------------------------------------------------
@@ -417,157 +334,6 @@ def resolve_project_root_from_config(config_path: str | Path | None) -> Path | N
     return p.parent
 
 
-def coerce_paths_to_dlc_row_keys(
-    paths: Iterable[str | Path],
-    *,
-    source_root: str | Path,
-    dataset_name: str | None = None,
-) -> tuple[list[str], tuple[int, ...]]:
-    """
-    Rewrite paths from a project-less labeled folder into canonical DLC row-key form:
-
-        labeled-data/<dataset_name>/<image_name>
-
-    Intended use
-    ------------
-    This is for the workflow where the user labeled a folder outside any DLC
-    project, then chooses a target config.yaml at save time to associate the
-    labels with a DLC project.
-
-    Rules
-    -----
-    - If a path is already a DLC row key (`labeled-data/<dataset>/<image>`),
-      normalize it to POSIX and keep it.
-    - If a path is an absolute file directly inside `source_root`,
-      rewrite it to `labeled-data/<dataset_name>/<basename>`.
-    - If a path is a relative basename (e.g. `img001.png`),
-      rewrite it similarly.
-    - All other paths are preserved unchanged (POSIX-normalized) and reported as unresolved.
-
-    This deliberately does NOT:
-    - invent nested DLC row keys for subdirectories,
-    - coerce multi-folder or ambiguous layouts,
-    - validate against the selected project root.
-    """
-    root = normalize_anchor_candidate(source_root)
-    if root is None:
-        raise ValueError("source_root must resolve to a valid directory-like anchor")
-
-    try:
-        root = root.expanduser().resolve(strict=False)
-    except Exception:
-        pass
-
-    ds_name = (dataset_name or root.name).strip()
-    if not ds_name:
-        raise ValueError("dataset_name must be non-empty")
-
-    rewritten: list[str] = []
-    unresolved: list[int] = []
-
-    for i, value in enumerate(paths):
-        try:
-            text = str(value).replace("\\", "/")
-        except Exception:
-            text = ""
-
-        if not text:
-            rewritten.append(text)
-            unresolved.append(i)
-            continue
-
-        parts = [p for p in text.split("/") if p]
-
-        # Already canonical-ish DLC row key -> preserve from labeled-data onward
-        lowered = [p.lower() for p in parts]
-        if "labeled-data" in lowered:
-            try:
-                idx = lowered.index("labeled-data")
-                if idx + 2 < len(parts):
-                    rewritten.append("/".join(parts[idx:]))
-                    continue
-            except Exception:
-                pass
-
-        try:
-            p = Path(value)
-        except Exception:
-            p = None
-
-        if p is not None and not p.is_absolute() and is_windows_absolute_path(value):
-            rewritten.append(PureWindowsPath(str(value)).as_posix())
-            unresolved.append(i)
-            continue
-
-        # Relative basename only -> coerce safely.
-        # Refuse any relative path that contains '.', '..', or multiple path parts.
-        if p is not None and not p.is_absolute():
-            raw_parts = [str(part) for part in p.parts if str(part) != ""]
-            if len(raw_parts) == 1 and raw_parts[0] not in (".", ".."):
-                rewritten.append(f"labeled-data/{ds_name}/{raw_parts[0]}")
-            else:
-                rewritten.append(text)
-                unresolved.append(i)
-            continue
-
-        # Absolute file directly under source_root -> coerce safely
-        try:
-            abs_path = Path(value).expanduser().resolve(strict=False)
-        except Exception:
-            rewritten.append(text)
-            unresolved.append(i)
-            continue
-
-        try:
-            rel_to_root = abs_path.relative_to(root)
-        except Exception:
-            rewritten.append(abs_path.as_posix())
-            unresolved.append(i)
-            continue
-
-        # Only direct children of source_root are coerced in this lightweight version.
-        if len(rel_to_root.parts) == 1:
-            rewritten.append(f"labeled-data/{ds_name}/{rel_to_root.name}")
-        else:
-            rewritten.append(abs_path.as_posix())
-            unresolved.append(i)
-
-    return rewritten, tuple(unresolved)
-
-
-def target_dataset_folder_for_config(
-    config_path: str | Path,
-    *,
-    dataset_name: str,
-) -> Path | None:
-    """
-    Return the target DLC dataset folder under the chosen project:
-
-        <project_root>/labeled-data/<dataset_name>
-    """
-    project_root = resolve_project_root_from_config(config_path)
-    if project_root is None:
-        return None
-    return project_root / "labeled-data" / dataset_name
-
-
-def dataset_folder_has_files(folder: str | Path | None) -> bool:
-    """
-    Return True if the given folder exists and contains any files.
-
-    This is intentionally conservative: any existing file content means we refuse
-    the project-association override to avoid colliding with an existing dataset.
-    """
-    if folder is None:
-        return False
-
-    p = Path(folder)
-    if not p.exists() or not p.is_dir():
-        return False
-
-    return any(child.is_file() for child in p.iterdir())
-
-
 # -----------------------------------------------------------------------------
 # Source-specific adapters
 # -----------------------------------------------------------------------------
@@ -666,33 +432,6 @@ def infer_dlc_project_from_image_layer(
         anchor_candidates=candidates,
         dataset_candidates=[],
         explicit_root=None,
-        prefer_project_root=prefer_project_root,
-        max_levels=max_levels,
-    )
-
-
-def infer_dlc_project_from_labeled_folder(
-    folder: str | Path,
-    *,
-    prefer_project_root: bool = True,
-    max_levels: int = 5,
-) -> DLCProjectContext:
-    """
-    Infer DLC project context from a labeled-data/<dataset> folder.
-
-    This is the common case for folder-parser workflows:
-    - the dataset folder itself is a valid root anchor
-    - config.yaml may or may not exist above it
-    - if config exists, we may elevate project_root/config_path
-    """
-    dataset_folder = normalize_anchor_candidate(folder)
-    if dataset_folder is None:
-        raise ValueError(f"Could not normalize labeled folder: {folder!r}")
-
-    return infer_dlc_project(
-        anchor_candidates=[dataset_folder],
-        dataset_candidates=[dataset_folder],
-        explicit_root=dataset_folder,
         prefer_project_root=prefer_project_root,
         max_levels=max_levels,
     )

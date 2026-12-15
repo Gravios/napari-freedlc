@@ -19,10 +19,8 @@ if not _qtpy.QT6:
 __all__ = (
     "get_config_reader",
     "get_folder_parser",
-    "get_hdf_reader",
-    "get_image_reader",
     "get_video_reader",
-    "write_hdf_napari_dlc",
+    "get_workspace_table_reader",
     "__version__",
 )
 
@@ -30,12 +28,8 @@ __all__ = (
 from ._reader import (  # noqa: F401 (explicit re-export via __all__)
     get_config_reader,
     get_folder_parser,
-    get_hdf_reader,
-    get_image_reader,
     get_video_reader,
-)
-from ._writer import (  # noqa: F401 (explicit re-export via __all__)
-    write_hdf_napari_dlc,
+    get_workspace_table_reader,
 )
 
 try:

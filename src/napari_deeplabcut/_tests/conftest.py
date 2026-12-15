@@ -13,6 +13,7 @@ from napari.utils.events import Event
 from qtpy.QtWidgets import QApplication, QDockWidget
 from skimage.io import imsave
 
+from napari_deeplabcut._tests.workspace_utils import open_labels_layer, workspace_from_wide
 from napari_deeplabcut.config.settings import get_auto_open_keypoint_controls, set_auto_open_keypoint_controls
 from napari_deeplabcut.core import io as io
 from napari_deeplabcut.core import keypoints
@@ -231,11 +232,9 @@ def fake_keypoints():
 
 @pytest.fixture
 def points(tmp_path_factory, viewer, fake_keypoints):
-    output_path = str(tmp_path_factory.mktemp("folder") / "fake_data.h5")
-    fake_keypoints.to_hdf(output_path, key="data")
-    layer = viewer.open(output_path, plugin="napari-deeplabcut")[0]
-
-    return layer
+    """The labels layer of a workspace video holding ``fake_keypoints`` (two animals, ten frames)."""
+    folder = workspace_from_wide(tmp_path_factory.mktemp("folder"), fake_keypoints)
+    return open_labels_layer(viewer, folder)
 
 
 @pytest.fixture
@@ -247,7 +246,7 @@ def fake_image():
 def images(tmp_path_factory, viewer, fake_image):
     output_path = str(tmp_path_factory.mktemp("folder") / "img.png")
     imsave(output_path, fake_image)
-    return viewer.open(output_path, plugin="napari-deeplabcut")[0]
+    return viewer.open(output_path)[0]  # napari's own image reader
 
 
 class DummyDimsForStore:
@@ -305,9 +304,8 @@ def single_animal_store(tmp_path_factory, viewer, fake_keypoints):
         names=["scorer", "individuals", "bodyparts", "coords"],
     )
 
-    path = tmp_path_factory.mktemp("folder") / "single_animal_data.h5"
-    df.to_hdf(path, key="data")
-    layer = viewer.open(path, plugin="napari-deeplabcut")[0]
+    folder = workspace_from_wide(tmp_path_factory.mktemp("folder"), df)
+    layer = open_labels_layer(viewer, folder)
 
     return keypoints.KeypointStore(viewer, layer)
 

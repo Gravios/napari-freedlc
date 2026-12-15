@@ -493,37 +493,6 @@ def _placed(long):
     return long[placed].reset_index(drop=True)
 
 
-def what_saving_writes(path: str | Path, wide, *, scorer: str | None = None):
-    """The labels saving ``wide`` (napari's wide table) to ``path`` writes, as a table like ``wide``.
-
-    That is napari's labels merged with what changed in ``labels.parquet`` since napari
-    read it (:func:`three_way_merge`), so a save's overwrite and deletion check names
-    only what napari changes, not markers FreeDLC added meanwhile that the save keeps.
-    ``wide`` itself when there is nothing to merge with. ``scorer`` is unused (the
-    scorer level of ``wide`` is kept); it is accepted for callers that name it.
-    """
-    import pandas as pd
-
-    ann = find_workspace_annotation(path)
-    base = base_of(ann) if ann is not None else None
-    if base is None or Path(path).name != LABELS_FILE or not ann.labels.is_file():
-        return wide
-    disk = read_long(ann.labels, space=read_labels_space(ann))
-    merged, _ = three_way_merge(base, disk, wide_to_long(wide), written=written_of(ann))
-    cells = _cells(merged)
-    images = [_image_name(k) for k in wide.index]
-    names = list(wide.columns.names)
-    result = wide.copy()
-    for column in wide.columns:
-        fields = dict(zip(names, column, strict=True))
-        if fields.get("coords") not in ("x", "y"):
-            continue
-        individual = str(fields.get("individuals", "") or SINGLE_INDIVIDUAL)
-        keys = pd.MultiIndex.from_arrays([images, [individual] * len(images), [str(fields["bodyparts"])] * len(images)])
-        result[column] = cells[fields["coords"]].reindex(keys).to_numpy()
-    return result
-
-
 def write_labels(ann: WorkspaceAnnotation, long) -> list[Path]:
     """Write ``long`` as ``ann``'s labels, in original pixels, and record that space.
 

@@ -307,11 +307,6 @@ def test_dlc_header():
     header = DLCHeaderModel(columns=fake_columns)
     assert header.scorer == scorer
 
-    header2 = header.with_scorer("you")
-    assert header2.scorer == "you"
-    # original header unchanged (functional)
-    assert header.scorer == scorer
-
 
 def test_dlc_header_from_config_multi(config_path):
     config = load_config(config_path)

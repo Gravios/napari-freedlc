@@ -162,25 +162,6 @@ def update_sidecar_state(anchor: str | Path, **patches: Any) -> FolderUIState:
 # ---------------------------------------------------------------------
 # Focused convenience helpers
 # ---------------------------------------------------------------------
-def get_default_scorer(anchor: str | Path) -> str | None:
-    """
-    Return default scorer stored in sidecar, if present and non-empty.
-    """
-    scorer = read_sidecar_state(anchor).default_scorer
-    if isinstance(scorer, str) and scorer.strip():
-        return scorer.strip()
-    return None
-
-
-def set_default_scorer(anchor: str | Path, scorer: str) -> None:
-    """
-    Persist a non-empty scorer to sidecar.
-    """
-    scorer = (scorer or "").strip()
-    if not scorer:
-        raise ValueError("default_scorer must be non-empty")
-
-    update_sidecar_state(anchor, default_scorer=scorer)
 
 
 def get_trails_config(anchor: str | Path) -> TrailsDisplayConfig:

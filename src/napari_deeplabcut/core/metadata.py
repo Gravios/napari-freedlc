@@ -7,10 +7,9 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
 from napari_deeplabcut.core.discovery import infer_annotation_kind_for_file
-from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
 from napari_deeplabcut.core.models import (
     DLC_CANONICAL_H5_KEY,
     AnnotationKind,
@@ -208,43 +207,6 @@ def sync_points_from_image(image_meta: ImageMetadata, points_meta: PointsMetadat
     return PointsMetadata(**updated)
 
 
-def apply_project_paths_override_to_points_meta(
-    pts_meta: PointsMetadata,
-    *,
-    project_root: str | Path,
-    rewritten_paths: list[str],
-) -> PointsMetadata:
-    """
-    Return a copy of PointsMetadata with a save-time project/path override applied.
-
-    This updates:
-    - project
-    - paths
-    - save_target.project_root (if present)
-
-    It intentionally clears `io` so downstream output routing cannot prefer stale
-    provenance (e.g. legacy-migrated source_h5 -> io) over the rewritten DLC row
-    keys. This keeps save routing consistent with the project-association rewrite.
-
-    It intentionally does NOT rewrite `root`, so the current source-folder anchor
-    remains available for remapping / plugin-local workflows.
-    """
-    project_root_str = str(project_root)
-
-    updates = {
-        "project": project_root_str,
-        "paths": list(rewritten_paths),
-        # force save routing to use rewritten row keys + dataset-folder inference
-        # instead of any pre-existing legacy IO provenance
-        "io": None,
-    }
-
-    if pts_meta.save_target is not None:
-        updates["save_target"] = pts_meta.save_target.model_copy(update={"project_root": project_root_str})
-
-    return pts_meta.model_copy(update=updates)
-
-
 def ensure_metadata_models(
     image_meta: dict | ImageMetadata | None,
     points_meta: dict | PointsMetadata | None,
@@ -377,39 +339,9 @@ def parse_points_metadata(
         return PointsMetadata()
 
 
-def merge_model_into_metadata(
-    metadata: dict[str, Any],
-    model: BaseModel,
-    *,
-    exclude_none: bool = True,
-    exclude: set[str] | None = None,
-) -> dict[str, Any]:
-    """Merge a Pydantic model into an existing metadata dict (shallow merge)."""
-    if exclude is None:
-        exclude = set()
-
-    try:
-        dumped = model.model_dump(mode="python", exclude_none=exclude_none, exclude=exclude)
-    except Exception:
-        dumped = {}
-
-    for k, v in dumped.items():
-        metadata[k] = v
-    return metadata
-
-
 # -----------------------------------------------------------------------------
 # Save target utilities
 # -----------------------------------------------------------------------------
-
-
-def require_unique_target(candidates: list[Path], *, context: str = "save target") -> Path:
-    """Ensure a candidate list resolves to exactly one path."""
-    if not candidates:
-        raise MissingProvenanceError(f"No candidates found for {context}.")
-    if len(candidates) > 1:
-        raise AmbiguousSaveError(f"Ambiguous {context}: {len(candidates)} candidates: {[c.name for c in candidates]}")
-    return candidates[0]
 
 
 # -----------------------------------------------------------------------------

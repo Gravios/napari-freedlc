@@ -6,13 +6,14 @@ import numpy as np
 from napari.layers import Points
 from qtpy.QtWidgets import QMessageBox
 
+from napari_deeplabcut._tests.workspace_utils import open_labels_layer, workspace_from_wide
 from napari_deeplabcut.core import keypoints
 
 
 def _open(viewer, tmp_path_factory, df, name):
-    path = str(tmp_path_factory.mktemp(name) / f"{name}.h5")
-    df.to_hdf(path, key="data")
-    return viewer.open(path, plugin="napari-deeplabcut")[0]
+    """The labels layer of a workspace video holding ``df``'s labels."""
+    folder = workspace_from_wide(tmp_path_factory.mktemp(name), df, video_id=f"video-{name}")
+    return open_labels_layer(viewer, folder)
 
 
 class _CloseEvent:

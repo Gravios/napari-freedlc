@@ -156,46 +156,25 @@ pip install git+https://github.com/DeepLabCut/napari-deeplabcut.git
 
 ## Usage
 
-### Main documentation
+napari-freedlc labels the videos of a [FreeDLC](https://github.com/Gravios/FreeDLC)
+workspace project. Its labels are kept in the workspace, as parquet files
+(`docs/freedlc.md`); DeepLabCut's h5 files and `labeled-data` folders are not read.
+To bring a DeepLabCut project's labels in, convert the project with `fdlc migrate`.
 
-Please see the [official plugin documentation](https://deeplabcut.github.io/DeepLabCut/docs/gui/napari/basic_usage.html) for detailed usage instructions.
+### Opening
 
-### Standalone usage
+- **A workspace video**: `fdlc annotate <video_id> --project <project>` extracts frames
+  if needed and opens it. In napari, open its folder,
+  `<project>/sources/annotations/<video_id>/` (or its `frames/original/` folder, or its
+  `labels.parquet`). This gives the frames, the labels layer and, when FreeDLC has run
+  a model on the video, the proposals layer.
+- **A keypoint schema**: a FreeDLC `project.toml` or a DeepLabCut `config.yaml` gives
+  an empty keypoint layer with the project's bodyparts, colours and skeleton. It has no
+  video behind it, so it cannot be saved; open a video to label it.
+- **A video file**: its frames, for viewing and tracking.
 
-Start napari:
-
-```bash
-napari
-```
-
-Then activate the plugin in:
-
-> **Plugins → napari-deeplabcut: Keypoint controls**
-
-Accepted files such as `config.yaml`, image folders, videos, and `.h5` annotation files can be loaded either by dragging them onto the canvas or through the **File** menu.
-
-> [!TIP]
-> The widget opens automatically when drag-and-dropping a compatible labeled-data folder.
-
-### Recommended way to get started
-
-The easiest way to start labeling from scratch is:
-
-1. Open (or drag-and-drop) an image-only folder from your computer, or within a DeepLabCut project's `labeled-data` directory
-  - This means that only the images are loaded, without any existing annotations
-2. Open (or drag-and-drop) the `config.yaml` from your project
-
-This creates:
-- an **Image** layer with the images (or video frames), and
-- an empty **Points** layer populated with the keypoint metadata from the config.
-
-You may then start annotating in the points layer that was created.
-
-> [!NOTE]
-> If you load a folder from outside a DeepLabCut project and try to save a Points layer, you will be prompted to provide the config.yaml file
-> used by the project. You may then move the labeled data folder into your project directory for downstream use.
-
-[🎥 DEMO](https://youtu.be/hsA9IB5r73E)
+Keypoint controls open by themselves when a workspace video is opened, or from
+**Plugins → napari-freedlc: Keypoint controls**.
 
 ---
 
@@ -304,177 +283,22 @@ Additional dock controls include:
   `skeleton` drawn only, in a Vectors layer), so swapped markers show as crossed lines
 - **File > Reload video frames**: open a workspace video again with the frames
   `fdlc extract` added since (save the labels first); the frame on screen stays
-- **Video tools**: extract the current frame and store crop coordinates for videos
 
 ---
 
 ## Saving layers
 
-Use:
+Select the labels layer and press `Ctrl+S` (**File → Save Selected Layer(s)...**).
 
-> **File → Save Selected Layer(s)...**
-
-or the shortcut:
-
-```text
-Ctrl+S
-```
-
-### Keypoint save behavior
-
-Keypoint annotations are automatically saved into the corresponding dataset folder as:
-
-```text
-CollectedData_<ScorerName>.h5
-```
-
-For convenience, the companion `.csv` file is written in the same folder.
-
-### Important notes
-
-- DeepLabCut uses the **H5** file as the authoritative annotation file.
-- Before saving, make sure the **Points** layer you want to save is selected.
-  - The plugin will not save if several Points layers are selected at the same time, to avoid ambiguity.
-- Saving a `machinelabels...` layer does **not** write back to the machine labels file.
-  Instead, refined annotations are written into the appropriate `CollectedData...` file.
-- If saving would overwrite existing annotations, the plugin will prompt for confirmation.
-  - While labeling, confirmation can be disabled by unchecking the "Warn on overwrite" option in the dock widget.
-- Several plugin functions implicitly expect `config.yaml` to be present two folders up from the saved `CollectedData...` file, so make sure to keep the config in the project directory structure for best results. Fallback behaviors are present but may not cover all edge cases.
-  - If you save a Points layer without a config file present in the expected location, you will be prompted to provide the path to the config file that matches the dataset you are working on. The plugin will then save the points and metadata into the correct folder based on the config path provided. Afterwards, it is recommended to move the dataset folder into the correct location within the project directory structure for best compatibility with other DeepLabCut functions. Please edit the `config.yaml` file if needed to update the paths to the videos and image folders.
-
----
-
-## Video support
-
-Videos can be opened directly in the GUI.
-
-When a video is loaded, the plugin enables a small video action panel that can be used to:
-
-- Extract the current frame into the dataset
-- Optionally export existing machine labels for that frame
-- Define and save crop coordinates to the DLC `config.yaml`
-
-Keypoints in video-based workflows can be edited and saved in the same way as ordinary image-folder workflows.
-
----
-
-## Workflow (outside of DLC GUI)
-
-Suggested workflows depend on what is already present in the dataset folder.
-
-Please note this describes the workflow when napari is launched as a standalone application, outside of the DeepLabCut GUI.
-
-### 1) Labeling from scratch
-
-Use this when the image folder does **not** yet contain a `CollectedData_<ScorerName>.h5` file.
-
-1. Open a folder of extracted images
-2. Open the corresponding DeepLabCut `config.yaml`
-3. Select the created **Points** layer
-4. Start labeling
-5. Save the points layer with `Ctrl+S`
-
-After saving, the folder should now contain:
-
-```text
-CollectedData_<ScorerName>.h5
-CollectedData_<ScorerName>.csv
-```
-
----
-
-### 2) Resuming labeling
-
-Use this when the folder already contains a `CollectedData_<ScorerName>.h5` file.
-
-Open (or drag-and-drop) the folder in napari. The existing keypoint metadata and annotations will be loaded from the H5 file, so loading `config.yaml` is not needed nor recommended.
-
-However, loading the config is still useful if:
-
-- The project’s bodyparts changed
-- You would like to refresh the configured color scheme from the project config
-
----
-
-### 3) Refining machine labels
-
-Use this when the folder contains a machine predictions file such as:
-
-```text
-machinelabels-iter<...>.h5
-```
-
-Open the folder in napari.
-
-If both a `CollectedData...` file and a `machinelabels...` file are present:
-
-- Edit the `machinelabels` layer to refine predictions
-- Optionally use edge coloring (`E`) to highlight low-confidence labels
-- Save the selected `machinelabels` layer to merge refinements into `CollectedData`
-
-If the folder contains only `machinelabels...` and no `CollectedData...`, refined annotations will still be saved into a new `CollectedData...` target.
-
----
-
-## Workflow flowchart
-
-```mermaid
-%%{init: {"flowchart": {"htmlLabels": false}} }%%
-graph TD
-  id1[What stage of labeling?]
-  id2[deeplabcut.label_frames]
-  id3[deeplabcut.refine_labels]
-  id4[Add labels to, or modify in,
- `CollectedData...` layer and save that layer]
-  id5[Modify labels in `machinelabels` layer and save
- which will create or update `CollectedData...`]
-  id6[Have you refined some labels from the most recent iteration and saved already?]
-  id7["All extracted frames are already saved in `CollectedData...`.
-1. Hide or remove all `machinelabels` layers.
-2. Continue working in `CollectedData`."]
-  id8["1. Keep only the most recent `machinelabels` layer.
-2. Select it and press `E` to show edges.
-3. Refine labels in `machinelabels`.
-4. Save to merge into `CollectedData`.
-- If you revisit the dataset later, you can continue working in `CollectedData`."]
-
-  id1 -->|I need to manually label new frames
- or fix existing labels|id2
-  id1 -->|I need to refine outlier frames
- from analyzed videos|id3
-  id2 --> id4
-  id3 -->|I only have a `machinelabels...` file|id5
-  id3 -->|I have both `machinelabels` and `CollectedData` files|id6
-  id6 -->|yes|id7
-  id6 -->|no, I just extracted outliers|id8
-```
-
----
-
-## Labeling multiple image folders
-
-Only one dataset folder should be worked on at a time.
-
-After finishing a folder:
-
-1. Save the relevant **Points** layer
-2. Remove the current layers from the viewer
-3. Open the next folder
-
-This keeps plugin operation and saving unambiguous.
-
----
-
-## Defining crop coordinates
-
-To store crop coordinates in a DLC project:
-
-1. Open the video from the project’s `videos` folder
-2. Enable cropping in the video tools
-3. Draw a rectangle in the newly created crop layer (the tool is selected by default)
-4. Click **Store crop coordinates** after checking the coordinates in the widget.
-
-The crop coordinates are then written back to the project configuration.
+- **The labels layer** is written into the video's `labels.parquet`, merged with what
+  FreeDLC changed in the file since napari opened it: what you changed is written as
+  you left it, the rest keeps what the file holds (`docs/freedlc.md`). If the save
+  would move or delete markers that are in the file, it asks first; uncheck **Warn on
+  overwrite** to skip the question.
+- **The proposals layer**: saving it accepts its markers as the video's labels, and
+  the frames that now hold labels leave `proposals.parquet`.
+- **Any other layer** (a tracking result, a layer of another plugin) is saved with
+  napari's own writers, to a file you pick.
 
 ---
 

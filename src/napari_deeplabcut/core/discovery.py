@@ -12,7 +12,6 @@ It enumerates all relevant files and classifies them into AnnotationKind.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -92,23 +91,6 @@ def discover_annotations(folder: str | Path) -> list[AnnotationArtifact]:
 
     # Stable ordering by primary filename
     return natsorted(artifacts, key=lambda a: a.primary_path.name if a.primary_path else a.stem)
-
-
-def discover_annotation_paths(folder: str | Path) -> list[Path]:
-    """Return primary paths to open (H5 preferred else CSV)."""
-    return [a.primary_path for a in discover_annotations(folder) if a.primary_path is not None]
-
-
-def iter_annotation_candidates(paths: Iterable[str | Path]) -> list[Path]:
-    """Expand folders to annotation candidates (deterministic)."""
-    out: list[Path] = []
-    for p in paths:
-        pp = Path(p)
-        if pp.is_dir():
-            out.extend(discover_annotation_paths(pp))
-        elif _is_relevant_artifact(pp):
-            out.append(pp)
-    return natsorted(out, key=lambda x: x.name)
 
 
 def infer_annotation_kind_for_file(file_path: str | Path) -> AnnotationKind | None:

@@ -300,21 +300,6 @@ class DLCHeaderModel(BaseModel):
         cs = [c for _, _, _, c in canon]
         return list(dict.fromkeys(cs))
 
-    def with_scorer(self, scorer: str) -> DLCHeaderModel:
-        """
-        Return a new header with scorer replaced (pandas-free).
-
-        Replaces legacy `header.scorer = ...`.
-        """
-        new_cols = []
-        for col in self.columns:
-            t = tuple(map(str, col))
-            if len(t) >= 1:
-                new_cols.append((str(scorer), *t[1:]))
-            else:
-                new_cols.append((str(scorer),))
-        return self.model_copy(update={"columns": new_cols, "names": self.names})
-
     def form_individual_bodypart_pairs(self) -> list[tuple[str, str]]:
         """
         Return ordered list of (individual, bodypart) pairs.

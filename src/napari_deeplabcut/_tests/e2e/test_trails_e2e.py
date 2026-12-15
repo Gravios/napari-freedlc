@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 from napari.layers import Tracks
 
+from napari_deeplabcut._tests.workspace_utils import open_labels_layer, workspace_from_wide
 from napari_deeplabcut._widgets import KeypointControls
 from napari_deeplabcut.core import keypoints
 
@@ -26,11 +27,7 @@ def _open_multianimal_points(viewer, tmp_path: Path, *, n_animals: int = 3, n_kp
     )
     df = pd.DataFrame(data, columns=cols, index=range(n_frames))
 
-    path = tmp_path / "three_animals.h5"
-    df.to_hdf(path, key="data")
-
-    layer = viewer.open(path, plugin="napari-deeplabcut")[0]
-    return layer
+    return open_labels_layer(viewer, workspace_from_wide(tmp_path, df))
 
 
 def _trails_layer(controls) -> Tracks | None:

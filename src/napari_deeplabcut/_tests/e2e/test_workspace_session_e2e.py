@@ -116,6 +116,26 @@ def test_saving_the_proposals_accepts_them_and_spends_them(viewer, keypoint_cont
     assert not (folder / "proposals.parquet").exists()  # every proposed image is labeled now
 
 
+def test_a_labels_save_after_accepting_proposals_keeps_them(viewer, keypoint_controls, qtbot, tmp_path):
+    # The labels layer does not show accepted proposals: its next save must not take
+    # them out as deleted in napari.
+    labels = labels_long(FRAMES[:1])
+    proposals = labels_long(FRAMES[2:4], likelihood=0.8)
+    folder = make_workspace(tmp_path, labels=labels, proposals=proposals)
+    layers = _open(viewer, qtbot, folder)
+    _save(viewer, keypoint_controls, qtbot, layers["clip-01 proposals"])
+    shown = layers["clip-01 labels"]
+    data = shown.data.copy()
+    data[:, 1:] += 1.0
+    shown.data = data
+    _save(viewer, keypoint_controls, qtbot, shown)
+
+    saved = placed(folder / "labels.parquet")
+    assert sorted(saved.index.get_level_values("image").unique()) == FRAMES[:1] + FRAMES[2:4]
+    expected = labels.set_index(["image", "individual", "bodypart"]).sort_index()
+    np.testing.assert_allclose(saved.loc[FRAMES[:1], ["x", "y"]], expected[["x", "y"]] + 1.0)  # napari's edit
+
+
 def test_multi_animal_labels_save_under_their_individuals(viewer, keypoint_controls, qtbot, tmp_path):
     labels = labels_long(FRAMES[:1], individuals=["mouse1", "mouse2"])
     folder = make_workspace(tmp_path, multi=True, labels=labels)

@@ -8,7 +8,6 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 import napari_deeplabcut.core.metadata as metadata_mod
-from napari_deeplabcut.core.errors import AmbiguousSaveError, MissingProvenanceError
 from napari_deeplabcut.core.metadata import build_io_provenance_dict
 from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
 
@@ -123,24 +122,6 @@ def test_infer_image_root_falls_back_to_source_path_parent(tmp_path: Path):
 )
 def test_is_empty_value(value, expected):
     assert metadata_mod._is_empty_value(value) is expected
-
-
-def test_require_unique_target_returns_single_candidate(tmp_path: Path):
-    candidate = tmp_path / "CollectedData_A.h5"
-    assert metadata_mod.require_unique_target([candidate]) == candidate
-
-
-def test_require_unique_target_raises_when_missing():
-    with pytest.raises(MissingProvenanceError, match="No candidates found"):
-        metadata_mod.require_unique_target([], context="save target")
-
-
-def test_require_unique_target_raises_when_ambiguous(tmp_path: Path):
-    c1 = tmp_path / "CollectedData_A.h5"
-    c2 = tmp_path / "CollectedData_B.h5"
-
-    with pytest.raises(AmbiguousSaveError, match="Ambiguous save target"):
-        metadata_mod.require_unique_target([c1, c2], context="save target")
 
 
 # -----------------------------------------------------------------------------

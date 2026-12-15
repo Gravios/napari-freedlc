@@ -3,7 +3,6 @@ from pathlib import Path
 import cv2
 import dask.array as da
 import numpy as np
-import pandas as pd
 import pytest
 from skimage.io import imsave
 
@@ -15,7 +14,6 @@ from napari_deeplabcut.core.io import (
     load_superkeypoints,
     load_superkeypoints_diagram,
     read_config,
-    read_hdf,
     read_images,
     read_video,
 )
@@ -25,49 +23,12 @@ FAKE_EXTENSION = ".notanimage"
 # TODO @C-Achard 2026-02-18 Split IO vs reader tests.
 
 
-@pytest.mark.parametrize("ext", _reader.SUPPORTED_IMAGES)
-def test_get_image_reader(ext):
-    path = f"fake_path/img{ext}"
-    assert _reader.get_image_reader(path) is not None
-    assert _reader.get_image_reader([path]) is not None
-
-
 def test_get_config_reader(config_path):
     assert _reader.get_config_reader(str(config_path)) is not None
 
 
 def test_get_config_reader_invalid_path():
     assert _reader.get_config_reader("fake_data.h5") is None
-
-
-def test_get_folder_parser(tmp_path_factory, fake_keypoints):
-    folder = tmp_path_factory.mktemp("folder")
-    # Make it look like a DLC labeled folder
-    labeled = folder / "labeled-data" / "test"
-    labeled.mkdir(parents=True)
-
-    frame = (np.random.rand(10, 10) * 255).astype(np.uint8)
-    imsave(labeled / "img1.png", frame)
-    imsave(labeled / "img2.png", frame)
-
-    # Add a DLC artifact so reader claims it
-    (labeled / "CollectedData_me.csv").write_text("dummy", encoding="utf-8")
-
-    parser = _reader.get_folder_parser(str(labeled))
-    assert parser is not None
-    layers = parser(None)
-    assert isinstance(layers, list)
-    assert len(layers) > 0
-
-
-def test_get_folder_parser_wrong_input():
-    assert _reader.get_folder_parser("") is None
-
-
-def test_get_folder_parser_no_images(tmp_path_factory):
-    folder = tmp_path_factory.mktemp("images")
-    parser = _reader.get_folder_parser(str(folder))
-    assert parser is None
 
 
 def test_read_images(tmp_path_factory, fake_image):
@@ -81,38 +42,6 @@ def test_read_config(config_path):
     dict_ = read_config(config_path)[0][1]
     assert dict_["name"].startswith("CollectedData_")
     assert config_path.startswith(dict_["metadata"]["project"])
-
-
-def test_read_hdf_old_index(tmp_path_factory, fake_keypoints):
-    path = str(tmp_path_factory.mktemp("folder") / "data.h5")
-    old_index = [f"labeled-data/video/img{i}.png" for i in range(fake_keypoints.shape[0])]
-    fake_keypoints.index = old_index
-    fake_keypoints.to_hdf(path, key="df_with_missing")
-    layers = read_hdf(path)
-    assert len(layers) == 1
-    image_paths = layers[0][1]["metadata"]["paths"]
-    assert len(image_paths) == len(fake_keypoints)
-    assert isinstance(image_paths[0], str)
-    assert "labeled-data" in image_paths[0]
-
-
-def test_read_hdf_new_index(tmp_path_factory, fake_keypoints):
-    path = str(tmp_path_factory.mktemp("folder") / "data.h5")
-    new_index = pd.MultiIndex.from_product(
-        [
-            ["labeled-data"],
-            ["video"],
-            [f"img{i}.png" for i in range(fake_keypoints.shape[0])],
-        ]
-    )
-    fake_keypoints.index = new_index
-    fake_keypoints.to_hdf(path, key="df_with_missing")
-    layers = read_hdf(path)
-    assert len(layers) == 1
-    image_paths = layers[0][1]["metadata"]["paths"]
-    assert len(image_paths) == len(fake_keypoints)
-    assert isinstance(image_paths[0], str)
-    assert "labeled-data" in image_paths[0]
 
 
 def test_read_images_mixed_extensions_list_input(tmp_path):

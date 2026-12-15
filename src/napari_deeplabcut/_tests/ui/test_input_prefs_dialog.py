@@ -7,6 +7,7 @@ from qtpy.QtCore import Qt
 from qtpy.QtGui import QKeySequence
 from qtpy.QtWidgets import QDialogButtonBox, QInputDialog, QMessageBox
 
+from napari_deeplabcut._tests.workspace_utils import open_labels_layer, workspace_from_wide
 from napari_deeplabcut.config.input_prefs import Layout
 from napari_deeplabcut.ui.input_prefs_dialog import InputPreferencesDialog, napari_to_qt, qt_to_napari
 
@@ -129,9 +130,7 @@ def test_applying_moves_the_keys_of_open_layers_and_the_viewer(
 ):
     from napari.utils.key_bindings import coerce_keybinding
 
-    path = str(tmp_path_factory.mktemp("a") / "a.h5")
-    fake_keypoints.to_hdf(path, key="data")
-    layer = viewer.open(path, plugin="napari-deeplabcut")[0]
+    layer = open_labels_layer(viewer, workspace_from_wide(tmp_path_factory.mktemp("a"), fake_keypoints))
     qtbot.wait(50)
     d_key, f_key = coerce_keybinding("D"), coerce_keybinding("F")
     assert d_key in layer.keymap and d_key in viewer.keymap

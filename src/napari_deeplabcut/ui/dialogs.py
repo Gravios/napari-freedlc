@@ -8,22 +8,17 @@ from __future__ import annotations
 
 import html
 from collections import defaultdict, namedtuple
-from dataclasses import dataclass
-from enum import Enum
-from pathlib import Path
 
 from napari.layers import Points
 from qtpy.QtCore import QPoint, Qt
 from qtpy.QtGui import QPalette
 from qtpy.QtWidgets import (
     QDialog,
-    QFileDialog,
     QFrame,
     QGraphicsOpacityEffect,
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -32,7 +27,6 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-import napari_deeplabcut.core.io as io
 from napari_deeplabcut.config.keybinds import iter_shortcuts
 from napari_deeplabcut.config.settings import get_overwrite_confirmation_enabled
 from napari_deeplabcut.core.models import OverwriteConflictReport
@@ -546,231 +540,6 @@ def _inverted_parent_bg_hex(widget: QWidget) -> str:
     inv_g = 255 - bg.green()
     inv_b = 255 - bg.blue()
     return f"#{inv_r:02x}{inv_g:02x}{inv_b:02x}"
-
-
-class ProjectConfigPromptAction(str, Enum):
-    ASSOCIATE = "associate"
-    SKIP = "skip"
-    CANCEL = "cancel"
-
-
-@dataclass(frozen=True)
-class ProjectConfigPromptResult:
-    action: ProjectConfigPromptAction
-    config_path: str | None = None
-    scorer: str | None = None
-
-
-def load_scorer_from_config(config_path: str | Path) -> str | None:
-    """Return the non-empty DLC scorer from a config.yaml, if present."""
-    cfg = io.load_config(str(config_path))
-    scorer = cfg.get("scorer") if isinstance(cfg, dict) else None
-    if isinstance(scorer, str) and scorer.strip():
-        return scorer.strip()
-    return None
-
-
-def warn_invalid_config_for_scorer(
-    parent,
-    *,
-    config_path: str | Path,
-    reason: str = "missing_scorer",
-    auto_found: bool = False,
-) -> None:
-    """Explain why a config.yaml cannot be used to resolve a scorer."""
-    config_path = str(config_path)
-
-    if reason == "unreadable":
-        if auto_found:
-            text = (
-                "A DeepLabCut config.yaml was found automatically, but it could not be read:\n\n"
-                f"{config_path}\n\n"
-                "Please fix the file or choose another config.yaml."
-            )
-        else:
-            text = f"The selected file could not be read as a DeepLabCut config.yaml:\n\n{config_path}"
-    else:
-        if auto_found:
-            text = (
-                "A DeepLabCut config.yaml was found automatically, but its 'scorer' field is missing or empty:\n\n"
-                f"{config_path}\n\n"
-                "Please fix the config.yaml scorer or choose another valid project configuration."
-            )
-        else:
-            text = f"The selected config.yaml does not define a valid non-empty 'scorer' field:\n\n{config_path}"
-
-    QMessageBox.warning(parent, "Invalid project configuration", text)
-
-
-def prompt_for_project_config_for_save(
-    parent,
-    *,
-    initial_dir: str | None = None,
-    window_title: str = "Associate folder with DLC project?",
-    message: str | None = None,
-    choose_button_text: str = "Choose config.yaml",
-    skip_button_text: str = "Continue without association",
-    resolve_scorer: bool = False,
-) -> ProjectConfigPromptResult:
-    """
-    Ask the user whether to associate the current labeled folder with an
-    existing DLC project, optionally resolving a scorer from the selected config.
-
-    Returns
-    -------
-    ProjectConfigPromptResult
-        - ASSOCIATE: user selected a config.yaml
-        - SKIP: user explicitly chose not to associate, but wants to continue
-        - CANCEL: user cancelled the flow and the caller should abort save
-
-    Notes
-    -----
-    If resolve_scorer=True:
-    - the selected config.yaml is loaded immediately
-    - its scorer is validated
-    - the returned result includes `scorer`
-    - invalid/unreadable config files are warned about and the flow is cancelled
-    """
-    msg = QMessageBox(parent)
-    msg.setIcon(QMessageBox.Icon.Question)
-    msg.setWindowTitle(window_title)
-    msg.setText(
-        message
-        or (
-            "No DLC project root could be inferred for this layer.\n\n"
-            "Do you want to choose a config.yaml so this labeled folder can be saved "
-            "using DeepLabCut's standard dataset paths?\n\n"
-            "Important: the current folder name will become the DLC dataset name:\n"
-            "labeled-data/<current-folder-name>/...\n\n"
-            "This will not move files on disk or edit config.yaml."
-        )
-    )
-
-    yes_btn = msg.addButton(choose_button_text, QMessageBox.ButtonRole.YesRole)
-    no_btn = msg.addButton(skip_button_text, QMessageBox.ButtonRole.NoRole)
-    msg.addButton(QMessageBox.StandardButton.Cancel)
-
-    msg.setDefaultButton(yes_btn)
-    result = msg.exec()
-
-    clicked = msg.clickedButton()
-
-    # Explicitly handle None or rejected dialog result
-    if clicked is None or result == QDialog.DialogCode.Rejected:
-        return ProjectConfigPromptResult(ProjectConfigPromptAction.CANCEL)
-
-    if clicked is no_btn:
-        return ProjectConfigPromptResult(ProjectConfigPromptAction.SKIP)
-
-    filename, _ = QFileDialog.getOpenFileName(
-        parent,
-        "Choose config.yaml",
-        dir=initial_dir or "",
-        filter="DeepLabCut config (config.yaml)",
-    )
-    if not filename:
-        return ProjectConfigPromptResult(ProjectConfigPromptAction.CANCEL)
-
-    scorer = None
-    if resolve_scorer:
-        try:
-            scorer = load_scorer_from_config(filename)
-        except Exception:
-            warn_invalid_config_for_scorer(
-                parent,
-                config_path=filename,
-                reason="unreadable",
-                auto_found=False,
-            )
-            return ProjectConfigPromptResult(ProjectConfigPromptAction.CANCEL)
-
-        if not scorer:
-            warn_invalid_config_for_scorer(
-                parent,
-                config_path=filename,
-                reason="missing_scorer",
-                auto_found=False,
-            )
-            return ProjectConfigPromptResult(ProjectConfigPromptAction.CANCEL)
-
-    return ProjectConfigPromptResult(
-        ProjectConfigPromptAction.ASSOCIATE,
-        config_path=filename,
-        scorer=scorer,
-    )
-
-
-def maybe_confirm_dataset_path_rewrite(
-    parent,
-    *,
-    project_root: str | Path,
-    dataset_name: str,
-    n_paths: int,
-    n_unresolved: int,
-) -> bool:
-    """
-    Summarize the project-association rewrite before saving.
-    """
-    n_rewritten = n_paths - n_unresolved
-    if n_paths == 0:
-        return True
-
-    target_folder = Path(project_root) / "labeled-data" / dataset_name
-
-    dataset_note = (
-        "The current folder name will become the DLC dataset name:\n"
-        f"  {dataset_name}\n\n"
-        "Paths will be written in the form:\n"
-        f"  labeled-data/{dataset_name}/<image>\n\n"
-    )
-
-    if n_unresolved == 0:
-        text = (
-            f"This save will associate the current folder with the DLC project:\n\n"
-            f"{project_root}\n\n"
-            f"Target dataset folder:\n{target_folder}\n\n"
-            f"{dataset_note}"
-            f"All {n_rewritten} path(s) can be written in DLC dataset form.\n\n"
-            "Continue?"
-        )
-    else:
-        text = (
-            f"This save will associate the current folder with the DLC project:\n\n"
-            f"{project_root}\n\n"
-            f"Target dataset folder:\n{target_folder}\n\n"
-            f"{dataset_note}"
-            f"{n_rewritten} path(s) will be written in DLC dataset form.\n"
-            f"{n_unresolved} path(s) could not be safely coerced and will be kept as-is.\n\n"
-            "Continue?"
-        )
-
-    choice = QMessageBox.question(
-        parent,
-        "Confirm DLC project association",
-        text,
-        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-    )
-    return choice == QMessageBox.StandardButton.Yes
-
-
-def warn_existing_dataset_folder_conflict(
-    parent,
-    *,
-    target_folder: str | Path,
-) -> None:
-    """
-    Explain why project-association save is refused when the target dataset folder
-    already exists and contains files.
-    """
-    QMessageBox.warning(
-        parent,
-        "Cannot associate with existing dataset folder",
-        "The target dataset folder already exists and contains files:\n\n"
-        f"{target_folder}\n\n"
-        "To avoid colliding with an existing DeepLabCut dataset, this operation was refused.\n\n"
-        "If this folder is the intended target, move or rename the current labeled folder first, "
-        "or, if desired, clear the target dataset folder before retrying.",
-    )
 
 
 # --------------------------------------------------------------------------------------

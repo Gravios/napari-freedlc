@@ -18,18 +18,27 @@ from napari.layers import Points
 from napari_deeplabcut.core.models import ConflictEntry, OverwriteConflictReport
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
+    PROPOSALS_FILE,
     SINGLE_INDIVIDUAL,
     WorkspaceAnnotation,
     base_of,
     read_labels_space,
     read_long,
+    remember_base,
     three_way_merge,
     write_labels,
     written_of,
 )
 from napari_deeplabcut.core.workspace_layers import workspace_annotation_of
 
-__all__ = ["labels_of_layer", "preview_labels_save", "save_labels_layer", "workspace_labels_annotation"]
+__all__ = [
+    "accept_proposals_layer",
+    "labels_of_layer",
+    "preview_labels_save",
+    "save_labels_layer",
+    "workspace_labels_annotation",
+    "workspace_proposals_annotation",
+]
 
 _COLUMNS = ["image", "individual", "bodypart", "x", "y"]
 _MAX_ENTRIES = 50  # frames listed in the confirmation; the rest are counted
@@ -38,6 +47,11 @@ _MAX_ENTRIES = 50  # frames listed in the confirmation; the rest are counted
 def workspace_labels_annotation(layer) -> WorkspaceAnnotation | None:
     """The workspace video whose ``labels.parquet`` ``layer`` was read from, if it is one."""
     return workspace_annotation_of(layer, LABELS_FILE)
+
+
+def workspace_proposals_annotation(layer) -> WorkspaceAnnotation | None:
+    """The workspace video whose ``proposals.parquet`` ``layer`` was read from, if it is one."""
+    return workspace_annotation_of(layer, PROPOSALS_FILE)
 
 
 def labels_of_layer(layer: Points) -> pd.DataFrame:
@@ -129,3 +143,31 @@ def preview_labels_save(layer: Points, annotation: WorkspaceAnnotation) -> Overw
 def save_labels_layer(layer: Points, annotation: WorkspaceAnnotation) -> list[Path]:
     """Write ``layer``'s labels into ``annotation``'s ``labels.parquet`` (merged; see the module)."""
     return write_labels(annotation, labels_of_layer(layer))
+
+
+def accept_proposals_layer(layer: Points, annotation: WorkspaceAnnotation) -> list[Path]:
+    """Accept the proposals layer's markers as labels: saving the proposals layer does this.
+
+    Every placed marker of the layer (as the person left it) goes into ``labels.parquet``
+    over what the file holds for that marker; the other labels stay. The frames that now
+    hold labels drop out of ``proposals.parquet``. The video's labels layer does not show
+    the accepted markers until it is opened again, so its next save merges against what
+    it shows, not against the file: the accepted markers stay.
+    """
+    accepted = labels_of_layer(layer)
+    if annotation.labels.is_file():
+        disk = read_long(annotation.labels, space=read_labels_space(annotation))
+        keys = ["image", "individual", "bodypart"]
+        kept = disk.merge(accepted[keys], on=keys, how="left", indicator=True)
+        disk = disk[(kept["_merge"] == "left_only").to_numpy()]
+        combined = pd.concat([disk[_COLUMNS], accepted], ignore_index=True)
+    else:
+        combined = accepted
+    shown = base_of(annotation)  # what the labels layer holds, if it was read
+    written = write_labels(annotation, combined)
+    remember_base(
+        annotation,
+        shown if shown is not None else pd.DataFrame(columns=_COLUMNS),
+        written=read_long(annotation.labels, space=read_labels_space(annotation)),
+    )
+    return written

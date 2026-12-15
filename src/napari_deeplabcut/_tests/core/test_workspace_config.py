@@ -147,21 +147,3 @@ def test_a_config_is_never_written_over_project_toml(tmp_path):
     assert manifest.read_text() == SINGLE
     io.write_config(tmp_path / "config.yaml", cfg)
     assert (tmp_path / "config.yaml").is_file()
-
-
-def test_saving_a_layer_of_a_workspace_project_explains_fdlc_annotate(tmp_path):
-    import numpy as np
-
-    from napari_deeplabcut.core import io
-    from napari_deeplabcut.core.errors import MissingProvenanceError
-
-    manifest = _write(tmp_path, SINGLE)
-    ((_, props, _),) = io.read_config(str(manifest))
-    attributes = {
-        "name": props["name"],
-        "metadata": props["metadata"],
-        "properties": {"label": ["head_nose"], "id": [""], "likelihood": [1.0]},
-    }
-    with pytest.raises(MissingProvenanceError, match="fdlc annotate"):
-        io.write_hdf("__dlc__.h5", np.array([[0.0, 5.0, 6.0]]), attributes)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["project.toml"]  # nothing written
