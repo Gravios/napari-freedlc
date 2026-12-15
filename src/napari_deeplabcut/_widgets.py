@@ -63,7 +63,7 @@ from .core.layer_lifecycle import (
     PointsLayerSetupRequest,
     get_or_create_layer_manager,
 )
-from .core.layer_record import record_of
+from .core.layer_record import keypoint_schema, record_of
 from .core.layer_versioning import mark_layer_presentation_changed
 from .core.layers import (
     PointsInteractionEvent,
@@ -271,7 +271,7 @@ class KeypointControls(ViewerSingletonWidget):
         self._color_scheme_panel = ColorSchemePanel(
             viewer=self.viewer,
             get_color_mode=lambda: self.color_mode,
-            get_header_model=self.layer_manager.get_header_model_from_metadata,
+            get_header_model=keypoint_schema,
             parent=self,
         )
         self._color_scheme_display = self.viewer.window.add_dock_widget(
@@ -838,7 +838,7 @@ class KeypointControls(ViewerSingletonWidget):
             return
         cfg = io.load_config(config_path)
         conversion_tables = cfg.get("SuperAnimalConversionTables", {})
-        hdr = self.layer_manager.get_header_model_from_metadata(points_layer.metadata or {})
+        hdr = keypoint_schema(points_layer)
         if hdr is None:
             return
         bdprts_map = map(str, hdr.bodyparts)

@@ -21,7 +21,7 @@ from ...core.config_sync import layer_source_path
 from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
 from ...core.layer_changes import deferred_while_busy
-from ...core.layer_record import LayerRole, record_of
+from ...core.layer_record import LayerRole, keypoint_schema, record_of
 from ...core.layer_versioning import mark_layer_presentation_changed
 from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes, share_current_style
 from ...core.metadata import (
@@ -32,7 +32,7 @@ from ...core.metadata import (
     sync_points_from_image,
     write_points_meta,
 )
-from ...core.models import DLCHeaderModel, ImageMetadata, PointsMetadata
+from ...core.models import ImageMetadata, PointsMetadata
 from ...core.project_paths import (
     PathMatchPolicy,
     dlc_layer_meta,
@@ -410,30 +410,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
     # ------------------------------------------------------------------ #
     # Layer setup managers                                               #
     # ------------------------------------------------------------------ #
-
-    @staticmethod
-    def get_header_model_from_metadata(md: dict) -> DLCHeaderModel | None:
-        """Return DLCHeaderModel from metadata payload, if possible."""
-        if not isinstance(md, dict):
-            return None
-
-        hdr = md.get("header", None)
-        if hdr is None:
-            return None
-
-        if isinstance(hdr, DLCHeaderModel):
-            return hdr
-
-        if isinstance(hdr, dict):
-            try:
-                return DLCHeaderModel.model_validate(hdr)
-            except Exception:
-                return None
-
-        try:
-            return DLCHeaderModel(columns=hdr)
-        except Exception:
-            return None
 
     @staticmethod
     def is_multianimal(layer) -> bool:
@@ -946,7 +922,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         )
 
         new_metadata = md.copy()
-        new_header = self.get_header_model_from_metadata(new_metadata)
+        new_header = keypoint_schema(new_metadata)
         if new_header is None:
             logger.debug(
                 "Skipping config placeholder handling for layer=%r: missing/invalid header",
@@ -955,7 +931,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
             return None
 
         reference_layer, _reference_store = managed[0]
-        reference_header = self.get_header_model_from_metadata(reference_layer.metadata or {})
+        reference_header = keypoint_schema(reference_layer.metadata or {})
         if reference_header is None:
             logger.debug(
                 "Skipping config placeholder handling for layer=%r: reference managed layer has no valid header",

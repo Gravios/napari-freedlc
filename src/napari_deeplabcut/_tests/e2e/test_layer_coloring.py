@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from napari.layers import Points
 
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.widget_factory import get_existing_keypoint_controls
 
 from .utils import _cycles_from_policy, _make_minimal_dlc_project, _scheme_from_policy
@@ -58,7 +58,7 @@ def test_config_placeholder_points_layer_colors_after_first_keypoint_added(viewe
     hdr = placeholder.metadata.get("header")
     assert hdr is not None, "Expected header in placeholder metadata"
 
-    header_model = hdr if isinstance(hdr, DLCHeaderModel) else DLCHeaderModel.model_validate(hdr)
+    header_model = hdr if isinstance(hdr, KeypointSchema) else KeypointSchema.coerce(hdr)
     all_bodyparts = list(header_model.bodyparts)
     assert all_bodyparts, "Header has no bodyparts; cannot drive second add deterministically."
 
@@ -211,7 +211,7 @@ def test_color_scheme_resolver_single_animal_active_then_config_bodyparts(
     # CONFIG mode: assert against all configured bodyparts from the resolved header policy.
     hdr = placeholder.metadata.get("header")
     assert hdr is not None, "Expected header in placeholder metadata"
-    header_model = hdr if isinstance(hdr, DLCHeaderModel) else DLCHeaderModel.model_validate(hdr)
+    header_model = hdr if isinstance(hdr, KeypointSchema) else KeypointSchema.coerce(hdr)
     config_names = [str(x) for x in header_model.bodyparts]
 
     expected_config = _scheme_from_policy(placeholder, "label", config_names)
@@ -346,7 +346,7 @@ def test_color_scheme_panel_update_scheme_pushes_resolver_to_display_without_for
 
     hdr = placeholder.metadata.get("header")
     assert hdr is not None, "Expected header in placeholder metadata"
-    header_model = hdr if isinstance(hdr, DLCHeaderModel) else DLCHeaderModel.model_validate(hdr)
+    header_model = hdr if isinstance(hdr, KeypointSchema) else KeypointSchema.coerce(hdr)
     expected_config_names = [str(x) for x in header_model.bodyparts]
     expected_config = _scheme_from_policy(placeholder, active_prop, expected_config_names)
     panel.update_scheme()

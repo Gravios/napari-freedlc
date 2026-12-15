@@ -16,14 +16,14 @@ from napari_deeplabcut.core.layers import (
     replace_frame_markers,
     set_markers,
 )
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 
 BODYPARTS = ["nose", "head", "tail"]
 
 
 def _layer(rows):
     """A keypoint layer as the reader makes it (colored by bodypart through a color cycle)."""
-    header = DLCHeaderModel.from_config({"scorer": "me", "bodyparts": BODYPARTS, "multianimalproject": False})
+    header = KeypointSchema.from_config({"scorer": "me", "bodyparts": BODYPARTS, "multianimalproject": False})
     labels = [label for label, *_ in rows]
     props = populate_keypoint_layer_properties(
         header, labels=labels, ids=[""] * len(labels), likelihood=np.ones(len(rows))

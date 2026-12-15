@@ -3,13 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-import pandas as pd
 import pytest
 from pydantic import BaseModel, ValidationError
 
 import napari_deeplabcut.core.metadata as metadata_mod
 from napari_deeplabcut.core.metadata import build_io_provenance_dict
-from napari_deeplabcut.core.models import AnnotationKind, DLCHeaderModel, ImageMetadata, PointsMetadata
+from napari_deeplabcut.core.models import AnnotationKind, ImageMetadata, KeypointSchema, PointsMetadata
 
 # -----------------------------------------------------------------------------
 # small helpers
@@ -227,14 +226,6 @@ def test_ensure_metadata_models_accepts_dicts_and_models():
 # -----------------------------------------------------------------------------
 
 
-def test_normalize_columns_handles_index_and_multiindex():
-    idx = pd.Index(["a", "b"])
-    mi = pd.MultiIndex.from_tuples([("scorer", "nose"), ("scorer", "tail")])
-
-    assert metadata_mod._normalize_columns(idx) == ["a", "b"]
-    assert metadata_mod._normalize_columns(mi) == [("scorer", "nose"), ("scorer", "tail")]
-
-
 def test_coerce_io_kind_accepts_value_and_name():
     d1 = {"kind": "gt"}
     d2 = {"kind": "MACHINE"}
@@ -313,7 +304,7 @@ def test_coerce_header_model_none_passthrough():
 
 def test_coerce_header_model_returns_existing_model():
     # NOTE: might need to use the header fixture here
-    header = DLCHeaderModel(columns=[("scorer", "nose")])
+    header = KeypointSchema(pairs=[("", "nose")])
     assert metadata_mod.coerce_header_model(header) is header
 
 
@@ -396,7 +387,7 @@ def test_read_points_meta_returns_validation_error(monkeypatch):
 
 
 def test_write_points_meta_merge_missing_preserves_existing_and_restores_header(monkeypatch):
-    header = DLCHeaderModel(columns=[("scorer", "nose")])
+    header = KeypointSchema(pairs=[("", "nose")])
     layer = DummyLayer(metadata={"root": "existing-root", "header": header})
 
     validated = PointsMetadata(root="existing-root", name="incoming-name", header=header)

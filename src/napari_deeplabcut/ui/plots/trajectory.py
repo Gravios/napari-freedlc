@@ -29,6 +29,7 @@ from napari_deeplabcut.config.settings import (
 )
 from napari_deeplabcut.core.keypoints import build_color_cycles
 from napari_deeplabcut.core.layer_lifecycle import LayerLifecycleManager, get_or_create_layer_manager
+from napari_deeplabcut.core.layer_record import keypoint_schema
 from napari_deeplabcut.core.layers import (
     get_first_image_layer,
     get_first_video_image_layer,
@@ -397,9 +398,9 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         ids = [self._normalized_individual_name(v) for v in ids][:n] if ids is not None else [""] * n
         if len(labels) != n or len(ids) != n:
             raise KeyError("label")  # properties out of step with the data
-        header = LayerLifecycleManager.get_header_model_from_metadata(points_layer.metadata or {})
+        header = keypoint_schema(points_layer)
         name = self._normalized_individual_name
-        listed = [(name(i), str(b)) for i, b in header.form_individual_bodypart_pairs()] if header else []
+        listed = [(name(i), str(b)) for i, b in header.pairs] if header else []
         columns = list(dict.fromkeys([*listed, *zip(ids, labels, strict=True)]))
         index = pd.MultiIndex.from_tuples(columns or [("", "")], names=["individual", "bodypart"])[: len(columns)]
         if n == 0:
@@ -817,7 +818,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         - single-animal falls back to the bodypart cycle for both
         """
         md = getattr(layer, "metadata", None) or {}
-        header = LayerLifecycleManager.get_header_model_from_metadata(md)
+        header = keypoint_schema(md)
         if header is None:
             return {}
 

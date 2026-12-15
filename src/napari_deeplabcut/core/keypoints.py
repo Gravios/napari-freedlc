@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from scipy.spatial import cKDTree
 
 from napari_deeplabcut.core.metadata import read_points_meta
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +171,7 @@ class KeypointStore:
     ):
         self.viewer = viewer
         self._keypoints = []
-        self._header: DLCHeaderModel | None = None
+        self._header: KeypointSchema | None = None
 
         self._layer_id: int | None = None
         self._resolve_layer_by_id = resolve_layer_by_id
@@ -291,8 +291,7 @@ class KeypointStore:
             return
 
         self._header = res.header
-        pairs = self._header.form_individual_bodypart_pairs()
-        self._keypoints = [Keypoint(label, id_) for id_, label in pairs]
+        self._keypoints = [Keypoint(label, id_) for id_, label in self._header.pairs]
 
     @property
     def labels(self) -> list[str]:

@@ -13,7 +13,8 @@ from napari.layers import Image, Points
 from qtpy.QtCore import QTimer
 
 from napari_deeplabcut.core.keypoints import build_color_cycles
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.layer_record import keypoint_schema
+from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.events import (
     ActiveLayerChanged,
     LayerEdited,
@@ -31,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # Helper to populate keypoint layer properties
 def populate_keypoint_layer_properties(
-    header: DLCHeaderModel,
+    header: KeypointSchema,
     *,
     labels: Sequence[str] | None = None,
     ids: Sequence[str] | None = None,
@@ -215,29 +216,6 @@ class LabelProgress:
     incomplete_frames: tuple[int, ...]
     incomplete_frames_by_individual: dict[str, int]
     missing_points_by_individual: dict[str, int]
-
-
-def _get_header_model_from_metadata(md: dict) -> DLCHeaderModel | None:
-    if not isinstance(md, dict):
-        return None
-
-    hdr = md.get("header")
-    if hdr is None:
-        return None
-
-    if isinstance(hdr, DLCHeaderModel):
-        return hdr
-
-    if isinstance(hdr, dict):
-        try:
-            return DLCHeaderModel.model_validate(hdr)
-        except Exception:
-            return None
-
-    try:
-        return DLCHeaderModel(columns=hdr)
-    except Exception:
-        return None
 
 
 def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
@@ -547,7 +525,7 @@ def infer_frame_count(
 
 
 def infer_bodypart_count(layer: Points) -> int:
-    hdr = _get_header_model_from_metadata(getattr(layer, "metadata", {}) or {})
+    hdr = keypoint_schema(layer)
     if hdr is None:
         return 0
 
@@ -566,7 +544,7 @@ def infer_individual_count(layer: Points) -> int:
     - or individuals are empty / blank
     => returns 1
     """
-    hdr = _get_header_model_from_metadata(getattr(layer, "metadata", {}) or {})
+    hdr = keypoint_schema(layer)
     if hdr is None:
         return 1
 

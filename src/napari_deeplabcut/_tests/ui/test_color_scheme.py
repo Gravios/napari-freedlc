@@ -9,7 +9,7 @@ from napari_deeplabcut.config.settings import (
     DEFAULT_SINGLE_ANIMAL_CMAP,
 )
 from napari_deeplabcut.core import keypoints
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.ui.color_scheme_display import (
     ColorSchemeDisplay,
     ColorSchemePanel,
@@ -20,13 +20,13 @@ from napari_deeplabcut.ui.color_scheme_display import (
 from ..conftest import force_show
 
 
-def _header_model_from_layer(layer) -> DLCHeaderModel:
+def _header_model_from_layer(layer) -> KeypointSchema:
     hdr = layer.metadata.get("header")
     assert hdr is not None, "Expected header in layer metadata"
-    return hdr if isinstance(hdr, DLCHeaderModel) else DLCHeaderModel.model_validate(hdr)
+    return hdr if isinstance(hdr, KeypointSchema) else KeypointSchema.coerce(hdr)
 
 
-def _is_multianimal_header(header: DLCHeaderModel) -> bool:
+def _is_multianimal_header(header: KeypointSchema) -> bool:
     inds = list(getattr(header, "individuals", []) or [])
     return bool(inds and str(inds[0]) != "")
 

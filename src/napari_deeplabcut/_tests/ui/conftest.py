@@ -74,13 +74,8 @@ def make_header(make_real_header_factory):
         *,
         bodyparts=("nose", "tail"),
         individuals=("",),
-        scorer="tester",
     ):
-        return make_real_header_factory(
-            bodyparts=bodyparts,
-            individuals=individuals,
-            scorer=scorer,
-        )
+        return make_real_header_factory(bodyparts=bodyparts, individuals=individuals)
 
     return _make_header
 

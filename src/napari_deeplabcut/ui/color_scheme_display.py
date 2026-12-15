@@ -23,7 +23,7 @@ from napari_deeplabcut.config.settings import DEFAULT_MULTI_ANIMAL_INDIVIDUAL_CM
 from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.keypoints import build_color_cycles
 from napari_deeplabcut.core.layer_record import record_of
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.core.project_paths import infer_dlc_project
 from napari_deeplabcut.events import (
     ActiveLayerChanged,
@@ -168,7 +168,7 @@ class ColorSchemeResolver:
         self.viewer = viewer
         self._get_color_mode = get_color_mode
         self._get_header_model = get_header_model
-        self._config_header_cache: dict[str, DLCHeaderModel | None] = {}
+        self._config_header_cache: dict[str, KeypointSchema | None] = {}
 
     def is_multianimal(self, layer: Points) -> bool:
         """A keypoint layer with named individuals (core/layer_record.py)."""
@@ -303,16 +303,16 @@ class ColorSchemeResolver:
         )
         return ctx.config_path
 
-    def _load_config_header(self, config_path: Path) -> DLCHeaderModel | None:
-        """Load DLCHeaderModel from config.yaml with caching."""
+    def _load_config_header(self, config_path: Path) -> KeypointSchema | None:
+        """The keypoint schema of a config.yaml, cached."""
         cache_key = str(config_path)
         if cache_key in self._config_header_cache:
             return self._config_header_cache[cache_key]
 
-        hdr: DLCHeaderModel | None = None
+        hdr: KeypointSchema | None = None
         try:
             cfg = io.load_config(str(config_path))
-            hdr = DLCHeaderModel.from_config(cfg)
+            hdr = KeypointSchema.from_config(cfg)
         except Exception:
             logger.debug("Failed to load DLC header from config %s", config_path, exc_info=True)
             hdr = None
@@ -320,14 +320,14 @@ class ColorSchemeResolver:
         self._config_header_cache[cache_key] = hdr
         return hdr
 
-    def _get_config_header_for_layer(self, layer: Points) -> DLCHeaderModel | None:
+    def _get_config_header_for_layer(self, layer: Points) -> KeypointSchema | None:
         cfg_path = self._resolve_project_config_path(layer)
         if cfg_path is None:
             return None
         return self._load_config_header(cfg_path)
 
     def _categories_from_header(self, header: object | None, prop: str) -> list[str]:
-        """Extract ordered categories from a DLCHeaderModel-like object."""
+        """Ordered categories (bodyparts or individuals) from a keypoint schema."""
         if header is None:
             return []
 

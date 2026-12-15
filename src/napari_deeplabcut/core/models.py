@@ -89,292 +89,85 @@ class DLCProjectContext(BaseModel):
 
 
 # -----------------------------------------------------------------------------
-# Header model (authoritative wrapper)
+# Keypoint schema
 # -----------------------------------------------------------------------------
-class DLCHeaderModel(BaseModel):
-    """
-    Authoritative, pandas-optional DLC header specification.
+class KeypointSchema(BaseModel):
+    """The markers a keypoint layer can hold: ``(individual, bodypart)`` pairs, in order.
 
-    Design goals
-    ------------
-    - Pandas is NOT required at runtime for this model.
-    - Internal representation is always portable:
-        columns: list[tuple[str, ...]]
-        names: optional list[str] aligned to tuple length (may be None)
-    - Accepts pandas.MultiIndex as input when pandas is installed (best-effort),
-      but never stores it internally.
-
-    Semantics
-    ---------
-    Canonical meaning (when present):
-      scorer, individuals, bodyparts, coords
-
-    We support both:
-    - 4-level canonical tuples: (scorer, individuals, bodyparts, coords)
-    - 3-level legacy tuples: (scorer, bodyparts, coords)  -> treated as individuals=""
+    A single-animal project's individual is ``""`` (napari's single-animal form); a
+    multi-animal project's unique bodyparts sit under the ``single`` individual. Stored in
+    a keypoint layer's metadata under ``"header"`` as :meth:`to_metadata_payload`.
     """
 
-    model_config = ConfigDict(arbitrary_types_allowed=True, extra="allow")
+    model_config = ConfigDict(frozen=True)
 
-    columns: list[tuple[str, ...]] = Field(default_factory=list)
-    names: list[str] | None = None
+    pairs: tuple[tuple[str, str], ...] = ()
 
-    # ----------------------------
-    # Input normalization
-    # ----------------------------
-    @field_validator("columns", mode="before")
+    @field_validator("pairs", mode="before")
     @classmethod
-    def _coerce_columns(cls, v: Any) -> list[tuple[str, ...]]:
-        """
-        Accept common header representations and normalize to list-of-tuples.
-
-        Supported:
-        - list/tuple of tuples
-        - pandas.MultiIndex (if pandas installed)
-        - pandas.Index (if pandas installed)
-        """
-        if v is None:
-            return []
-
-        # If payload dict accidentally arrives here, unwrap.
-        if isinstance(v, dict) and "columns" in v:
-            v = v["columns"]
-
-        # pandas objects: import lazily (optional dependency)
-        try:
-            import pandas as pd  # type: ignore
-
-            if isinstance(v, pd.MultiIndex):
-                return [tuple(map(str, t)) for t in v.to_list()]
-            if isinstance(v, pd.Index):
-                return [(str(x),) for x in v.to_list()]
-        except Exception:
-            pass
-
-        # list/tuple input
-        if isinstance(v, (list, tuple)):
-            out: list[tuple[str, ...]] = []
-            for item in v:
-                if isinstance(item, (list, tuple)):
-                    out.append(tuple(map(str, item)))
-                else:
-                    out.append((str(item),))
-            return out
-
-        raise TypeError(f"Unsupported columns type: {type(v)!r}")
-
-    @field_validator("names", mode="before")
-    @classmethod
-    def _coerce_names(cls, v: Any) -> list[str] | None:
-        if v is None:
-            return None
-        if isinstance(v, (list, tuple)):
-            return [str(x) for x in v]
-        return None
-
-    @field_validator("names")
-    @classmethod
-    def _validate_names(cls, v: list[str] | None, info) -> list[str] | None:
-        # If provided, length must match tuple length (when columns non-empty).
-        cols = info.data.get("columns") or []
-        if v is None or not cols:
-            return v
-        n = len(cols[0])
-        if len(v) != n:
-            # Be tolerant: if mismatch, drop names rather than fail hard.
-            return None
-        return v
-
-    # ----------------------------
-    # Core shape helpers (pandas-free)
-    # ----------------------------
-    @property
-    def is_single_animal(self) -> bool:
-        canon = self._canonical_4()
-        return bool(canon) and all(t[1] == "" for t in canon)
-
-    def _level_index(self, name: str) -> int | None:
-        if not self.names:
-            return None
-        try:
-            return self.names.index(name)
-        except ValueError:
-            return None
-
-    def _canonical_4(self) -> list[tuple[str, str, str, str]]:
-        """
-        Return canonical 4-tuples (scorer, individuals, bodyparts, coords).
-
-        - If already 4-level: mapped by names if present, else by position.
-        - If 3-level legacy: individuals="" inserted.
-        - Otherwise: best-effort fallback to positional mapping.
-        """
-        out: list[tuple[str, str, str, str]] = []
-        if not self.columns:
-            return out
-
-        # If names are present, use them preferentially.
-        ix_scorer = self._level_index("scorer")
-        ix_inds = self._level_index("individuals")
-        ix_bp = self._level_index("bodyparts")
-        ix_coords = self._level_index("coords")
-
-        for t in self.columns:
-            tt = tuple(map(str, t))
-            if len(tt) == 4:
-                if None not in (ix_scorer, ix_inds, ix_bp, ix_coords):
-                    out.append((tt[ix_scorer], tt[ix_inds], tt[ix_bp], tt[ix_coords]))  # type: ignore[index]
-                else:
-                    out.append((tt[0], tt[1], tt[2], tt[3]))
-            elif len(tt) == 3:
-                # legacy (scorer, bodyparts, coords)
-                if None not in (ix_scorer, ix_bp, ix_coords):
-                    out.append((tt[ix_scorer], "", tt[ix_bp], tt[ix_coords]))  # type: ignore[index]
-                else:
-                    out.append((tt[0], "", tt[1], tt[2]))
-            else:
-                raise ValueError(
-                    f"Unsupported DLC header shape {tt!r} (got {len(tt)} levels; "
-                    f"expected 3 or 4; names={self.names!r})."
-                )
-
-        return out
-
-    # ----------------------------
-    #  Pandas interop
-    # ----------------------------
-    def as_multiindex(self):
-        """
-        OPTIONAL: Convert to pandas.MultiIndex if pandas is installed.
-        This keeps pandas-specific modules working without making pandas a core invariant.
-        """
-        try:
-            import pandas as pd  # type: ignore
-        except Exception as e:
-            raise RuntimeError("pandas is required for as_multiindex() but is not installed") from e
-
-        canon = self._canonical_4()
-        names = ["scorer", "individuals", "bodyparts", "coords"]
-        return pd.MultiIndex.from_tuples(canon, names=names)
-
-    # ----------------------------
-    # Self-documenting API (what callers should use)
-    # ----------------------------
-    @property
-    def scorer(self) -> str | None:
-        canon = self._canonical_4()
-        return canon[0][0] if canon else None
-
-    @property
-    def scorers(self) -> list[str]:
-        canon = self._canonical_4()
-        scorers = [s for s, _, _, _ in canon]
-        return list(dict.fromkeys(scorers))
+    def _coerce_pairs(cls, v: Any) -> tuple[tuple[str, str], ...]:
+        return tuple((str(i), str(b)) for i, b in (v or ()))
 
     @property
     def individuals(self) -> list[str]:
-        canon = self._canonical_4()
-        inds = [i for _, i, _, _ in canon]
-        uniq = list(dict.fromkeys(inds))
-        return uniq if uniq else [""]
+        """The individuals, in order (``[""]`` for a single-animal schema or an empty one)."""
+        return list(dict.fromkeys(i for i, _ in self.pairs)) or [""]
 
     @property
     def bodyparts(self) -> list[str]:
-        canon = self._canonical_4()
-        bps = [b for _, _, b, _ in canon]
-        return list(dict.fromkeys(bps))
+        """The bodyparts, in order of first appearance."""
+        return list(dict.fromkeys(b for _, b in self.pairs))
 
     @property
-    def coords(self) -> list[str]:
-        canon = self._canonical_4()
-        cs = [c for _, _, _, c in canon]
-        return list(dict.fromkeys(cs))
-
-    def form_individual_bodypart_pairs(self) -> list[tuple[str, str]]:
-        """
-        Return ordered list of (individual, bodypart) pairs.
-
-        This matches the previous DLCHeader behavior but is pandas-free.
-        """
-        canon = self._canonical_4()
-        pairs = [(ind, bp) for _, ind, bp, _ in canon]
-        # stable unique preserving first seen order
-        return list(dict.fromkeys(pairs))
-
-    @staticmethod
-    def _find_duplicates(values: list[str]):
-        seen = set()
-        dupl = []
-        for v in values:
-            if v in seen and v not in dupl:
-                dupl.append(v)
-            seen.add(v)
-        return dupl
+    def is_single_animal(self) -> bool:
+        return bool(self.pairs) and all(i == "" for i, _ in self.pairs)
 
     @classmethod
-    def from_config(cls, config: dict) -> DLCHeaderModel:
+    def from_config(cls, config: dict) -> KeypointSchema:
+        """The schema of a DLC ``config.yaml`` (or a workspace ``project.toml`` read as one).
+
+        Raises:
+            ValueError: on duplicate individuals or bodyparts, or a ``single`` individual
+                next to unique bodyparts.
         """
-        Build header from DLC config.yaml content (single or multi-animal),
-        without requiring pandas.
-        """
-        multi = bool(config.get("multianimalproject", False))
-        scorer = str(config["scorer"])
-
-        cols: list[tuple[str, ...]] = []
-        names: list[str]
-
-        if multi:
-            inds = [str(x) for x in config["individuals"]]
-            bps = [str(x) for x in config["multianimalbodyparts"]]
-            unique_bps = [str(x) for x in config.get("uniquebodyparts", [])]
-
-            dup_inds = DLCHeaderModel._find_duplicates(inds)
-            dup_bps = DLCHeaderModel._find_duplicates(bps)
-            dup_unique = DLCHeaderModel._find_duplicates(unique_bps)
-
-            if dup_inds:
-                raise ValueError(f"Duplicate individuals in config.yaml: {dup_inds}")
-            if dup_bps:
-                raise ValueError(f"Duplicate multianimalbodyparts in config.yaml: {dup_bps}")
-            if dup_unique:
-                raise ValueError(f"Duplicate uniquebodyparts in config.yaml: {dup_unique}")
-
-            if "single" in inds and set(bps) & set(unique_bps):
+        unique = [str(x) for x in config.get("uniquebodyparts") or []]
+        if config.get("multianimalproject", False):
+            inds = [str(x) for x in config.get("individuals") or []]
+            bps = [str(x) for x in config.get("multianimalbodyparts") or []]
+            for what, values in (("individuals", inds), ("multianimalbodyparts", bps), ("uniquebodyparts", unique)):
+                _no_duplicates(what, values)
+            if "single" in inds and unique:
                 raise ValueError(
                     "Invalid config.yaml: 'single' individual conflicts with uniquebodyparts. "
                     "Do not use 'single' as an individual name if you have uniquebodyparts."
                 )
+            return cls(pairs=[(i, b) for i in inds for b in bps] + [("single", u) for u in unique])
+        bps = [str(x) for x in config.get("bodyparts") or []] + unique
+        _no_duplicates("bodyparts", bps)
+        return cls(pairs=[("", b) for b in bps])
 
-            coords = ["x", "y"]
-            for i in inds:
-                for bp in bps:
-                    for c in coords:
-                        cols.append((scorer, i, bp, c))
-            # unique bodyparts in "single" individual bucket
-            for bp in [str(x) for x in config.get("uniquebodyparts", [])]:
-                for c in coords:
-                    cols.append((scorer, "single", bp, c))
-            names = ["scorer", "individuals", "bodyparts", "coords"]
-        else:
-            bps = [str(x) for x in config["bodyparts"]]
-            dup_bps = DLCHeaderModel._find_duplicates(bps)
-            if dup_bps:
-                raise ValueError(f"Duplicate bodyparts in config.yaml: {dup_bps}")
-            coords = ["x", "y"]
-            for bp in bps:
-                for c in coords:
-                    cols.append((scorer, bp, c))
-            names = ["scorer", "bodyparts", "coords"]
-
-        return cls(columns=cols, names=names)
+    @classmethod
+    def coerce(cls, value: Any) -> KeypointSchema | None:
+        """``value`` as a schema: a schema, or its metadata payload; None for anything else."""
+        if isinstance(value, KeypointSchema):
+            return value
+        if isinstance(value, dict) and "pairs" in value:
+            try:
+                return cls(pairs=value["pairs"])
+            except (TypeError, ValueError):
+                return None
+        return None
 
     def to_metadata_payload(self) -> dict[str, Any]:
-        """
-        Portable payload to store in napari layer.metadata.
+        """What the layer's metadata stores: plain lists, no model."""
+        return {"pairs": [list(p) for p in self.pairs]}
 
-        Never stores pandas objects.
-        """
-        return {"columns": self.columns, "names": self.names}
+
+def _no_duplicates(what: str, values: list[str]) -> None:
+    seen: set[str] = set()
+    duplicates = list(dict.fromkeys(v for v in values if v in seen or seen.add(v)))
+    if duplicates:
+        raise ValueError(f"Duplicate {what} in config.yaml: {duplicates}")
 
 
 # -----------------------------------------------------------------------------
@@ -528,7 +321,7 @@ class PointsMetadata(BaseModel):
     name: str | None = None
 
     project: str | None = None
-    header: DLCHeaderModel | None = None
+    header: KeypointSchema | None = None
     io: IOProvenance | None = None
     save_target: IOProvenance | None = None
 

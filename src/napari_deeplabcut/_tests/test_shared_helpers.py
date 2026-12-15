@@ -3,12 +3,11 @@
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 import pytest
 
 from napari_deeplabcut.core.io import encode_categories, load_config
 from napari_deeplabcut.core.keypoints import CycleEnum, build_color_cycle
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.core.project_paths import canonicalize_path
 
 
@@ -242,35 +241,50 @@ def test_build_color_cycle(n_colors):
 
 
 # ----------------------------
-# DLCHeaderModel tests
+# KeypointSchema tests
 # ----------------------------
-def test_dlc_header():
-    n_animals = 2
-    n_keypoints = 3
-    scorer = "me"
-    animals = [f"animal_{n}" for n in range(n_animals)]
-    keypoints = [f"kpt_{n}" for n in range(n_keypoints)]
-    fake_columns = pd.MultiIndex.from_product(
-        [
-            [scorer],
-            animals,
-            keypoints,
-            ["x", "y", "likelihood"],
-        ],
-        names=["scorer", "individuals", "bodyparts", "coords"],
-    )
-    header = DLCHeaderModel(columns=fake_columns)
-    assert header.scorer == scorer
+def test_keypoint_schema_from_a_single_animal_config(config_path):
+    config = load_config(config_path)
+    config["uniquebodyparts"] = ["arena"]
+    schema = KeypointSchema.from_config(config)
+    assert schema.is_single_animal and schema.individuals == [""]
+    assert schema.bodyparts == [*map(str, config["bodyparts"]), "arena"]
 
 
-def test_dlc_header_from_config_multi(config_path):
+def test_keypoint_schema_from_a_multi_animal_config(config_path):
     config = load_config(config_path)
     config["multianimalproject"] = True
-    config["individuals"] = ["animal"]
-    config["multianimalbodyparts"] = list("abc")
-    config["uniquebodyparts"] = list("de")
-    header = DLCHeaderModel.from_config(config)
-    assert header.individuals != [""]
+    config["individuals"] = ["a", "b"]
+    config["multianimalbodyparts"] = list("xy")
+    config["uniquebodyparts"] = ["arena"]
+    schema = KeypointSchema.from_config(config)
+    assert schema.pairs == (("a", "x"), ("a", "y"), ("b", "x"), ("b", "y"), ("single", "arena"))
+    assert schema.individuals == ["a", "b", "single"] and not schema.is_single_animal
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"bodyparts": ["a", "a"]},
+        {"multianimalproject": True, "individuals": ["m", "m"], "multianimalbodyparts": ["a"]},
+        {
+            "multianimalproject": True,
+            "individuals": ["single"],
+            "multianimalbodyparts": ["a"],
+            "uniquebodyparts": ["u"],
+        },
+    ],
+)
+def test_keypoint_schema_rejects_an_ambiguous_config(config):
+    with pytest.raises(ValueError):
+        KeypointSchema.from_config(config)
+
+
+def test_keypoint_schema_round_trips_through_layer_metadata():
+    schema = KeypointSchema(pairs=[("", "nose"), ("", "tail")])
+    assert KeypointSchema.coerce(schema.to_metadata_payload()) == schema
+    assert KeypointSchema.coerce({"columns": [("s", "nose", "x")]}) is None  # the old DLC header form
+    assert KeypointSchema.coerce(None) is None
 
 
 # ----------------------------

@@ -49,7 +49,7 @@ from napari_deeplabcut.config.settings import (
 from napari_deeplabcut.config.supported_files import SUPPORTED_IMAGES, SUPPORTED_VIDEOS
 from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, stamp
 from napari_deeplabcut.core.layers import populate_keypoint_layer_properties
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.core.project_paths import (
     canonicalize_path,
 )
@@ -128,7 +128,7 @@ def load_config(config_path: str):
 # Read config file and create keypoint layer metadata
 def read_config(configname: str) -> list[LayerData]:
     config = load_config(configname)
-    header = DLCHeaderModel.from_config(config)
+    header = KeypointSchema.from_config(config)
     layer_props = populate_keypoint_layer_properties(
         header,
         size=config["dotsize"],
@@ -180,7 +180,6 @@ def write_config(config_path: str | Path, params: dict[str, Any]) -> None:
 # =============================================================================
 # SUPERKEYPOINTS (assets: diagram + JSON)
 # =============================================================================
-# NOTE: These are used to support DLCHeaderModel superkeypoints workflows.
 
 
 def load_superkeypoints_json_from_path(json_path: str | Path):

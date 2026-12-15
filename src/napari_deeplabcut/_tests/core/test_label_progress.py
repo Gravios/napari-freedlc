@@ -15,7 +15,7 @@ from napari_deeplabcut.core.layers import (
     infer_observed_individual_names,
     populate_keypoint_layer_properties,
 )
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 
 
 def _reference_details(layer, frame_count):
@@ -57,7 +57,7 @@ def _layer(rng, *, individuals, bodyparts, n_frames, fill):
         config.update(individuals=individuals, multianimalbodyparts=bodyparts, uniquebodyparts=[])
     else:
         config.update(bodyparts=bodyparts)
-    header = DLCHeaderModel.from_config(config)
+    header = KeypointSchema.from_config(config)
     rows = [(f, i, b) for f in range(n_frames) for i in individuals for b in bodyparts if rng.random() < fill]
     rows += [rows[k] for k in rng.integers(0, len(rows), size=len(rows) // 10)] if rows else []  # duplicates
     rows += [(n_frames + 3, individuals[0], bodyparts[0]), (-1, individuals[0], bodyparts[0])]  # out of range

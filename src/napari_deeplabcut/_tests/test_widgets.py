@@ -458,17 +458,9 @@ def test_widget_map_keypoints_writes_to_config(keypoint_controls, qtbot, points,
     points.metadata[RECORD_KEY]["project"] = str(project_dir)  # the record says which project
     points.metadata["tables"] = {"superanimal_quadruped": {}}
 
-    import pandas as pd
+    from napari_deeplabcut.core.models import KeypointSchema
 
-    from napari_deeplabcut.core.models import DLCHeaderModel
-
-    cols = pd.MultiIndex.from_product(
-        [["S"], [""], ["bp1", "bp2"], ["x", "y"]],
-        names=["scorer", "individuals", "bodyparts", "coords"],
-    )
-    points.metadata["header"] = DLCHeaderModel(
-        columns=cols,
-    )
+    points.metadata["header"] = KeypointSchema(pairs=[("", "bp1"), ("", "bp2")])
 
     config_path.write_text("{}", encoding="utf-8")
 

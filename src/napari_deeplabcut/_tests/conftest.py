@@ -17,7 +17,7 @@ from napari_deeplabcut._tests.workspace_utils import open_labels_layer, workspac
 from napari_deeplabcut.config.settings import get_auto_open_keypoint_controls, set_auto_open_keypoint_controls
 from napari_deeplabcut.core import io as io
 from napari_deeplabcut.core import keypoints
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.napari_compat.window import main_window
 
 # os.environ["NAPARI_DLC_HIDE_TUTORIAL"] = "True" # no longer on by default
@@ -147,12 +147,8 @@ def only_deeplabcut_debug_logs():
             logger.setLevel(level)
 
 
-def make_real_header(bodyparts=("bodypart1", "bodypart2"), individuals=("",), scorer="S"):
-    cols = pd.MultiIndex.from_product(
-        [[scorer], list(individuals), list(bodyparts), ["x", "y"]],
-        names=["scorer", "individuals", "bodyparts", "coords"],
-    )
-    return DLCHeaderModel(columns=cols)
+def make_real_header(bodyparts=("bodypart1", "bodypart2"), individuals=("",)):
+    return KeypointSchema(pairs=[(i, b) for i in individuals for b in bodyparts])
 
 
 @pytest.fixture
@@ -392,7 +388,7 @@ def multianimal_config_project(tmp_path: Path):
         "dotsize": 8,
         "pcutoff": 0.6,
         "colormap": "viridis",
-        # DLC multi-animal flags/fields expected by napari_deeplabcut.core.models.DLCHeaderModel.from_config
+        # DLC multi-animal flags/fields expected by napari_deeplabcut.core.models.KeypointSchema.from_config
         "multianimalproject": True,
         "individuals": ["animal1", "animal2"],
         "multianimalbodyparts": ["bodypart1", "bodypart2"],

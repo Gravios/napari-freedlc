@@ -26,7 +26,7 @@ from napari_deeplabcut.core.io import encode_categories, read_images
 from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, stamp
 from napari_deeplabcut.core.layers import populate_keypoint_layer_properties
 from napari_deeplabcut.core.metadata import attach_source_and_io_to_layer_kwargs, build_io_provenance_dict
-from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY, AnnotationKind, DLCHeaderModel, DLCProjectContext
+from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY, AnnotationKind, DLCProjectContext, KeypointSchema
 from napari_deeplabcut.core.project_paths import session_key_from_project_context
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
@@ -143,7 +143,7 @@ def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: 
     machine = kind is AnnotationKind.MACHINE
     multi = bool(config.get("multianimalproject"))
     slots = keypoint_slots(config)
-    header = _header(config, slots, multi)
+    header = KeypointSchema.from_config(config)
     slot_index = {slot: k for k, slot in enumerate(slots)}
 
     # The frame axis: every frame of the video (the image layer's), and any image a marker is on.
@@ -201,12 +201,3 @@ def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: 
     role = LayerRole.PROPOSALS if machine else LayerRole.LABELS
     stamp(metadata, LayerRecord(role, str(annotation.dir), str(annotation.root), multi_animal=multi))
     return data, props, "points"
-
-
-def _header(config: dict, slots, multi: bool) -> DLCHeaderModel:
-    scorer = str(config["scorer"])
-    if multi:
-        columns = [(scorer, i, b, c) for i, b in slots for c in ("x", "y")]
-        return DLCHeaderModel(columns=columns, names=["scorer", "individuals", "bodyparts", "coords"])
-    columns = [(scorer, b, c) for _, b in slots for c in ("x", "y")]
-    return DLCHeaderModel(columns=columns, names=["scorer", "bodyparts", "coords"])

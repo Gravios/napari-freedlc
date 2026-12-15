@@ -136,7 +136,7 @@ def workspace_config_as_dict(path: str | Path) -> dict[str, Any]:
     bodypart key depends on the mode, matching how DLC writes a config: single-animal
     projects read ``bodyparts``; multi-animal projects read ``multianimalbodyparts``
     (the same marker list) plus ``individuals`` and ``uniquebodyparts``. Both are
-    populated so either branch of ``DLCHeaderModel.from_config`` is satisfied.
+    populated so either branch of ``KeypointSchema.from_config`` is satisfied.
     """
     manifest = read_workspace_manifest(path)
     from napari_deeplabcut.core.workspace_contract import check_schema_version

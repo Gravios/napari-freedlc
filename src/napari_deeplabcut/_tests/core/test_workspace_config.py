@@ -3,7 +3,7 @@
 These tests avoid importing the package root (which pulls in napari); they import
 ``core.workspace_config`` and ``core.models`` directly. ``core.models`` is the real
 consumer of the translated dict, so feeding the output through
-``DLCHeaderModel.from_config`` is the load-bearing check that the translation is
+``KeypointSchema.from_config`` is the load-bearing check that the translation is
 actually accepted, not merely well-shaped.
 """
 
@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from napari_deeplabcut.core import workspace_config as wc
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 
 SINGLE = """\
 task = "rodent"
@@ -110,13 +110,13 @@ def test_read_manifest_rejects_non_manifest(tmp_path):
 
 
 def test_translated_single_animal_is_accepted_by_header_model(tmp_path):
-    header = DLCHeaderModel.from_config(wc.workspace_config_as_dict(_write(tmp_path, SINGLE)))
-    assert header.is_single_animal and header.scorer == "gravio"
+    header = KeypointSchema.from_config(wc.workspace_config_as_dict(_write(tmp_path, SINGLE)))
+    assert header.is_single_animal
     assert header.bodyparts == ["head_nose", "head_mid", "hip_left", "hip_right", "tail_V6"]
 
 
 def test_translated_multi_animal_is_accepted_by_header_model(tmp_path):
-    header = DLCHeaderModel.from_config(wc.workspace_config_as_dict(_write(tmp_path, MULTI)))
+    header = KeypointSchema.from_config(wc.workspace_config_as_dict(_write(tmp_path, MULTI)))
     assert not header.is_single_animal
     assert header.individuals[:2] == ["mouse1", "mouse2"]
     assert set(header.bodyparts) >= {"snout", "tailbase"}

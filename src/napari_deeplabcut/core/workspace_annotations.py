@@ -264,13 +264,9 @@ def keypoint_slots(config: dict[str, Any]) -> list[tuple[str, str]]:
     A single-animal project's markers are all under ``single``; a multi-animal project's
     are every individual's bodyparts, then its unique bodyparts under ``single``.
     """
-    multi = bool(config.get("multianimalproject"))
-    bodyparts = [str(b) for b in config.get("multianimalbodyparts" if multi else "bodyparts") or []]
-    unique = [str(u) for u in config.get("uniquebodyparts") or []]
-    if multi:
-        slots = [(str(i), b) for i in config.get("individuals") or [] for b in bodyparts]
-        return slots + [(SINGLE_INDIVIDUAL, u) for u in unique]
-    return [(SINGLE_INDIVIDUAL, b) for b in [*bodyparts, *unique]]
+    from napari_deeplabcut.core.models import KeypointSchema
+
+    return [(i or SINGLE_INDIVIDUAL, b) for i, b in KeypointSchema.from_config(config).pairs]
 
 
 # ---------------------------------------------------------------------------- writing

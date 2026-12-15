@@ -9,7 +9,7 @@ layer's metadata keys.
 
 A layer without a stamp -- made by another plugin, or by hand in a test -- is inferred
 from the metadata keys the plugin used before records (``io``, ``project``, the
-tracking key, the header), and is :attr:`LayerRole.OTHER` when nothing fits.
+tracking key, the keypoint schema), and is :attr:`LayerRole.OTHER` when nothing fits.
 """
 
 from __future__ import annotations
@@ -19,12 +19,15 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from napari_deeplabcut.core.models import KeypointSchema
+
 __all__ = [
     "RECORD_KEY",
     "LayerRecord",
     "LayerRole",
     "frame_names",
     "frame_paths",
+    "keypoint_schema",
     "record_of",
     "set_frame_paths",
     "stamp",
@@ -103,6 +106,16 @@ def record_of(layer) -> LayerRecord:
     return _inferred(layer, metadata if isinstance(metadata, dict) else {})
 
 
+# ---------------------------------------------------------------------------- a layer's keypoints
+def keypoint_schema(source) -> KeypointSchema | None:
+    """The markers a keypoint layer can hold (its ``header`` metadata), or None.
+
+    ``source`` is a layer, or a layer's metadata dict.
+    """
+    metadata = source if isinstance(source, dict) else getattr(source, "metadata", None)
+    return KeypointSchema.coerce(metadata.get("header")) if isinstance(metadata, dict) else None
+
+
 # ---------------------------------------------------------------------------- a layer's frames
 def frame_paths(layer) -> list[str]:
     """The frame images a layer's frame axis stands for, in order (its ``paths`` metadata).
@@ -158,17 +171,11 @@ def _inferred(layer, metadata: dict) -> LayerRecord:
 
 
 def _multi_animal(metadata: dict, layer) -> bool:
-    header = metadata.get("header")
-    if header is None:
+    if metadata.get("header") is None:
         ids = (getattr(layer, "properties", None) or {}).get("id")
         return ids is not None and len(ids) > 0 and isinstance(ids[0], str) and ids[0] != ""
-    try:
-        from napari_deeplabcut.core.metadata import coerce_header_model
-
-        model = coerce_header_model(header)
-        return any(str(i) != "" for i in model.individuals)
-    except Exception:  # a header napari-freedlc cannot read is not a multi-animal one
-        return False
+    schema = keypoint_schema(metadata)  # a header napari-freedlc cannot read is not a multi-animal one
+    return schema is not None and any(i != "" for i in schema.individuals)
 
 
 def _text(value) -> str | None:

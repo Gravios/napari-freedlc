@@ -22,13 +22,13 @@ from napari_deeplabcut.core.layers import (
     populate_keypoint_layer_properties,
     set_uniform_point_size,
 )
-from napari_deeplabcut.core.models import DLCHeaderModel
+from napari_deeplabcut.core.models import KeypointSchema
 
 BODYPARTS = ["nose", "head", "tail"]
 
 
 def _header():
-    return DLCHeaderModel.from_config({"scorer": "me", "bodyparts": BODYPARTS, "multianimalproject": False})
+    return KeypointSchema.from_config({"scorer": "me", "bodyparts": BODYPARTS, "multianimalproject": False})
 
 
 def _layer(labels, size=6.0):

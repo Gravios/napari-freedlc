@@ -8,7 +8,7 @@ from napari_deeplabcut.core.layers import populate_keypoint_layer_properties
 
 
 class HeaderStub:
-    """Minimal stand-in for DLCHeaderModel.
+    """Minimal stand-in for KeypointSchema.
 
     In DLC single-animal projects, there is no individuals level; your code
     treats that as individuals == [''] so ids[0] is falsy. In multi-animal,
