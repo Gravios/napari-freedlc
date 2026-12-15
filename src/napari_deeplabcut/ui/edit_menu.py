@@ -10,12 +10,14 @@ is a step to undo or redo, checked as the menu opens.
 
 from __future__ import annotations
 
+import functools
 import weakref
 
 from qtpy.QtWidgets import QMenu
 
 from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.core.edit_history import step_history, viewer_history
+from napari_deeplabcut.ui.errors import reports_errors
 
 __all__ = ["EDIT_MENU_NAME", "install_edit_menu"]
 
@@ -39,7 +41,7 @@ def install_edit_menu(viewer) -> QMenu:
     actions = []
     for text, command_id, redo in _ITEMS:
         action = menu.addAction(text)
-        action.triggered.connect(lambda _checked=False, redo=redo: _step(viewer_ref, redo=redo))
+        action.triggered.connect(reports_errors(text.replace("&", ""))(functools.partial(_step, viewer_ref, redo=redo)))
         actions.append((action, text, command_id, redo))
 
     def refresh() -> None:

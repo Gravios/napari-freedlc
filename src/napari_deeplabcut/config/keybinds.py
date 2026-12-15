@@ -709,11 +709,18 @@ def install_points_layer_keybindings(layer: Points, controls, store, viewer=None
             continue
 
         if spec.scope == "points-layer" or (spec.scope == "viewer" and viewer is not None):
-            prefs.bind(layer, spec.id, spec.get_callback(ctx))
+            prefs.bind(layer, spec.id, _reporting(spec, spec.get_callback(ctx)))
 
     # napari deletes the selected points on 1 too (beside Backspace): easy to hit while
     # labeling, and Backspace, Delete and the middle button cover it on keypoint layers
     layer.bind_key("1", _nothing, overwrite=True)
+
+
+def _reporting(spec: ShortcutSpec, callback: Callable) -> Callable:
+    """``callback`` with its errors shown (ui/errors.py), named by the shortcut's description."""
+    from napari_deeplabcut.ui.errors import reports_errors
+
+    return reports_errors(f"Shortcut: {spec.description}")(callback)
 
 
 def _nothing(layer) -> None:
@@ -730,7 +737,7 @@ def install_viewer_keybindings(viewer, controls=None, store=None) -> None:
     for spec in SHORTCUTS:
         if spec.scope != "viewer" or spec.get_callback is None:
             continue
-        prefs.bind(viewer, spec.id, spec.get_callback(ctx))
+        prefs.bind(viewer, spec.id, _reporting(spec, spec.get_callback(ctx)))
 
 
 def dropdown_skip_keys() -> set[int]:

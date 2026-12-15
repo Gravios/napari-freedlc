@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import inspect
 
 import numpy as np
 import pytest
@@ -111,7 +112,7 @@ def test_applying_new_keys_moves_the_live_bindings(input_prefs, store):
 
     prefs.set_bindings({"navigation.next_keypoint": ["J"], "annotation.cycle_label_mode": []})
     assert "J" in _keys(layer) and not {"Down", "S", "M"} & _keys(layer)
-    assert layer.keymap[coerce_keybinding("J")] == store.next_keypoint
+    assert inspect.unwrap(layer.keymap[coerce_keybinding("J")]) == store.next_keypoint  # errors reported
 
     keybinds.install_points_layer_keybindings(layer, controls, store)  # re-wiring does not duplicate
     assert len(prefs._bindings) == len({(id(b.provider()), b.command_id) for b in prefs._bindings})

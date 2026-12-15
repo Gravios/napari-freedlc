@@ -36,7 +36,7 @@ from qtpy.QtWidgets import QMessageBox
 
 from napari_deeplabcut.core.edit_history import history_of
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
-from napari_deeplabcut.core.layers import per_point_styles, set_features, set_per_point_styles
+from napari_deeplabcut.core.layers import per_point_styles, set_markers
 from napari_deeplabcut.core.workspace_annotations import (
     LABELS_FILE,
     PROPOSALS_FILE,
@@ -224,13 +224,8 @@ class FrameRemoval:
             )
             shifted = data[keep].copy()
             shifted[:, 0] -= (frames[keep] > index).astype(shifted.dtype)
-            kept_features = features[keep].reset_index(drop=True)  # read before the data is set
-            layer.selected_data = set()
-            layer.metadata["paths"] = paths[:index] + paths[index + 1 :]
-            layer.data = shifted
-            set_features(layer, kept_features)
-            set_per_point_styles(layer, {name: values[keep] for name, values in styles.items()})
-            layer.refresh_colors(update_color_mapping=False)
+            layer.metadata["paths"] = paths[:index] + paths[index + 1 :]  # before the data, as for the image
+            set_markers(layer, shifted, features[keep], {name: values[keep] for name, values in styles.items()})
             mark_layer_presentation_changed(layer)
 
         frames_left = len(self._image[2]) - 1 if self._image is not None else None
@@ -252,10 +247,6 @@ class FrameRemoval:
             if layer is None:
                 continue
             kept = per_point_styles(layer)  # the rows that stayed, as they are now (a size changed since stays)
-            layer.selected_data = set()
-            layer.metadata["paths"] = list(before.paths)
-            layer.data = before.data.copy()
-            set_features(layer, before.features.copy())
             styles = {}
             for name, removed in before.removed_styles.items():
                 now = kept.get(name)
@@ -264,8 +255,8 @@ class FrameRemoval:
                 full = np.empty(len(before.keep), dtype=np.result_type(now, removed))
                 full[before.keep], full[~before.keep] = now, removed
                 styles[name] = full
-            set_per_point_styles(layer, styles)
-            layer.refresh_colors(update_color_mapping=False)
+            layer.metadata["paths"] = list(before.paths)
+            set_markers(layer, before.data.copy(), before.features.copy(), styles)
             mark_layer_presentation_changed(layer)
         self._make_room_in_later_layers()
 
@@ -287,11 +278,8 @@ class FrameRemoval:
             data = np.array(layer.data, copy=True)
             if len(data):
                 data[:, 0] += (data[:, 0] >= self._index).astype(data.dtype)
-            features = layer.features.copy()  # read before the data is set
             layer.metadata["paths"] = paths[: self._index] + [self._entry] + paths[self._index :]
-            layer.data = data
-            set_features(layer, features)
-            layer.refresh_colors(update_color_mapping=False)
+            set_markers(layer, data, layer.features.copy(), per_point_styles(layer))
             mark_layer_presentation_changed(layer)
 
 

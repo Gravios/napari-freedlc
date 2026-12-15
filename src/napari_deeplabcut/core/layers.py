@@ -325,34 +325,102 @@ def keypoint_keys(features) -> list[tuple[str, str]]:
     return [(str(label), "" if pd.isna(i) else str(i)) for label, i in zip(labels, ids, strict=False)]
 
 
+def set_markers(layer: Points, data, features, styles: dict | None = None) -> None:
+    """Make ``layer``'s markers ``data`` (full positions, frame first) with ``features``.
+
+    Every change of a keypoint layer's markers goes through here (Label frame with
+    fdlc, paste, removing a frame and undoing it, reloading proposals, undo and redo),
+    in the order napari needs: the selection cleared (its indices would mean other
+    markers), the data, then the features (napari resizes them to the data, from the
+    end), then the per-point ``styles`` (``size``, ``symbol``, ... one value per row;
+    napari also resizes those from the end, so markers that keep their place in the
+    middle need them given), then the colors from the color cycles -- also for a layer
+    that was opened empty, which napari leaves without them -- and the presentation.
+    Done in one event-loop turn on a keypoint layer, it is one step of the edit history.
+    """
+    import pandas as pd
+
+    ndim = int(getattr(layer, "ndim", 3) or 3)
+    data = np.asarray(data, dtype=float).reshape(-1, ndim)
+    features = pd.DataFrame(features).reset_index(drop=True)
+    if len(features) != len(data):
+        raise ValueError(f"{len(data)} markers but {len(features)} rows of features")
+    if len(layer.features.columns):
+        features = features.reindex(columns=layer.features.columns)
+    layer.selected_data = set()
+    layer.data = data
+    set_features(layer, features)
+    for name, values in (styles or {}).items():
+        values = np.asarray(values)
+        if values.ndim >= 1 and len(values) == len(data):
+            setattr(layer, name, values)
+    if len(data) and str(layer.face_color_mode) != "cycle":
+        recolor_by_bodypart(layer)
+    layer.refresh_colors(update_color_mapping=False)
+
+
+def new_marker_styles(layer: Points, n: int) -> dict[str, np.ndarray]:
+    """The per-point styles napari gives ``n`` added markers: the layer's current ones."""
+    return {
+        "size": np.full(n, float(layer.current_size)),
+        "symbol": np.array([layer.current_symbol] * n, dtype=object),
+        "border_width": np.full(n, float(layer.current_border_width)),
+        "shown": np.ones(n, dtype=bool),
+    }
+
+
+def _joined_styles(layer: Points, keep: np.ndarray, added: int, styles: dict | None) -> dict[str, np.ndarray]:
+    """The kept markers' own styles, then the added markers' (``styles``, else napari's current)."""
+    kept = per_point_styles(layer)
+    fresh = new_marker_styles(layer, added)
+    fresh.update({name: np.asarray(values) for name, values in (styles or {}).items()})
+    joined = {}
+    for name, values in kept.items():
+        new = fresh.get(name)
+        if new is not None and len(new) == added:
+            joined[name] = np.concatenate([values[keep], new.astype(values.dtype, copy=False)])
+    return joined
+
+
 def append_markers(layer: Points, rows: np.ndarray, features, styles: dict | None = None) -> range:
     """Add markers to ``layer`` (positions ``rows``, their ``features``); return their indices.
 
     ``styles`` maps a per-point array (``size``, ``symbol``, ...) to the new markers'
-    values; without it napari gives them the layer's current style. The features are
-    read before the data is set, because napari resizes them then. Done on a keypoint
-    layer in one event-loop turn, the addition is one step of the edit history.
+    values; without it they get the layer's current style, as napari gives them.
+    """
+    return keep_and_add_markers(layer, None, rows, features, styles)
+
+
+def keep_and_add_markers(layer: Points, keep, rows, features, styles: dict | None = None) -> range:
+    """Keep ``layer``'s markers where ``keep`` (all when None) and add ``rows``; return the added indices.
+
+    The kept markers keep their features and per-point styles, row by row. One
+    :func:`set_markers`, so one step of the edit history.
     """
     import pandas as pd
 
-    data = np.asarray(layer.data)
-    before = len(data)
-    rows = np.asarray(rows, dtype=float)
-    kept_styles = {}
-    for name, values in (styles or {}).items():
-        current = np.asarray(getattr(layer, name))
-        if len(current) == before:
-            kept_styles[name] = np.concatenate([current, np.asarray(values)])
-    new_features = pd.DataFrame(features).reset_index(drop=True).reindex(columns=layer.features.columns)
-    combined = pd.concat([layer.features, new_features], ignore_index=True)
-    layer.data = np.vstack([data, rows]) if before else rows
-    layer.features = combined
-    for name, values in kept_styles.items():
-        setattr(layer, name, values)
-    if str(layer.face_color_mode) != "cycle":
-        recolor_by_bodypart(layer)
-    layer.refresh_colors(update_color_mapping=False)
-    return range(before, before + len(rows))
+    data = np.asarray(layer.data, dtype=float)
+    keep = np.ones(len(data), dtype=bool) if keep is None else np.asarray(keep, dtype=bool)
+    ndim = int(getattr(layer, "ndim", 3) or 3)
+    rows = np.asarray(rows, dtype=float).reshape(-1, data.shape[1] if data.ndim == 2 and len(data) else ndim)
+    added = pd.DataFrame(features).reset_index(drop=True) if len(rows) else pd.DataFrame(columns=layer.features.columns)
+    columns = layer.features.columns if len(layer.features.columns) else added.columns
+    joined = pd.concat(
+        [layer.features[keep].reset_index(drop=True).reindex(columns=columns), added.reindex(columns=columns)],
+        ignore_index=True,
+    )
+    kept = int(keep.sum())
+    styles = _joined_styles(layer, keep, len(rows), styles)
+    set_markers(layer, np.vstack([data[keep], rows]) if kept else rows, joined, styles)
+    return range(kept, kept + len(rows))
+
+
+def remove_markers(layer: Points, keep) -> None:
+    """Keep only ``layer``'s markers where ``keep``, with their features and per-point styles."""
+    keep = np.asarray(keep, dtype=bool)
+    if keep.all():
+        return
+    keep_and_add_markers(layer, keep, np.zeros((0, np.asarray(layer.data).shape[1] if len(layer.data) else 3)), None)
 
 
 def recolor_by_bodypart(layer: Points) -> None:
@@ -423,19 +491,11 @@ def replace_frame_markers(layer: Points, frame: int, rows: np.ndarray, features)
     """Replace every marker of ``layer`` on ``frame`` with new ones; return the new markers' indices.
 
     ``rows`` are full positions (frame first). The other markers keep their per-point
-    styles, carried by row. Done in one event-loop turn on a keypoint layer, the
-    replacement is one step of the edit history.
+    styles, carried by row. One :func:`set_markers`: one step of the edit history.
     """
     data = np.asarray(layer.data)
     keep = data[:, 0].astype(int) != int(frame) if len(data) else np.zeros(0, dtype=bool)
-    if not keep.all():
-        styles = {name: values[keep] for name, values in per_point_styles(layer).items()}
-        features_kept = layer.features[keep].reset_index(drop=True)  # read before the data is set
-        layer.selected_data = set()  # the indices are about to mean other markers
-        layer.data = data[keep]
-        set_features(layer, features_kept)
-        set_per_point_styles(layer, styles)
-    return append_markers(layer, rows, features)
+    return keep_and_add_markers(layer, keep, rows, features)
 
 
 def apply_bodypart_sizes(layer: Points, indices=None) -> bool:

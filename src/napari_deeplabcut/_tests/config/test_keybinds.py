@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from types import SimpleNamespace
 
 import numpy as np
@@ -104,7 +105,12 @@ def test_install_points_layer_keybindings_binds_registry_declared_shortcuts():
     expected.append({"key": "1", "callback": keybinds._nothing, "overwrite": True})
 
     def same_callbacks(bound):  # a closure is made anew on each install: compare its code
-        return [{**b, "callback": getattr(b["callback"], "__code__", b["callback"])} for b in bound]
+        # (bound with its errors reported: ui/errors.py wraps it)
+        def code(callback):
+            callback = inspect.unwrap(callback)
+            return getattr(callback, "__code__", callback)
+
+        return [{**b, "callback": code(b["callback"])} for b in bound]
 
     assert same_callbacks(layer.bound) == same_callbacks(expected)
 

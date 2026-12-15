@@ -109,6 +109,7 @@ from .ui.cropping import (
 from .ui.debug_window import DebugTextWindow, make_issue_report_provider
 from .ui.dialogs import Shortcuts, Tutorial
 from .ui.edit_menu import install_edit_menu
+from .ui.errors import reports_errors
 from .ui.fdlc_panel import FdlcPanel
 from .ui.frame_reload import ACTION_TEXT as RELOAD_ACTION_TEXT
 from .ui.frame_reload import reload_video_frames
@@ -328,9 +329,7 @@ class KeypointControls(ViewerSingletonWidget):
             if "save selected layer" in action_name:
                 action.triggered.disconnect()
                 action.triggered.connect(
-                    lambda: self._save_layers_dialog(
-                        selected=True,
-                    )
+                    reports_errors("Save selected layer", parent=self)(lambda: self._save_layers_dialog(selected=True))
                 )
             elif "save all layers" in action_name:
                 self.viewer.window.file_menu.removeAction(action)
@@ -1102,7 +1101,7 @@ class KeypointControls(ViewerSingletonWidget):
             reload_action = QAction(RELOAD_ACTION_TEXT, file_menu)
             reload_action.setObjectName(RELOAD_ACTION_NAME)
             reload_action.setToolTip("Open the active workspace video again, with the frames extracted since")
-            reload_action.triggered.connect(self._reload_video_frames)
+            reload_action.triggered.connect(reports_errors(RELOAD_ACTION_TEXT, parent=self)(self._reload_video_frames))
             file_menu.addSeparator()
             file_menu.addAction(reload_action)
 
