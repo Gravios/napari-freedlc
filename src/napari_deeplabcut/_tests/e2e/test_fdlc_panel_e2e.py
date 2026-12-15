@@ -26,10 +26,24 @@ FAKE_FDLC = textwrap.dedent(
     import pandas as pd
 
     args = sys.argv[1:]
+    if args[:2] == ["version", "--json"]:  # a FreeDLC keeping contract 2, without propose --serve
+        features = ["propose-relabel", "propose-images-from", "propose-progress", "display-dotsize"]
+        print(json.dumps({{"freedlc": "fake", "contract": 2, "features": features}}))
+        sys.exit(0)
+    if args[0] == "display":
+        root = Path(args[args.index("--project") + 1])
+        (root / "fake_fdlc_calls.jsonl").open("a").write(json.dumps(args) + "\\n")
+        print("[display] dotsize = " + args[args.index("--dotsize") + 1])
+        sys.exit(0)
     assert args[0] == "propose" and "--relabel" in args, args
     video, root = args[1], Path(args[args.index("--project") + 1])
     images = [args[i + 1] for i, arg in enumerate(args) if arg == "--image"]
+    if "--images-from" in args:  # from standard input; logged as if given with --image
+        images += [line.strip() for line in sys.stdin if line.strip()]
+        args = [a for i, a in enumerate(args) if a != "--images-from" and args[i - 1] != "--images-from"]
+        args += [part for image in images for part in ("--image", image)]
     (root / "fake_fdlc_calls.jsonl").open("a").write(json.dumps(args) + "\\n")
+    print(f"progress 0/{{len(images)}}", flush=True)
     if "{fail}" in images:
         print("cannot run the model: no torch")
         sys.exit(2)
@@ -50,6 +64,7 @@ FAKE_FDLC = textwrap.dedent(
         earlier = pd.read_parquet(path)
         rows = pd.concat([earlier[~earlier["image"].isin(images)], rows], ignore_index=True)
     rows.to_parquet(path, index=False)
+    print(f"progress {{len(images)}}/{{len(images)}}", flush=True)
     placed = int(rows[rows["image"].isin(images)]["x"].notna().sum())
     print(f"{{video}}: model m1 proposed {{placed}} marker(s) on {{', '.join(images)}} -> {{path}}")
     """
@@ -414,13 +429,22 @@ def test_all_unlabeled_frames_are_labeled_in_one_run_and_one_undo(
     assert all(_on(labels, i) == {} for i in range(len(FRAMES)) if FRAMES[i] in unlabeled)
 
 
-def test_the_command_is_fdlc_or_freedlc_in_this_python(monkeypatch):
-    monkeypatch.setattr(fdlc_panel.shutil, "which", lambda name: "/opt/env/bin/fdlc")
-    assert fdlc_panel.fdlc_command() == ["/opt/env/bin/fdlc"]
-    monkeypatch.setattr(fdlc_panel.shutil, "which", lambda name: None)
-    monkeypatch.setattr(fdlc_panel.importlib.util, "find_spec", lambda name: object())
-    assert fdlc_panel.fdlc_command() == [sys.executable, "-m", "deeplabcut.workspace.cli"]
+def test_the_command_is_freedlc_in_this_python_first_then_fdlc(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    package = tmp_path / "deeplabcut"
+    (package / "workspace").mkdir(parents=True)
+    (package / "workspace" / "cli.py").write_text("")
+    monkeypatch.setattr(fdlc_panel.shutil, "which", lambda name: "/opt/other-env/bin/fdlc")
+    freedlc = SimpleNamespace(submodule_search_locations=[str(package)])
+    monkeypatch.setattr(fdlc_panel.importlib.util, "find_spec", lambda name: freedlc)
+    assert fdlc_panel.fdlc_command() == [sys.executable, "-m", "deeplabcut.workspace.cli"]  # not another env's
+    upstream = SimpleNamespace(submodule_search_locations=[str(tmp_path / "upstream")])  # DeepLabCut, no workspace
+    monkeypatch.setattr(fdlc_panel.importlib.util, "find_spec", lambda name: upstream)
+    assert fdlc_panel.fdlc_command() == ["/opt/other-env/bin/fdlc"]
     monkeypatch.setattr(fdlc_panel.importlib.util, "find_spec", lambda name: None)
+    assert fdlc_panel.fdlc_command() == ["/opt/other-env/bin/fdlc"]
+    monkeypatch.setattr(fdlc_panel.shutil, "which", lambda name: None)
     assert fdlc_panel.fdlc_command() is None
 
 

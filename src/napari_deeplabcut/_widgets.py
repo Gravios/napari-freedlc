@@ -990,6 +990,13 @@ class KeypointControls(ViewerSingletonWidget):
         layer = self._current_dlc_points_layer()
         if layer is None:
             return
+        from .core.workspace_annotations import LABELS_FILE, PROPOSALS_FILE
+        from .core.workspace_layers import workspace_annotation_of
+
+        annotation = workspace_annotation_of(layer, LABELS_FILE) or workspace_annotation_of(layer, PROPOSALS_FILE)
+        if annotation is not None:  # a workspace project: FreeDLC owns project.toml
+            self.fdlc_panel.set_dotsize(annotation.root, int(size))
+            return
 
         config_path = self._resolve_config_path_for_layer(layer)
         if config_path is None:

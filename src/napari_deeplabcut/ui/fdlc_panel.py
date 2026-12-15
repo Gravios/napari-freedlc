@@ -20,14 +20,20 @@ Beside P, the model: the project's latest (the default), or one of ``models/``
 no marker in the labels layer yet, in one run and one step of the edit history.
 
 FreeDLC runs in a separate process (``QProcess``), so napari stays responsive while the
-model loads, and the plugin needs neither FreeDLC nor torch. The command is the
-``fdlc`` on ``PATH``, else ``python -m deeplabcut.workspace.cli`` with napari's own
-interpreter when FreeDLC is installed there.
+model loads, and the plugin needs neither FreeDLC nor torch. The command is FreeDLC in
+napari's own Python environment (``python -m deeplabcut.workspace.cli``), else the
+``fdlc`` on ``PATH``. Before the first run napari asks ``fdlc version --json`` and refuses
+a FreeDLC that keeps an older annotation contract
+(:mod:`napari_deeplabcut.core.workspace_contract`). A FreeDLC with ``propose --serve`` is
+started once per project and kept running, so the model loads once, not on every click;
+an older one runs ``propose`` each time, its frames given on standard input
+(``--images-from -``). Runs show their progress and can be stopped (**Stop**).
 """
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import logging
 import shutil
 import sys
@@ -37,8 +43,16 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from napari.layers import Layer, Points
-from qtpy.QtCore import QProcess, Qt
-from qtpy.QtWidgets import QComboBox, QDoubleSpinBox, QGridLayout, QMessageBox, QPushButton, QWidget
+from qtpy.QtCore import QObject, QProcess, Qt
+from qtpy.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QDoubleSpinBox,
+    QGridLayout,
+    QMessageBox,
+    QPushButton,
+    QWidget,
+)
 
 from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.config.settings import get_fdlc_pcutoff, set_fdlc_pcutoff
@@ -56,6 +70,7 @@ from napari_deeplabcut.core.workspace_annotations import (
     PROPOSALS_FILE,
     WorkspaceAnnotation,
 )
+from napari_deeplabcut.core.workspace_contract import CONTRACT_VERSION
 from napari_deeplabcut.core.workspace_layers import frame_index, points_layer_of, workspace_annotation_of
 from napari_deeplabcut.core.workspace_reader import read_proposals_layer
 from napari_deeplabcut.events import (
@@ -86,13 +101,19 @@ COMMAND_ID = "annotation.label_frame_with_fdlc"
 
 
 def fdlc_command() -> list[str] | None:
-    """How to run FreeDLC's command line here, or None when it is not installed."""
+    """How to run FreeDLC's command line here, or None when it is not installed.
+
+    FreeDLC installed in napari's own Python environment comes first (``python -m
+    deeplabcut.workspace.cli``), so napari runs the FreeDLC beside it rather than whichever
+    ``fdlc`` is first on the PATH (another environment, another version). Found without
+    importing it: importing ``deeplabcut`` loads torch.
+    """
+    spec = importlib.util.find_spec("deeplabcut")
+    for location in (spec.submodule_search_locations or []) if spec is not None else []:
+        if (Path(location) / "workspace" / "cli.py").is_file():
+            return [sys.executable, "-m", "deeplabcut.workspace.cli"]
     found = shutil.which("fdlc")
-    if found:
-        return [found]
-    if importlib.util.find_spec("deeplabcut") is not None:  # does not import it
-        return [sys.executable, "-m", "deeplabcut.workspace.cli"]
-    return None
+    return [found] if found else None
 
 
 def show_frame_proposals(viewer, annotation: WorkspaceAnnotation, names) -> Points | None:
@@ -258,6 +279,10 @@ class FdlcPanel(QWidget):
         self.viewer = viewer
         self._process: QProcess | None = None
         self._running: _Run | None = None
+        self._command: list[str] | None = None
+        self._output: list[str] = []
+        self._servers: dict[tuple, _FdlcServer] = {}
+        self._server: _FdlcServer | None = None
         self._models_root: Path | None = None
         self.button = QPushButton(BUTTON_TEXT, self)
         self.button.clicked.connect(reports_errors(BUTTON_TEXT, parent=self)(self.label_current_frame))
@@ -283,6 +308,14 @@ class FdlcPanel(QWidget):
         layout.addWidget(self.pcutoff, 0, 1)
         layout.addWidget(self.all_button, 1, 0)
         layout.addWidget(self.model, 1, 1)
+        self.stop_button = QPushButton("Stop", self)
+        self.stop_button.setToolTip("Stop FreeDLC; proposals for the frames done so far stay in proposals.parquet")
+        self.stop_button.clicked.connect(reports_errors("Stop", parent=self)(self.stop))
+        self.stop_button.hide()
+        layout.addWidget(self.stop_button, 2, 0, 1, 2)
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(self.stop_servers)
         layout.setColumnStretch(0, 1)
         bus = event_bus(viewer)
         bus.subscribe(ActiveLayerChanged, self.refresh, owner=self)
@@ -398,66 +431,162 @@ class FdlcPanel(QWidget):
         if command is None:
             QMessageBox.information(self, BUTTON_TEXT, "FreeDLC's `fdlc` command was not found; install FreeDLC.")
             return
-        run = _Run(annotation, frames, self.pcutoff.value(), self.selected_model(), all_unlabeled)
-        process = QProcess(self)
-        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
-        process.finished.connect(reports_errors(BUTTON_TEXT, parent=self)(self._on_finished))
-        process.errorOccurred.connect(reports_errors(BUTTON_TEXT, parent=self)(self._on_error))
-        self._process, self._running = process, run
+        self._running = _Run(annotation, frames, self.pcutoff.value(), self.selected_model(), all_unlabeled)
+        self._command = command
         for widget in (self.button, self.all_button, self.model):
             widget.setEnabled(False)
-        (self.all_button if all_unlabeled else self.button).setText(f"Labeling {run.what}…")
-        self.viewer.status = f"fdlc: running the model on {run.what}…"
-        args = [*command[1:], "propose", annotation.video_id]
-        for frame in frames:
-            args += ["--image", frame]
+        self._busy_button().setText(f"Labeling {self._running.what}…")
+        self.stop_button.show()
+        self.viewer.status = f"fdlc: running the model on {self._running.what}…"
+        with_freedlc(self, command, self._launch, self._fail)
+
+    def _busy_button(self) -> QPushButton:
+        return self.all_button if self._running is not None and self._running.all_unlabeled else self.button
+
+    def _launch(self, info: dict) -> None:
+        """Run FreeDLC as its features allow: its server, kept running, else one ``propose`` per run."""
+        run, command = self._running, self._command
+        if run is None:
+            return  # stopped meanwhile
+        features = set(info.get("features") or ())
+        if "propose-serve" in features:
+            key = (tuple(command), str(run.annotation.root))
+            server = self._servers.get(key)
+            if server is None or not server.alive:
+                server = self._servers[key] = _FdlcServer(command, run.annotation.root, self)
+            self._server = server
+            request = {
+                "video": run.annotation.video_id,
+                "images": list(run.frames),
+                "pcutoff": run.pcutoff,
+                "relabel": True,
+            }
+            if run.model is not None:
+                request["model"] = run.model
+            server.request(request, self._on_progress, self._on_reply)
+            return
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        process.readyRead.connect(self._read_one_shot)
+        process.finished.connect(reports_errors(BUTTON_TEXT, parent=self)(self._on_finished))
+        process.errorOccurred.connect(reports_errors(BUTTON_TEXT, parent=self)(self._on_error))
+        self._process, self._output = process, []
+        args = [*command[1:], "propose", run.annotation.video_id]
+        from_stdin = "propose-images-from" in features
+        if from_stdin:
+            args += ["--images-from", "-"]
+        else:
+            for frame in run.frames:
+                args += ["--image", frame]
         args += ["--relabel", "--pcutoff", f"{run.pcutoff:g}"]
         if run.model is not None:
             args += ["--model-id", run.model]
-        args += ["--project", str(annotation.root)]
+        args += ["--project", str(run.annotation.root)]
         logger.info("running %s %s", command[0], " ".join(args))
         process.start(command[0], args)
+        if from_stdin:
+            process.write(("\n".join(run.frames) + "\n").encode())
+            process.closeWriteChannel()
 
-    def _finish(self) -> tuple[QProcess, _Run]:
-        """Free the panel from the run that ended; return its process and what it was asked."""
+    def _read_one_shot(self) -> None:
+        process = self._process
+        if process is None:
+            return
+        for line in bytes(process.readAll()).decode(errors="replace").splitlines():
+            if line.startswith("progress ") and "/" in line:
+                done, _, total = line[len("progress ") :].partition("/")
+                if done.strip().isdigit() and total.strip().isdigit():
+                    self._on_progress(int(done), int(total))
+                    continue
+            if line.strip():
+                self._output.append(line)
+
+    def _on_progress(self, done: int, total: int) -> None:
+        if self._running is None:
+            return
+        if total > 1:
+            self._busy_button().setText(f"Labeling {done}/{total} frames…")
+            self.viewer.status = f"fdlc: {done} of {total} frames labeled…"
+
+    def stop(self) -> None:
+        """Stop the run: FreeDLC is ended; proposals for the frames done so far stay in proposals.parquet."""
+        if self._running is None:
+            return
+        if self._process is not None:
+            self._process.kill()
+        if self._server is not None:
+            self._server.stop()
+        _stop_probes(self)
+        run = self._finish()
+        self.viewer.status = (
+            f"fdlc: stopped labeling {run.what}; proposals for the frames done so far are in proposals.parquet"
+        )
+
+    def stop_servers(self) -> None:
+        """End the FreeDLC servers this panel started (napari is closing)."""
+        for server in self._servers.values():
+            server.stop()
+        self._servers.clear()
+
+    def _finish(self) -> _Run | None:
+        """Free the panel from the run that ended; return what it was asked."""
         process, run = self._process, self._running
-        self._process, self._running = None, None
+        self._process, self._running, self._server = None, None, None
         self.button.setText(BUTTON_TEXT)
         self.all_button.setText(ALL_BUTTON_TEXT)
-        process.deleteLater()
+        self.stop_button.hide()
+        if process is not None:
+            process.deleteLater()
         self.refresh()
-        return process, run
+        return run
+
+    def _fail(self, message: str) -> None:
+        run = self._finish()
+        what = run.what if run is not None else "the frames"
+        logger.warning("fdlc could not label %s: %s", what, message)
+        self.viewer.status = f"fdlc could not label {what}"
+        QMessageBox.warning(self, BUTTON_TEXT, f"fdlc could not label {what}:\n\n{message}")
 
     def _on_error(self, error) -> None:
         """The process could not start (Qt then never sends ``finished``): say so, and free the buttons."""
         if error != QProcess.ProcessError.FailedToStart or self._process is None:
             return  # a crash or a failed read ends in ``finished`` too
         message, program = self._process.errorString(), self._process.program()
-        _, run = self._finish()
-        logger.warning("could not start %s: %s", program, message)
-        QMessageBox.warning(
-            self,
-            BUTTON_TEXT,
-            f"fdlc could not label {run.what}: {program} did not start ({message}).\n\n"
-            "Check that FreeDLC is installed in this environment and that `fdlc --help` runs.",
+        self._fail(
+            f"{program} did not start ({message}).\n\n"
+            "Check that FreeDLC is installed in this environment and that `fdlc --help` runs."
         )
 
     def _on_finished(self, exit_code: int, exit_status=None) -> None:
-        output = bytes(self._process.readAll()).decode(errors="replace").strip()
-        _, run = self._finish()
-        lines = [line for line in output.splitlines() if line.strip()]
+        if self._process is None or self._running is None:
+            return  # stopped
+        self._read_one_shot()
+        lines = list(self._output)
         if exit_code != 0:
-            logger.warning("fdlc propose failed (%s): %s", exit_code, output)
+            output = "\n".join(lines)
             hint = ""
-            if "--relabel" in output:  # a FreeDLC from before `propose --relabel`
-                hint = (
-                    "\n\nThis FreeDLC has no `fdlc propose --relabel`: update FreeDLC (in its clone: "
-                    "git pull, then pip install -e .)."
-                )
-            QMessageBox.warning(
-                self, BUTTON_TEXT, f"fdlc could not label {run.what}:\n\n" + "\n".join(lines[-12:]) + hint
-            )
+            if "--relabel" in output or "--images-from" in output:  # a FreeDLC from before these
+                hint = "\n\nThis FreeDLC is too old: update FreeDLC (in its clone: git pull, then pip install -e .)."
+            self._fail("\n".join(lines[-12:]) + hint)
             return
+        self._complete(lines)
+
+    def _on_reply(self, reply: dict) -> None:
+        if self._running is None:
+            return  # stopped
+        if not reply.get("ok"):
+            self._fail(str(reply.get("error") or reply))
+            return
+        run = self._running
+        line = (
+            f"{run.annotation.video_id}: model {reply.get('model')} proposed {reply.get('placed', 0)} marker(s) "
+            f"-> {reply.get('target')}"
+        )
+        self._complete([line])
+
+    def _complete(self, lines: list[str]) -> None:
+        """FreeDLC wrote its proposals: put them into the labels layer (else show them as proposals)."""
+        run = self._finish()
         try:
             counts = add_proposals_to_labels(self.viewer, run.annotation, run.frames)
         except Exception as err:  # in a Qt slot an exception would only reach the log: say so
@@ -498,6 +627,178 @@ class FdlcPanel(QWidget):
             f"The model placed no marker on {run.what}: none reached the likelihood P ≥ {run.pcutoff:.2f}, so "
             f"{unchanged}.\n\nLower P (beside the button) to place less certain markers; 0 places every marker.",
         )
+
+    # ------------------------------------------------------------------ project settings
+    def set_dotsize(self, root: Path, size: float) -> None:
+        """Keep ``size`` as the project's default marker size: ``fdlc display --dotsize`` (napari never
+        writes ``project.toml``)."""
+        command = fdlc_command()
+        if command is None:
+            self.viewer.status = "Point size not kept: FreeDLC's `fdlc` command was not found"
+            return
+
+        def run(info: dict) -> None:
+            if "display-dotsize" not in set(info.get("features") or ()):
+                self.viewer.status = "Point size not kept: this FreeDLC has no `fdlc display --dotsize`; update it"
+                return
+            process = QProcess(self)
+            process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+
+            def done(exit_code, _status=None, process=process) -> None:
+                output = bytes(process.readAll()).decode(errors="replace").strip()
+                if exit_code == 0:
+                    self.viewer.status = f"Point size {size:g} kept in {Path(root).name}/project.toml"
+                else:
+                    logger.warning("fdlc display --dotsize failed: %s", output)
+                    self.viewer.status = f"Point size not kept: {output.splitlines()[-1] if output else exit_code}"
+                process.deleteLater()
+
+            process.finished.connect(reports_errors("Point size", parent=self)(done))
+            process.start(command[0], [*command[1:], "display", "--dotsize", f"{size:g}", "--project", str(root)])
+
+        with_freedlc(
+            self, command, run, lambda message: setattr(self.viewer, "status", f"Point size not kept: {message}")
+        )
+
+
+# ---------------------------------------------------------------------------- FreeDLC's version
+#: ``fdlc version --json`` of each command run (only answers that keep the contract are kept)
+_versions: dict[tuple[str, ...], dict] = {}
+_probes: dict[int, list] = {}  # by panel: the version queries running
+
+
+def _contract_message(info: dict) -> str:
+    found = info.get("contract", 1)
+    return (
+        f"This FreeDLC keeps annotation contract {found} (or does not say), and napari-freedlc needs "
+        f"{CONTRACT_VERSION}: update FreeDLC (in its clone: git pull, then pip install -e .).\n\n"
+        f"{info.get('error', '')}".strip()
+    )
+
+
+def with_freedlc(owner: QWidget, command: list[str], then, fail) -> None:
+    """Call ``then(info)`` once ``fdlc version --json`` says FreeDLC keeps the contract, else ``fail(message)``.
+
+    The answer is kept per command; a FreeDLC that does not keep the contract is asked
+    again next time (it may have been updated meanwhile).
+    """
+    key = tuple(command)
+    if key in _versions:
+        then(_versions[key])
+        return
+    process = QProcess(owner)
+    process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+    _probes.setdefault(id(owner), []).append(process)
+
+    def done(exit_code, _status=None) -> None:
+        if process in _probes.get(id(owner), []):
+            _probes[id(owner)].remove(process)
+        else:
+            return  # stopped
+        out = bytes(process.readAllStandardOutput()).decode(errors="replace").strip()
+        err = bytes(process.readAllStandardError()).decode(errors="replace").strip()
+        process.deleteLater()
+        info = None
+        if exit_code == 0:
+            for line in reversed(out.splitlines()):
+                try:
+                    info = json.loads(line)
+                    break
+                except ValueError:
+                    continue
+        if not isinstance(info, dict):
+            info = {"contract": 1, "features": [], "error": "\n".join((out + "\n" + err).strip().splitlines()[-6:])}
+        if int(info.get("contract", 1)) < CONTRACT_VERSION:
+            fail(_contract_message(info))
+            return
+        _versions[key] = info
+        logger.info("FreeDLC %s, annotation contract %s (%s)", info.get("freedlc"), info.get("contract"), command)
+        then(info)
+
+    def failed(error) -> None:
+        if error == QProcess.ProcessError.FailedToStart and process in _probes.get(id(owner), []):
+            _probes[id(owner)].remove(process)
+            fail(f"{command[0]} did not start ({process.errorString()}).\n\nCheck that FreeDLC is installed.")
+
+    process.finished.connect(reports_errors(BUTTON_TEXT, parent=owner)(done))
+    process.errorOccurred.connect(reports_errors(BUTTON_TEXT, parent=owner)(failed))
+    process.start(command[0], [*command[1:], "version", "--json"])
+
+
+def _stop_probes(owner) -> None:
+    for process in _probes.pop(id(owner), []):
+        process.kill()
+
+
+class _FdlcServer(QObject):
+    """``fdlc propose --serve`` for one project, kept running so the model stays loaded between runs."""
+
+    def __init__(self, command: list[str], root: Path, parent: QObject):
+        super().__init__(parent)
+        self.alive = True
+        self._buffer = b""
+        self._errors: list[str] = []
+        self._pending = None  # (request id, on_progress, on_reply)
+        self._next_id = 0
+        self.process = QProcess(self)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
+        self.process.readyReadStandardOutput.connect(self._read)
+        self.process.readyReadStandardError.connect(self._read_errors)
+        self.process.finished.connect(self._ended)
+        self.process.errorOccurred.connect(self._error)
+        args = [*command[1:], "propose", "--serve", "--project", str(root)]
+        logger.info("starting %s %s", command[0], " ".join(args))
+        self.process.start(command[0], args)
+
+    def request(self, payload: dict, on_progress, on_reply) -> None:
+        self._next_id += 1
+        self._pending = (self._next_id, on_progress, on_reply)
+        self.process.write((json.dumps({**payload, "id": self._next_id}) + "\n").encode())
+
+    def stop(self) -> None:
+        self._pending = None
+        if self.alive:
+            self.alive = False
+            self.process.kill()
+            self.process.waitForFinished(2000)
+
+    def _read(self) -> None:
+        self._buffer += bytes(self.process.readAllStandardOutput())
+        *lines, self._buffer = self._buffer.split(b"\n")
+        for raw in lines:
+            text = raw.decode(errors="replace").strip()
+            if not text:
+                continue
+            try:
+                message = json.loads(text)
+            except ValueError:
+                logger.info("fdlc propose --serve: %s", text)
+                continue
+            pending = self._pending
+            if pending is None or message.get("id") != pending[0]:
+                continue
+            if "progress" in message:
+                pending[1](*message["progress"])
+            elif "ok" in message:
+                self._pending = None
+                pending[2](message)
+
+    def _read_errors(self) -> None:
+        for line in bytes(self.process.readAllStandardError()).decode(errors="replace").splitlines():
+            if line.strip():
+                logger.info("fdlc propose --serve: %s", line)
+                self._errors = [*self._errors[-11:], line]
+
+    def _ended(self, exit_code, _status=None) -> None:
+        self.alive = False
+        pending, self._pending = self._pending, None
+        if pending is not None:
+            tail = "\n".join(self._errors[-8:])
+            pending[2]({"ok": False, "error": f"fdlc propose --serve stopped (exit {exit_code}).\n\n{tail}".strip()})
+
+    def _error(self, error) -> None:
+        if error == QProcess.ProcessError.FailedToStart:
+            self._ended(-1)
 
 
 def frame_index_of_labels(viewer, run: _Run) -> int | None:

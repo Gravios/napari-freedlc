@@ -89,7 +89,10 @@ class LayerStatusPanel(QGroupBox):
         size_row.addWidget(self._size_slider, stretch=1)
         size_row.addWidget(self._size_value, stretch=0)
 
-        size_tooltip = "Point size for the active DLC keypoints layer. Saved to config.yaml as dotsize when changed."
+        size_tooltip = (
+            "Point size for the active DLC keypoints layer. Saved as the project's dotsize when changed: in "
+            "config.yaml, or for a FreeDLC workspace project in project.toml, through `fdlc display --dotsize`."
+        )
         self._size_slider.setToolTip(size_tooltip)
         self._size_value.setToolTip(size_tooltip)
         self._size_controls.setToolTip(size_tooltip)
