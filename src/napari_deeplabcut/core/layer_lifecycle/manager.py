@@ -17,6 +17,7 @@ from ...config.keybinds import install_points_layer_keybindings, install_viewer_
 from ...core import keypoints
 from ...core.edit_history import install_edit_history, not_an_edit
 from ...core.io import is_video
+from ...core.layer_changes import deferred_while_busy
 from ...core.layer_versioning import mark_layer_presentation_changed
 from ...core.layers import apply_bodypart_sizes, keep_bodypart_sizes, share_current_style
 from ...core.metadata import (
@@ -776,6 +777,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         return store
 
     def _remove_layer_if_present(self, layer: Layer) -> None:
+        if deferred_while_busy(self.viewer, lambda ly=layer: self._remove_layer_if_present(ly), what="layer removal"):
+            return  # napari is changing the layer list: taken out once it is done
         try:
             if layer in self.viewer.layers:
                 with log_timing(

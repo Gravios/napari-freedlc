@@ -12,6 +12,7 @@ from napari.layers import Points, Tracks
 from napari.utils.colormaps import Colormap
 
 from napari_deeplabcut.core import keypoints
+from napari_deeplabcut.core.layer_changes import deferred_while_busy
 from napari_deeplabcut.core.layer_versioning import layer_change_generations
 from napari_deeplabcut.core.metadata import parse_points_metadata
 from napari_deeplabcut.core.models import TrailsDisplayConfig
@@ -464,6 +465,8 @@ class TrailsController:
 
     def refresh(self) -> None:
         """Rebuild the trails; display settings changed in napari carry over to the new layer."""
+        if deferred_while_busy(self._viewer, self.refresh, what="trails refresh"):
+            return  # napari is changing the layer list: rebuilt once it is done
         selected, active = self._snapshot_selection()
         try:
             self.persist_current_config(visible=True)
@@ -475,6 +478,8 @@ class TrailsController:
     def remove(self) -> None:
         if self._trails is None:
             return
+        if deferred_while_busy(self._viewer, self.remove, what="trails removal"):
+            return  # napari is changing the layer list (a labels layer removed): taken out once it is done
 
         self._refreshing_trails = True
         try:
@@ -490,6 +495,8 @@ class TrailsController:
     def create(self) -> None:
         if self._trails is not None:
             return
+        if deferred_while_busy(self._viewer, self.create, what="trails"):
+            return  # napari is changing the layer list (a layer added): added once it is done
 
         pts_layer = self.current_source_layer()
         if pts_layer is None:
