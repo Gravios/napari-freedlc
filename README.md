@@ -267,6 +267,9 @@ bring it back; so do **View > Hide left panels** and **Hide right panels**. `Ctr
 collapses both sides, or brings back what it collapsed. A side comes back as it was:
 panels closed before stay closed, and floating panels are left alone.
 
+The panels start collapsed. If you leave both sides shown, the next start shows them;
+collapse either side again and the next start collapses both.
+
 ---
 
 ## Saving
@@ -300,8 +303,8 @@ track that went wrong.
 
 ## Settings
 
-Kept between sessions (Qt settings): **P ≥**, **Warn on overwrite**, the shortcut
-changes and layouts.
+Kept between sessions (Qt settings): **P ≥**, **Warn on overwrite**, whether the side
+panels start collapsed, the shortcut changes and layouts.
 
 Environment variables:
 

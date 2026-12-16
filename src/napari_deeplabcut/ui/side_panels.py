@@ -13,6 +13,9 @@ Collapsing: the two buttons at the right end of the status bar, **View > Hide le
 panels** / **Hide right panels**, and ``Ctrl+B`` (rebindable), which collapses both
 sides or brings back what it collapsed. A side comes back as it was: panels closed
 before stay closed. Floating panels are left alone.
+
+The panels start collapsed: when Keypoint controls open, both sides collapse, unless
+both were left shown last time (``config/settings.py`` keeps that).
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ from qtpy.QtGui import QAction
 from qtpy.QtWidgets import QAbstractButton, QDockWidget, QToolBar, QToolButton, QWidget
 
 from napari_deeplabcut.config.input_prefs import input_preferences
+from napari_deeplabcut.config.settings import get_side_panels_collapsed, set_side_panels_collapsed
 from napari_deeplabcut.core.edit_history import step_history, viewer_history
 from napari_deeplabcut.events import ActiveLayerChanged, LayerInserted, LayerRemoved, ThemeChanged, event_bus, unwrap
 from napari_deeplabcut.napari_compat.window import main_window
@@ -112,6 +116,21 @@ class SidePanels(QObject):
             bus.subscribe(event, lambda e: self.refresh_soon(), owner=self)
         bus.subscribe(ThemeChanged, lambda e: self._recolor(), owner=self)
         self._sync()
+        if window is not None and get_side_panels_collapsed():
+            later(0, self._collapse_at_start, owner=self)  # once napari has docked Keypoint controls
+
+    def _collapse_at_start(self, tries: int = 40) -> None:
+        """Collapse both sides once Keypoint controls sit in their dock (napari docks them a little later
+        when they open by themselves with a workspace video)."""
+        owner = self.parent()
+        dock = owner.parentWidget() if isinstance(owner, QWidget) else None
+        while dock is not None and not isinstance(dock, QDockWidget):
+            dock = dock.parentWidget()
+        if (dock is None or dock.isHidden()) and tries > 0:
+            later(50, lambda: self._collapse_at_start(tries - 1), owner=self)
+            return
+        for side in (LEFT, RIGHT):
+            self.set_collapsed(side, True, remember=False)
 
     # ------------------------------------------------------------------ the strips
     def _make_strip(self, window, side: str) -> QToolBar:
@@ -319,7 +338,7 @@ class SidePanels(QObject):
         return any(ref() is not None for ref in self._hidden[side])
 
     # ------------------------------------------------------------------ changes
-    def set_collapsed(self, side: str, collapse: bool) -> None:
+    def set_collapsed(self, side: str, collapse: bool, *, remember: bool = True) -> None:
         if collapse and not self.collapsed(side):
             shown = [dock for dock in self.docks(side) if not dock.isHidden()]
             for dock in shown:
@@ -336,6 +355,8 @@ class SidePanels(QObject):
             self.strips[side].setVisible(self.collapsed(side))
             if self.collapsed(side):
                 self.refresh()
+        if remember:  # the next start collapses unless both sides were left shown
+            set_side_panels_collapsed(self.collapsed(LEFT) or self.collapsed(RIGHT))
         self._sync()
 
     def toggle(self, side: str) -> None:

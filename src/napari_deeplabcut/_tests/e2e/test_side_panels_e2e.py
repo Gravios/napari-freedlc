@@ -88,3 +88,17 @@ def test_a_collapsed_side_shows_a_strip_of_its_buttons(viewer, keypoint_controls
 
     panels.toggle_all()
     assert not strip.isVisibleTo(strip.parentWidget())
+
+
+def test_the_panels_start_collapsed_unless_left_shown(make_napari_viewer_proxy, side_panels_collapsed, qtbot):
+    side_panels_collapsed["value"] = True
+    viewer = make_napari_viewer_proxy()
+    _dock, controls = viewer.window.add_plugin_dock_widget("napari-deeplabcut", "Keypoint controls")
+    panels = side_panels_of(viewer)
+    qtbot.waitUntil(lambda: panels.collapsed(LEFT) and panels.collapsed(RIGHT), timeout=2_000)
+    assert _shown(panels, LEFT) == [] and _dock.isHidden()
+
+    panels.toggle_all()  # both shown: the next start shows them
+    assert not side_panels_collapsed["value"] and not _dock.isHidden()
+    panels.toggle(RIGHT)  # one collapsed: the next start collapses
+    assert side_panels_collapsed["value"]

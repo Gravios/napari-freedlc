@@ -46,6 +46,19 @@ def set_overwrite_confirmation_enabled(enabled: bool) -> None:
     settings.setValue(_OVERWRITE_CONFIRM_ENABLED_KEY, bool(enabled))
 
 
+_SIDE_PANELS_COLLAPSED_KEY = "napari_deeplabcut/ui/side_panels_collapsed"
+
+
+def get_side_panels_collapsed() -> bool:
+    """Whether the side panels start collapsed to their strips (ui/side_panels.py); yes until changed."""
+    return QSettings().value(_SIDE_PANELS_COLLAPSED_KEY, True, type=bool)
+
+
+def set_side_panels_collapsed(collapsed: bool) -> None:
+    """Keep whether the side panels were last left collapsed, for the next start."""
+    QSettings().setValue(_SIDE_PANELS_COLLAPSED_KEY, bool(collapsed))
+
+
 def get_fdlc_pcutoff() -> float:
     """The likelihood a marker of Label frame with fdlc needs to be placed (0 to 1)."""
     value = QSettings().value(FDLC_PCUTOFF_KEY, DEFAULT_FDLC_PCUTOFF, type=float)

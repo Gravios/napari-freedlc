@@ -83,6 +83,21 @@ def fdlc_pcutoff(monkeypatch):
     return value
 
 
+@pytest.fixture(autouse=True)
+def side_panels_collapsed(monkeypatch):
+    """Side panels shown at start and the choice kept in memory, so tests never write the user's QSettings.
+
+    A test that wants the panels to start collapsed sets ``side_panels_collapsed["value"] = True``
+    before Keypoint controls open.
+    """
+    from napari_deeplabcut.ui import side_panels
+
+    value = {"value": False}
+    monkeypatch.setattr(side_panels, "get_side_panels_collapsed", lambda: value["value"])
+    monkeypatch.setattr(side_panels, "set_side_panels_collapsed", lambda v: value.update(value=bool(v)))
+    return value
+
+
 class MemoryInputStore:
     """Input preferences kept in memory, so tests never read or write the user's QSettings."""
 
