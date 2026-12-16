@@ -153,3 +153,16 @@ def keep_keys_on_canvas(viewer) -> None:
 
     app.focusChanged.connect(on_focus_changed)
     window.destroyed.connect(stop)
+
+
+def dock_title_bar_layout(dock):
+    """The row of a napari panel's title bar (its close, hide and float buttons and name), or None.
+
+    napari gives its docked panels a custom title bar laid out in a box; another title bar,
+    or a vertical one, gives None.
+    """
+    from qtpy.QtWidgets import QHBoxLayout
+
+    title = dock.titleBarWidget() if dock is not None else None
+    layout = title.layout() if title is not None else None
+    return layout if isinstance(layout, QHBoxLayout) else None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from napari.utils.key_bindings import coerce_keybinding
+from qtpy.QtWidgets import QApplication
 
 from napari_deeplabcut.ui.side_panels import LEFT, RIGHT, side_panels_of
 
@@ -20,14 +21,16 @@ def test_each_side_collapses_and_comes_back_as_it_was(viewer, keypoint_controls,
     panels.toggle(LEFT)
     assert _shown(panels, LEFT) == [] and panels.collapsed(LEFT) and panels.actions[LEFT].isChecked()
     assert keypoint_controls_dock in _shown(panels, RIGHT)  # the other side stays
-    assert panels.buttons[LEFT].text() == "▶ Layers"
+    QApplication.processEvents()
+    assert panels.collapse_button(LEFT) is None  # its title bar is hidden with it
 
     panels.toggle(LEFT)
     assert _shown(panels, LEFT) == left_before and not panels.actions[LEFT].isChecked()
 
     panels.actions[RIGHT].trigger()  # View > Hide right panels
     assert keypoint_controls_dock.isHidden()
-    panels.buttons[RIGHT].click()  # the status-bar button brings it back
+    strip = panels.strips[RIGHT]
+    strip.actions()[0].trigger()  # the strip's top button brings it back
     assert not keypoint_controls_dock.isHidden()
 
 
@@ -102,3 +105,35 @@ def test_the_panels_start_collapsed_unless_left_shown(make_napari_viewer_proxy, 
     assert not side_panels_collapsed["value"] and not _dock.isHidden()
     panels.toggle(RIGHT)  # one collapsed: the next start collapses
     assert side_panels_collapsed["value"]
+
+
+def test_each_sides_top_panel_has_a_collapse_button_at_its_outer_corner(
+    viewer, keypoint_controls, keypoint_controls_dock, qtbot
+):
+    from napari_deeplabcut.napari_compat.window import dock_title_bar_layout
+
+    panels = side_panels_of(viewer)
+    qtbot.waitUntil(lambda: None not in (panels.collapse_button(LEFT), panels.collapse_button(RIGHT)), timeout=2_000)
+    right = panels.collapse_button(RIGHT)
+    title = dock_title_bar_layout(keypoint_controls_dock)
+    assert title.indexOf(right) == title.count() - 1  # top right: after the panel's name
+    left = panels.collapse_button(LEFT)
+    left_title = left.parentWidget().layout()
+    assert left_title.indexOf(left) == 0  # top left: before napari's buttons
+    assert "Ctrl+B" in right.toolTip()
+
+    right.click()
+    assert keypoint_controls_dock.isHidden() and panels.collapsed(RIGHT)
+    qtbot.waitUntil(lambda: panels.collapse_button(RIGHT) is None, timeout=2_000)
+    panels.set_collapsed(RIGHT, False)  # back, with its button
+    qtbot.waitUntil(lambda: panels.collapse_button(RIGHT) is not None, timeout=2_000)
+
+
+def test_the_collapse_button_follows_the_top_panel(viewer, keypoint_controls, keypoint_controls_dock, qtbot):
+    panels = side_panels_of(viewer)
+    qtbot.waitUntil(lambda: panels.collapse_button(RIGHT) is not None, timeout=2_000)
+    keypoint_controls_dock.setFloating(True)  # napari gives it a new title bar; the side has no panel left
+    qtbot.waitUntil(lambda: panels.collapse_button(RIGHT) is None, timeout=2_000)
+    keypoint_controls_dock.setFloating(False)
+    qtbot.waitUntil(lambda: panels.collapse_button(RIGHT) is not None, timeout=2_000)
+    assert panels.collapse_button(RIGHT).window() is keypoint_controls_dock.window()

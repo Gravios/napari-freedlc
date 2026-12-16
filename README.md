@@ -262,9 +262,10 @@ A strip button does what the panel's button does and is enabled, shown and check
 is (Stop shows only while FreeDLC runs, the fdlc buttons only for a workspace video);
 hover over it for what it does. The strip's top button brings the side back.
 
-**◀ Layers** and **Controls ▶**, at the right end of the status bar, collapse a side and
-bring it back; so do **View > Hide left panels** and **Hide right panels**. `Ctrl+B`
-collapses both sides, or brings back what it collapsed. A side comes back as it was:
+Each side's top panel has a collapse button in its title bar, at the outer corner: top
+left on the left side, top right on the right. **View > Hide left panels** and **Hide
+right panels** do the same, and `Ctrl+B` collapses both sides, or brings back what it
+collapsed. A side comes back as it was:
 panels closed before stay closed, and floating panels are left alone.
 
 The panels start collapsed. If you leave both sides shown, the next start shows them;

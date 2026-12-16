@@ -9,10 +9,11 @@ saving, undo and redo, trails and the skeleton. A strip button does what the pan
 button does, and is enabled, shown and checked as that button is. The top button of a
 strip brings the side back.
 
-Collapsing: the two buttons at the right end of the status bar, **View > Hide left
-panels** / **Hide right panels**, and ``Ctrl+B`` (rebindable), which collapses both
-sides or brings back what it collapsed. A side comes back as it was: panels closed
-before stay closed. Floating panels are left alone.
+Collapsing: a button in the title bar of each side's top panel (at its outer corner: top
+left on the left, top right on the right), **View > Hide left panels** / **Hide right
+panels**, and ``Ctrl+B`` (rebindable), which collapses both sides or brings back what it
+collapsed. A side comes back as it was: panels closed before stay closed. Floating panels
+are left alone.
 
 The panels start collapsed: when Keypoint controls open, both sides collapse, unless
 both were left shown last time (``config/settings.py`` keeps that).
@@ -33,7 +34,7 @@ from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.config.settings import get_side_panels_collapsed, set_side_panels_collapsed
 from napari_deeplabcut.core.edit_history import step_history, viewer_history
 from napari_deeplabcut.events import ActiveLayerChanged, LayerInserted, LayerRemoved, ThemeChanged, event_bus, unwrap
-from napari_deeplabcut.napari_compat.window import main_window
+from napari_deeplabcut.napari_compat.window import dock_title_bar_layout, main_window
 from napari_deeplabcut.ui.errors import reports_errors
 from napari_deeplabcut.ui.icons import strip_icon
 from napari_deeplabcut.utils.qt_timers import later
@@ -46,9 +47,11 @@ LEFT, RIGHT = "left", "right"
 TOGGLE_COMMAND_ID = "display.toggle_side_panels"
 _AREAS = {LEFT: Qt.DockWidgetArea.LeftDockWidgetArea, RIGHT: Qt.DockWidgetArea.RightDockWidgetArea}
 _BAR_AREAS = {LEFT: Qt.ToolBarArea.LeftToolBarArea, RIGHT: Qt.ToolBarArea.RightToolBarArea}
-# the status-bar buttons: (shown, collapsed); the arrow points where a click moves the panels
-_LABELS = {LEFT: ("◀ Layers", "▶ Layers"), RIGHT: ("Controls ▶", "◀ Controls")}
 _EXPAND_ICON = {LEFT: "expand_right", RIGHT: "expand_left"}
+_COLLAPSE_ICON = {LEFT: "collapse_left", RIGHT: "collapse_right"}
+_COLLAPSE_NAME = "napari_freedlc_collapse_{}"  # the title-bar button's object name, per side
+# a dock moved, added, floated or closed: the collapse button may need another title bar
+_WINDOW_EVENTS = (QEvent.Type.ChildAdded, QEvent.Type.ChildRemoved, QEvent.Type.LayoutRequest)
 _WATCHED = (QEvent.Type.ShowToParent, QEvent.Type.HideToParent, QEvent.Type.EnabledChange, QEvent.Type.ToolTipChange)
 
 _by_viewer: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
@@ -86,18 +89,15 @@ class SidePanels(QObject):
         self._hidden: dict[str, list[weakref.ref]] = {LEFT: [], RIGHT: []}
         self._items: dict[str, list[_Item]] = {LEFT: [], RIGHT: []}
         self._refresh_due = False
-        self.buttons: dict[str, QToolButton] = {}
+        self._placing_due = False
         self.actions: dict[str, QAction] = {}
         self.strips: dict[str, QToolBar] = {}
         window = main_window(viewer)
         if window is not None:
             for side in (LEFT, RIGHT):
                 self.strips[side] = self._make_strip(window, side)
-                button = QToolButton(window)
-                button.setAutoRaise(True)
-                button.clicked.connect(lambda _checked=False, s=side: self.toggle(s))
-                window.statusBar().addPermanentWidget(button)
-                self.buttons[side] = button
+            self._window = weakref.ref(window)
+            window.installEventFilter(self)
             view_menu = getattr(viewer.window, "view_menu", None)
             if view_menu is not None:
                 view_menu.addSeparator()
@@ -116,6 +116,7 @@ class SidePanels(QObject):
             bus.subscribe(event, lambda e: self.refresh_soon(), owner=self)
         bus.subscribe(ThemeChanged, lambda e: self._recolor(), owner=self)
         self._sync()
+        self.place_collapse_buttons_soon()
         if window is not None and get_side_panels_collapsed():
             later(0, self._collapse_at_start, owner=self)  # once napari has docked Keypoint controls
 
@@ -275,9 +276,60 @@ class SidePanels(QObject):
 
     # ------------------------------------------------------------------ keeping in step
     def eventFilter(self, obj, event) -> bool:  # noqa: N802 (Qt's name)
-        if event.type() in _WATCHED:
+        window = getattr(self, "_window", lambda: None)()
+        if obj is window:
+            if event.type() in _WINDOW_EVENTS:
+                self.place_collapse_buttons_soon()
+        elif event.type() in _WATCHED:
             self.refresh_soon()
         return False
+
+    # ------------------------------------------------------------------ the collapse buttons
+    def place_collapse_buttons_soon(self) -> None:
+        if self._placing_due:
+            return
+        self._placing_due = True
+        later(0, self.place_collapse_buttons, owner=self)
+
+    def collapse_button(self, side: str) -> QToolButton | None:
+        """The button collapsing ``side``, in the title bar of its top panel (None while collapsed)."""
+        window = getattr(self, "_window", lambda: None)()
+        if window is None:
+            return None
+        return window.findChild(QToolButton, _COLLAPSE_NAME.format(side))
+
+    def place_collapse_buttons(self) -> None:
+        """Put each side's collapse button into its top panel's title bar, at the outer corner.
+
+        napari makes a panel's title bar anew when it floats or docks, and panels move, so
+        this runs again whenever the window's docks change.
+        """
+        self._placing_due = False
+        color = self._icon_color()
+        for side in (LEFT, RIGHT):
+            shown = [dock for dock in self.docks(side) if not dock.isHidden()]
+            top = min(shown, key=lambda dock: (dock.geometry().top(), dock.geometry().left()), default=None)
+            title = dock_title_bar_layout(top) if top is not None else None
+            button = self.collapse_button(side)
+            if button is not None and (title is None or title.indexOf(button) < 0):
+                button.hide()
+                button.setParent(None)  # its title bar no longer heads the side
+                button.deleteLater()
+                button = None
+            if title is None or button is not None:
+                continue
+            button = QToolButton(title.parentWidget())
+            button.setObjectName(_COLLAPSE_NAME.format(side))
+            button.setAutoRaise(True)
+            button.setIconSize(QSize(14, 14))
+            button.setCursor(Qt.CursorShape.ArrowCursor)
+            button.setIcon(strip_icon(_COLLAPSE_ICON[side], color))
+            button.clicked.connect(lambda _checked=False, s=side: self.set_collapsed(s, True))
+            if side == LEFT:
+                title.insertWidget(0, button)  # top left
+            else:
+                title.addWidget(button)  # top right, after the panel's name
+            self._sync()
 
     def refresh_soon(self) -> None:
         """Bring the strips in step with their panels on the next event-loop turn (once per turn)."""
@@ -308,6 +360,11 @@ class SidePanels(QObject):
 
     def _recolor(self) -> None:
         self.refresh()
+        color = self._icon_color()
+        for side in (LEFT, RIGHT):
+            button = self.collapse_button(side)
+            if button is not None:
+                button.setIcon(strip_icon(_COLLAPSE_ICON[side], color))
 
     def _icon_color(self) -> str:
         from napari.utils.theme import get_system_theme, get_theme
@@ -358,6 +415,7 @@ class SidePanels(QObject):
         if remember:  # the next start collapses unless both sides were left shown
             set_side_panels_collapsed(self.collapsed(LEFT) or self.collapsed(RIGHT))
         self._sync()
+        self.place_collapse_buttons_soon()
 
     def toggle(self, side: str) -> None:
         self.set_collapsed(side, not self.collapsed(side))
@@ -370,13 +428,10 @@ class SidePanels(QObject):
 
     def _sync(self) -> None:
         keys = input_preferences().effective_keys(TOGGLE_COMMAND_ID)
-        for side, button in self.buttons.items():
-            collapsed = self.collapsed(side)
-            shown_text, collapsed_text = _LABELS[side]
-            button.setText(collapsed_text if collapsed else shown_text)
-            button.setToolTip(
-                f"{'Show' if collapsed else 'Collapse'} the {side} panels"
-                + (f" ({' or '.join(keys)}: both sides)" if keys else "")
-            )
+        both = f" ({' or '.join(keys)}: both sides)" if keys else ""
+        for side in (LEFT, RIGHT):
+            button = self.collapse_button(side)
+            if button is not None:
+                button.setToolTip(f"Collapse the {side} panels to a strip of their buttons{both}")
         for side, action in self.actions.items():
             action.setChecked(self.collapsed(side))
