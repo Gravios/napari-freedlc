@@ -228,7 +228,11 @@ class LabelProgress:
     missing_points_by_individual: dict[str, int]
 
 
-def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
+#: a marker's diameter in pixels when the project sets none
+DEFAULT_MARKER_SIZE = 12
+
+
+def get_uniform_point_size(layer: Points, *, default: int = DEFAULT_MARKER_SIZE) -> int:
     """The layer's marker size: the median size of points whose bodypart has no size of its own.
 
     Bodyparts sized individually (``bodypart_sizes`` in the metadata) are left out, so a
@@ -246,8 +250,8 @@ def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
                 arr = arr[~np.isin(labels.astype(str), [str(k) for k in own])]
             if arr.size == 0:
                 return int(round(style.dotsize)) if style.dotsize is not None else default
-        if arr.size == 0:
-            return default
+        if arr.size == 0:  # no markers yet: the size new ones take
+            return int(round(style.dotsize)) if style.dotsize is not None else default
         return int(round(float(np.nanmedian(arr))))
     except (TypeError, ValueError):
         try:
@@ -464,19 +468,55 @@ def apply_bodypart_sizes(layer: Points, indices=None) -> bool:
 
 
 _sizes_kept: weakref.WeakSet = weakref.WeakSet()
+
+
+def apply_dotsize(layer: Points, indices) -> bool:
+    """Size the points at ``indices`` (every point without) the layer's ``dotsize``; False without one."""
+    dotsize = marker_style(layer).dotsize
+    current = np.array(layer.size, dtype=float, ndmin=1)
+    if dotsize is None or len(current) == 0:
+        return False
+    if indices is None:  # every marker, but those sized 0 stay hidden
+        rows = [i for i in range(len(current)) if current[i] > 0]
+    else:
+        rows = [int(i) % len(current) for i in indices]
+    if all(current[i] == float(dotsize) for i in rows):
+        return True
+    for i in rows:
+        current[i] = float(dotsize)
+    layer.size = current
+    return True
+
+
 _styles_shared: weakref.WeakSet = weakref.WeakSet()
 
 
 def keep_bodypart_sizes(layer: Points) -> None:
-    """Give points added later their bodypart's configured size (napari adds at ``current_size``)."""
+    """Give points added later their bodypart's configured size, else the layer's ``dotsize``.
+
+    napari adds a point at its ``current_size``, which is not the layer's marker size:
+    selecting a marker sets it to that marker's size, and changing every marker's size
+    (the Point size slider) leaves it as it was.
+    """
     if layer in _sizes_kept:
         return
     _sizes_kept.add(layer)
 
+    seen = {"n": len(layer.data)}
+
     def _on_data(event, _layer=layer):
-        if str(getattr(event, "action", "")) != "added":
+        action = str(getattr(event, "action", ""))
+        grew = len(_layer.data) > seen["n"]
+        if action in ("added", "changed", "removed"):
+            seen["n"] = len(_layer.data)
+        if action == "added":
+            indices = getattr(event, "data_indices", None)
+        elif action == "changed" and grew:
+            indices = None  # the keypoint store adds by setting the whole data: which rows are new is not said
+        else:
             return
-        apply_bodypart_sizes(_layer, getattr(event, "data_indices", None))
+        if not apply_bodypart_sizes(_layer, indices):
+            apply_dotsize(_layer, indices)
 
     layer.events.data.connect(_on_data)
 
@@ -499,6 +539,7 @@ def share_current_style(layer: Points) -> None:
 
     def _on_size(event=None, _layer=layer):
         if _chosen(_layer):
+            set_marker_style(_layer, dotsize=float(_layer.current_size))  # markers added later too
             _layer.size = (np.asarray(_layer.size) > 0) * float(_layer.current_size)
 
     def _on_symbol(event=None, _layer=layer):

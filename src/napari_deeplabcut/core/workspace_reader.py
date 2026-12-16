@@ -199,8 +199,8 @@ def _layer_properties(annotation, config, labels, ids, likelihood, paths, *, mac
     source = annotation.proposals if machine else annotation.labels
     props["name"] = f"{annotation.video_id} {'proposals' if machine else 'labels'}"
     props["metadata"].update(root=str(source.parent), name=props["name"], config_colormap=colormap)
-    if dotsize is not None:
-        props["metadata"]["dotsize"] = float(dotsize)
+    # the size new markers take (core.layers.keep_bodypart_sizes), the project's or the default
+    props["metadata"]["dotsize"] = float(dotsize) if dotsize is not None else float(DEFAULT_DOTSIZE)
     if bodypart_sizes:
         default = float(dotsize) if dotsize is not None else float(props["size"])
         props["size"] = np.array([float(bodypart_sizes.get(b, default)) for b in labels])

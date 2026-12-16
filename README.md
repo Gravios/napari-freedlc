@@ -123,7 +123,9 @@ The status bar says what a click acts on: on the right, the active layer, the ke
 next `Alt` + click places (in its colour) and the frame on screen (`clip labels · next: ●
 snout · frame 3/20 img0015.png`); in the middle, the mouse scheme's chords as they are
 bound now. Markers are drawn as filled discs, 12 pixels across unless the project sets a
-size (`[display] dotsize` in `project.toml`, or **Point size** below).
+size (`[display] dotsize` in `project.toml`, or **Point size** below). A marker you add
+takes that size, whichever marker was selected before; changing **Point size** (or the
+point size in napari's layer controls) resizes every marker and the ones added after.
 
 > [!NOTE]
 > Some Linux desktops (Xfce, Cinnamon, MATE) move windows on `Alt` + drag and keep
