@@ -1,39 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
-
-from napari_deeplabcut.core.discovery import discover_annotations
+from napari_deeplabcut.core.discovery import infer_annotation_kind_for_file
 from napari_deeplabcut.core.models import AnnotationKind
 
 
-def _touch(p: Path) -> Path:
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("x", encoding="utf-8")
-    return p
-
-
-def test_discover_annotation_artifacts_groups_h5_and_csv(tmp_path: Path):
-    # Two GT + one machine, with mixed presence of CSV companions.
-    _touch(tmp_path / "CollectedData_John.h5")
-    _touch(tmp_path / "CollectedData_John.csv")
-    _touch(tmp_path / "CollectedData_Jane.h5")  # no csv
-    _touch(tmp_path / "machinelabels-iter0.h5")
-    _touch(tmp_path / "machinelabels-iter0.csv")
-
-    arts = discover_annotations(tmp_path)
-    assert len(arts) == 3
-
-    # Deterministic ordering by filename
-    assert [a.stem for a in arts] == ["CollectedData_Jane", "CollectedData_John", "machinelabels-iter0"]
-
-    # Kind inference
-    assert arts[0].kind == AnnotationKind.GT
-    assert arts[1].kind == AnnotationKind.GT
-    assert arts[2].kind == AnnotationKind.MACHINE
-
-    # Pairing behavior
-    by_stem = {a.stem: a for a in arts}
-    assert by_stem["CollectedData_John"].h5_path.name.endswith(".h5")
-    assert by_stem["CollectedData_John"].csv_path.name.endswith(".csv")
-    assert by_stem["CollectedData_Jane"].csv_path is None
-    assert by_stem["machinelabels-iter0"].csv_path is not None
+def test_annotation_kind_follows_deeplabcuts_file_names():
+    assert infer_annotation_kind_for_file("labeled-data/a/CollectedData_John.h5") == AnnotationKind.GT
+    assert infer_annotation_kind_for_file("machinelabels-iter0.csv") == AnnotationKind.MACHINE
+    assert infer_annotation_kind_for_file("sources/annotations/clip/labels.parquet") is None

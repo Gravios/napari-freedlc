@@ -33,7 +33,7 @@ from napari_deeplabcut.core.workspace_annotations import (
     SINGLE_INDIVIDUAL,
     WorkspaceAnnotation,
     keypoint_slots,
-    read_labels_space,
+    read_labels,
     read_long,
 )
 from napari_deeplabcut.core.workspace_config import workspace_config_as_dict
@@ -49,17 +49,6 @@ def workspace_project_context(annotation: WorkspaceAnnotation) -> DLCProjectCont
         project_root=annotation.root,
         config_path=annotation.manifest,
         dataset_folder=annotation.frames_dir,
-    )
-
-
-def _empty_long():
-    import pandas as pd
-
-    return pd.DataFrame(
-        {
-            c: pd.Series(dtype=t)
-            for c, t in (("image", str), ("individual", str), ("bodypart", str), ("x", float), ("y", float))
-        }
     )
 
 
@@ -104,10 +93,7 @@ def read_workspace_annotation(annotation: WorkspaceAnnotation) -> list:
             ", ".join(missing[:8]) + (" ..." if len(missing) > 8 else ""),
         )
     config = workspace_config_as_dict(annotation.manifest)
-    if annotation.labels.is_file():
-        labels = read_long(annotation.labels, space=read_labels_space(annotation))
-    else:
-        labels = _empty_long()
+    labels = read_labels(annotation)  # its save baseline takes this table, not a second read
     proposals = read_proposals_layer(annotation, config=config)
     return [
         *images,

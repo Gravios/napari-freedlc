@@ -55,3 +55,33 @@ def test_two_viewers_keep_their_own_baseline_and_keep_each_others_saves(tmp_path
     assert base_b.pop_notes()  # B was told it kept A's change
     viewer_a.layers.clear()
     viewer_b.layers.clear()
+
+
+def test_opening_a_video_reads_labels_parquet_once(tmp_path, qtbot, monkeypatch):
+    """The labels layer's save baseline takes the table the reader read, not a second read."""
+    import pandas as pd
+
+    annotation = find_workspace_annotation(make_workspace(tmp_path, labels=labels_long(FRAMES[:2])))
+    reads = []
+    real = pd.read_parquet
+    monkeypatch.setattr(pd, "read_parquet", lambda path, *a, **k: reads.append(path) or real(path, *a, **k))
+
+    viewer, _ = _open(annotation)
+
+    assert [p for p in reads if str(p).endswith(LABELS_FILE)] == [annotation.labels]
+    base = save_baseline(viewer, annotation)
+    assert len(base.base) == len(read_long(annotation.labels))
+
+
+def test_a_labels_file_changed_after_reading_is_read_again_for_the_baseline(tmp_path, qtbot):
+    """The table kept for the baseline is used only while labels.parquet is unchanged."""
+    import os
+
+    from napari_deeplabcut.core.workspace_annotations import SaveBaseline, read_labels
+
+    annotation = find_workspace_annotation(make_workspace(tmp_path, labels=labels_long(FRAMES[:2])))
+    read_labels(annotation)
+    labels_long(FRAMES[:3]).to_parquet(annotation.labels)
+    os.utime(annotation.labels, ns=(1, 1))  # a different signature even on a coarse clock
+
+    assert len(SaveBaseline.read(annotation).base) == len(labels_long(FRAMES[:3]))

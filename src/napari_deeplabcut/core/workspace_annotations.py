@@ -59,6 +59,7 @@ __all__ = [
     "is_workspace_table",
     "read_labels_space",
     "keypoint_slots",
+    "read_labels",
     "read_long",
     "labeled_images",
     "write_labels",
@@ -244,6 +245,48 @@ def read_long(path: Path, *, space: LabelsSpace | None = None):
     return long
 
 
+# A labels table the reader just read, kept for the save baseline its layer's session takes
+# next (SaveBaseline.read), so opening a video reads labels.parquet once. Keyed by the
+# file, and only used while the file is unchanged; taken once, and only a few are kept.
+_JUST_READ: dict[Path, tuple[tuple[int, int], Any]] = {}
+_JUST_READ_MAX = 8
+
+
+def _signature(path: Path) -> tuple[int, int]:
+    stat = path.stat()
+    return stat.st_mtime_ns, stat.st_size
+
+
+def read_labels(ann: WorkspaceAnnotation):
+    """``ann``'s labels.parquet in original pixels (empty when it has none), for a layer to show.
+
+    The table is kept for the save baseline of the layer made from it (:meth:`SaveBaseline.read`).
+    """
+    import pandas as pd
+
+    if not ann.labels.is_file():
+        return pd.DataFrame({c: pd.Series(dtype=float if c in ("x", "y") else str) for c in _LONG_COLUMNS})
+    signature = _signature(ann.labels)
+    long = read_long(ann.labels, space=read_labels_space(ann))
+    _JUST_READ.pop(ann.labels, None)
+    _JUST_READ[ann.labels] = (signature, long[_LONG_COLUMNS].copy())
+    while len(_JUST_READ) > _JUST_READ_MAX:
+        _JUST_READ.pop(next(iter(_JUST_READ)))
+    return long
+
+
+def _take_just_read(path: Path):
+    """The table :func:`read_labels` kept for ``path``, if the file has not changed since (else None)."""
+    kept = _JUST_READ.pop(path, None)
+    if kept is None:
+        return None
+    signature, long = kept
+    try:
+        return long if _signature(path) == signature else None
+    except OSError:
+        return None
+
+
 def labeled_images(long) -> set[str]:
     """Images that hold at least one placed marker."""
     return set(long.loc[long["x"].notna() & long["y"].notna(), "image"])
@@ -305,7 +348,9 @@ class SaveBaseline:
     @classmethod
     def read(cls, ann: WorkspaceAnnotation) -> SaveBaseline:
         """The baseline of a labels layer just read from ``ann``'s labels.parquet."""
-        long = read_long(ann.labels, space=read_labels_space(ann)) if ann.labels.is_file() else None
+        long = _take_just_read(ann.labels)
+        if long is None and ann.labels.is_file():
+            long = read_long(ann.labels, space=read_labels_space(ann))
         if long is None:
             import pandas as pd
 

@@ -56,7 +56,6 @@ dev = [
   "pytest",
   "pytest-cov",
   "pytest-qt",
-  "tables",  # the tests still write DeepLabCut h5 fixtures
   "tox",
 ]
 tracking = [

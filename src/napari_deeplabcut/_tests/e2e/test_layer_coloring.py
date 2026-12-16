@@ -7,7 +7,7 @@ from napari.layers import Points
 from napari_deeplabcut.core.models import KeypointSchema
 from napari_deeplabcut.widget_factory import get_existing_keypoint_controls
 
-from .utils import _cycles_from_policy, _make_minimal_dlc_project, _scheme_from_policy
+from .utils import _cycles_from_policy, _scheme_from_policy, _write_minimal_config
 
 
 @pytest.mark.usefixtures("qtbot")
@@ -17,7 +17,7 @@ def test_config_placeholder_points_layer_colors_after_first_keypoint_added(viewe
     When the user begins adding keypoints, the layer must switch into categorical
     coloring (cycle mode) and colors must follow the derived bodypart policy.
     """
-    project, config_path, labeled_folder, h5_path = _make_minimal_dlc_project(tmp_path)
+    config_path = _write_minimal_config(tmp_path)
 
     from napari_deeplabcut.core import keypoints
 
@@ -166,7 +166,7 @@ def test_color_scheme_resolver_single_animal_active_then_config_bodyparts(
     - resolver in ACTIVE mode should show only the visible/current keypoint(s)
     - resolver in CONFIG mode should show all bodyparts from config/header policy
     """
-    project, config_path, labeled_folder, _h5_path = _make_minimal_dlc_project(tmp_path)
+    config_path = _write_minimal_config(tmp_path)
 
     from napari_deeplabcut.core import keypoints
 
@@ -300,7 +300,7 @@ def test_color_scheme_panel_update_scheme_pushes_resolver_to_display_without_for
     This keeps a tiny amount of panel coverage without depending on dock/widget
     visibility or QTimer-driven lifecycle churn.
     """
-    project, config_path, labeled_folder, _h5_path = _make_minimal_dlc_project(tmp_path)
+    config_path = _write_minimal_config(tmp_path)
 
     from napari_deeplabcut.core import keypoints
 

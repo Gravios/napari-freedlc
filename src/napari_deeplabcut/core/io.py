@@ -3,20 +3,13 @@ Core IO utilities.
 
 Includes:
 - Config file reading/writing
-- HDF reading with provenance attachment
 - Lazy image reading with Dask support
 - Video reading with OpenCV and dask-backed block loader
 - Superkeypoints diagram and JSON loading
 
-NOTE: write_hdf could use some refactoring to split responsibilities more cleanly
-A potentially interesting direction could be to move toward a more schema-centric
-architecture, where objects own and guarantee their own validity, and writing
-is just a translation of already-valid objects to disk. This would also make
-validation more consistent across reads and writes.
-Config I/O is an especially good candidate for this, the logic is a bit spread right now
-(here, config_sync.py, and the sidecar JSON)
-
-Also consider breaking this down into video/csv/config modules.
+Config I/O is spread over this module and config_sync.py; a schema-centric design,
+where objects guarantee their own validity and writing only translates them to disk,
+would gather it.
 """
 # src/napari_deeplabcut/core/io.py
 
@@ -168,13 +161,6 @@ def write_config(config_path: str | Path, params: dict[str, Any]) -> None:
     if Path(config_path).suffix.lower() not in {".yaml", ".yml"}:
         raise ValueError(f"refusing to write a DLC config to {config_path}: only config.yaml files are written")
     write_whole(config_path, lambda partial: partial.write_text(yaml.safe_dump(params), encoding="utf-8"))
-
-
-# =============================================================================
-# KEYPOINTS / ANNOTATIONS (HDF5)
-# =============================================================================
-# NOTE: This reader returns a napari Points layer (data + metadata + "points")
-# and attaches provenance via attach_source_and_io_to_layer_kwargs.
 
 
 # =============================================================================
