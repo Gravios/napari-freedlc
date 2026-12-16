@@ -21,12 +21,14 @@ from napari_deeplabcut.ui.edit_menu import install_edit_menu
 from napari_deeplabcut.ui.errors import reports_errors
 from napari_deeplabcut.ui.frame_reload import ACTION_TEXT as RELOAD_ACTION_TEXT
 from napari_deeplabcut.ui.input_prefs_dialog import InputPreferencesDialog
+from napari_deeplabcut.ui.video_picker import SWITCH_TEXT
 from napari_deeplabcut.utils.debug import get_debug_recorder
 
 logger = logging.getLogger(__name__)
 
 #: the object name of File > Reload video frames, so it is added once per window
 RELOAD_ACTION_NAME = "napari_freedlc_reload_frames"
+SWITCH_ACTION_NAME = "napari_freedlc_switch_video"
 
 
 class HelpActions:
@@ -77,8 +79,10 @@ class HelpActions:
             logger.debug("Failed to open debug window", exc_info=True)
             self.viewer.status = "Could not open debug window"
 
-    def install_menus(self, *, reload_frames: Callable[[], bool]) -> None:
-        """Add the plugin's entries to napari's menus (File > Reload video frames once per window)."""
+    def install_menus(
+        self, *, reload_frames: Callable[[], bool], switch_video: Callable[[], None] | None = None
+    ) -> None:
+        """Add the plugin's entries to napari's menus (File > Switch video…, Reload video frames: once per window)."""
         install_edit_menu(self.viewer)  # Undo / Redo after File
         file_menu = self.viewer.window.file_menu
         if not any(action.objectName() == RELOAD_ACTION_NAME for action in file_menu.actions()):
@@ -87,6 +91,12 @@ class HelpActions:
             reload_action.setToolTip("Open the active workspace video again, with the frames extracted since")
             reload_action.triggered.connect(reports_errors(RELOAD_ACTION_TEXT, parent=self._parent)(reload_frames))
             file_menu.addSeparator()
+            if switch_video is not None:
+                switch_action = QAction(SWITCH_TEXT, file_menu)
+                switch_action.setObjectName(SWITCH_ACTION_NAME)
+                switch_action.setToolTip("Close the active workspace video and open another of its project's videos")
+                switch_action.triggered.connect(reports_errors(SWITCH_TEXT, parent=self._parent)(switch_video))
+                file_menu.addAction(switch_action)
             file_menu.addAction(reload_action)
 
         help_menu = self.viewer.window.help_menu

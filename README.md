@@ -86,6 +86,12 @@ convert the project with `fdlc migrate`.
 Keypoint controls open by themselves when a workspace video is opened, or from
 **Plugins → napari-freedlc → Keypoint controls**.
 
+**Switch video…** (in Keypoint controls, and in the File menu) moves on to another video
+of the same project: it lists the project's videos, starting on the one after the open
+video, and the one you pick replaces the open one, so a window holds one video and a
+save cannot land in another video's labels. With edits not saved, it asks whether to
+save them, discard them or stay; if the save is cancelled, the video stays open.
+
 ---
 
 ## Labeling
@@ -227,6 +233,7 @@ Beside the labeling buttons, the dock widget holds:
 - **Show color scheme**: the colours in use, by bodypart or individual;
 - **Show skeleton**: join the markers on the frame shown by the project's skeleton, so
   swapped markers show as crossed lines;
+- **Switch video…**: close the video and open another of the project's (see *Opening*);
 - **View shortcuts** and **Customize shortcuts…**.
 
 A marker's colour and size can be set per bodypart: `bodypart_colors` and

@@ -28,6 +28,11 @@ pick the same way (`ui/video_picker.py`). Without a video picked, `project.toml`
 only the keypoint schema: a layer with no video behind it, view only, that is refused
 on save.
 
+**Switch video…** (Keypoint controls, File menu) replaces the open video with another of
+its project's: unsaved edits are saved, discarded or kept (the switch is then
+cancelled), the video's layers close, which removes its `.napari.lock`, and the picked
+video opens and takes its own lock.
+
 Both keypoint layers have a row for every frame from the start, so their frames line
 up with the image layer's even where a frame has no marker yet. A labels file naming
 a frame whose image is gone is reported (status bar and log) instead of failing.

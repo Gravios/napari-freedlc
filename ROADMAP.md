@@ -17,7 +17,9 @@ evaluation time.
 
 Opening `project.toml` gives the keypoint schema and, with Keypoint controls open,
 lists the project's videos and opens the one picked (`ui/video_picker.py`); a schema
-layer on its own is view only, and the layer status panel says so.
+layer on its own is view only, and the layer status panel says so. **Switch video…**
+replaces the open video with another of its project's (saving or discarding its edits
+first), so a window holds one video (ndlc-0031).
 
 Labels are kept only in workspace videos: DeepLabCut's h5 files, `labeled-data`
 folders, machine-label refinement and the crop panel were removed (ndlc-0014), and a
@@ -59,9 +61,5 @@ Possible next steps:
 Possible next steps:
 
 - **Over a forwarded display**: napari's OpenGL canvas over SSH X forwarding (through a
-  jump host, say) can lag badly. A hint when the
-  display is forwarded, pointing to a remote desktop or VirtualGL, would save the
-  search.
-- **Switching videos in one window**: opening another workspace video today adds its
-  layers beside the open ones; a switch that saves, closes the current video's layers
-  and opens the next would keep one video per window.
+  jump host, say) can lag badly. A hint when the display is forwarded, pointing to a
+  remote desktop or VirtualGL, would save the search.

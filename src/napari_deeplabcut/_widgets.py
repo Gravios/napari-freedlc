@@ -113,7 +113,15 @@ class KeypointControls(ViewerSingletonWidget):
         self.config_merge_dialog = ConfigMergeDialog(parent=self)  # asks how to apply an opened config
         self.layer_manager.set_placeholder_config_decision_provider(self.config_merge_dialog)
         self.bus = event_bus(self.viewer)
-        self.video_picker = VideoPicker(self.viewer, bus=self.bus, parent=self)  # project.toml: pick a video
+        # project.toml: pick a video; Switch video…: one video per window
+        self.video_picker = VideoPicker(
+            self.viewer,
+            bus=self.bus,
+            parent=self,
+            has_unsaved_edits=lambda: self._has_unsaved_edits(),
+            save_labels=self._save_selected_for_switch,
+            mark_saved=lambda: setattr(self, "_is_saved", True),
+        )
         self._debug_recorder = install_debug_recorder()  # for Help > Generate napari-dlc log
         status_bar = main_window(self.viewer).statusBar()
         self.last_saved_label = QLabel("")
@@ -159,6 +167,7 @@ class KeypointControls(ViewerSingletonWidget):
         self._layout.addWidget(self.superkeypoints.button)
         # a FreeDLC workspace video: label the frame on screen with the project's model
         self.fdlc_panel = FdlcPanel(self.viewer, parent=self)
+        self._layout.addWidget(self.video_picker.button)
         self._layout.addWidget(self.fdlc_panel)
 
         grid = QGridLayout()
@@ -258,7 +267,7 @@ class KeypointControls(ViewerSingletonWidget):
             elif "save all layers" in action_name:
                 self.viewer.window.file_menu.removeAction(action)
 
-        self.help.install_menus(reload_frames=self._reload_video_frames)
+        self.help.install_menus(reload_frames=self._reload_video_frames, switch_video=self.video_picker.switch)
 
         # Hide some unused viewer buttons
         # NOTE (future) do we truly want to disable these ? Tracking util may need to create new points layers
@@ -607,6 +616,11 @@ class KeypointControls(ViewerSingletonWidget):
         """Edits made since the last save (``_is_saved`` alone is False from the start, before any edit)."""
         history = viewer_history(self.viewer)
         return not self._is_saved and history is not None and history.can_undo
+
+    def _save_selected_for_switch(self) -> bool:
+        """Save the selected layer before a video switch; True when it was saved."""
+        self._save_layers_dialog(selected=True)
+        return self._is_saved
 
     def _reload_video_frames(self) -> bool:
         return reload_video_frames(self.viewer, has_unsaved_edits=self._has_unsaved_edits, parent=self)
