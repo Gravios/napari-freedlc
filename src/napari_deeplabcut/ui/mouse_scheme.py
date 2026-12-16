@@ -53,7 +53,7 @@ import numpy as np
 from napari.layers import Points
 from napari.layers.base import ActionType
 
-from napari_deeplabcut.config.chords import button_chord, wheel_chord
+from napari_deeplabcut.config.chords import button_chord, display_chord, wheel_chord
 from napari_deeplabcut.config.input_prefs import input_preferences
 from napari_deeplabcut.core.edit_history import history_of
 from napari_deeplabcut.core.keypoints import Keypoint
@@ -95,6 +95,29 @@ def _keep_scheme(layer: Points) -> None:
     layer.mouse_pan = False
     layer.mouse_zoom = True  # a pinch zooms; the wheel turns the scheme takes are marked handled
     layer.cursor = _CURSOR
+    layer.help = scheme_help()  # napari's own (mode keys) does not apply here
+
+
+# what the status bar's help names, in this order: command id -> what it does, in a word or two
+_HELP = (
+    ("mouse.add", "add"),
+    ("mouse.move", "move"),
+    ("mouse.delete", "delete"),
+    ("wheel.keypoint", "next keypoint"),
+    ("wheel.zoom", "zoom"),
+    ("mouse.pan", "pan"),
+)
+
+
+def scheme_help() -> str:
+    """The keypoint layers' help in napari's status bar: the scheme's chords as they are bound now."""
+    prefs = input_preferences()
+    parts = []
+    for command_id, does in _HELP:
+        keys = prefs.effective_keys(command_id)
+        if keys:
+            parts.append(f"{display_chord(keys[0])}: {does}")
+    return ", ".join(parts)
 
 
 def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
@@ -115,7 +138,21 @@ def install_mouse_scheme(layer: Points, *, viewer, store=None) -> None:
     yield_viewer_wheel(viewer, _scheme_takes_wheel)
     highlight_hovered_points(layer, lambda: _in_scheme(layer))
     event_bus(viewer).subscribe_layer(layer, ("mode",), lambda event: _keep_scheme(event.layer), owner=layer)
+    # napari rewrites a layer's help (its mode keys) after every mode change, and shows the
+    # active layer's in the status bar: put the scheme's back each time
+    layer_ref = weakref.ref(layer)
+    layer.events.help.connect(lambda event: _keep_help(layer_ref(), viewer_ref()))
     _keep_scheme(layer)
+
+
+def _keep_help(layer, viewer) -> None:
+    if layer is None:
+        return
+    text = scheme_help()
+    if layer.help != text:
+        layer.help = text  # its event comes back here and stops: the text is the same
+    if viewer is not None and unwrap(viewer.layers.selection.active) is layer:
+        viewer.help = text
 
 
 # ---------------------------------------------------------------------------- wheel

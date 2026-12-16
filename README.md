@@ -119,6 +119,12 @@ the scheme has no command for. On macOS either `Ctrl` or `Cmd` pans, and `Alt` i
 `Option`. napari's mode keys (`2`/`3`/`4`/`5`) do nothing on keypoint layers, and their
 layer controls show no mode buttons.
 
+The status bar says what a click acts on: on the right, the active layer, the keypoint the
+next `Alt` + click places (in its colour) and the frame on screen (`clip labels · next: ●
+snout · frame 3/20 img0015.png`); in the middle, the mouse scheme's chords as they are
+bound now. Markers are drawn as filled discs, 12 pixels across unless the project sets a
+size (`[display] dotsize` in `project.toml`, or **Point size** below).
+
 > [!NOTE]
 > Some Linux desktops (Xfce, Cinnamon, MATE) move windows on `Alt` + drag and keep
 > `Alt` + clicks from reaching napari. If `Alt` + click adds nothing, rebind

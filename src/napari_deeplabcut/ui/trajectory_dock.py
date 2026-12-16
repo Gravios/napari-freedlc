@@ -1,7 +1,8 @@
 """The trajectory plot's dock: the plot, its "Show trajectories" checkbox and its selection sync.
 
 The plot (ui/plots/trajectory.py) is docked on the right once, hidden, as soon as napari's
-window exists; the checkbox shows it. While shown, it follows the selection of the active
+window exists; the checkbox shows it. Hidden means its panel too, title bar and all, not
+only the plot inside it. While shown, it follows the selection of the active
 keypoint layer: no points selected shows every trajectory, a selection only theirs.
 """
 
@@ -26,6 +27,7 @@ class TrajectoryDock:
     def __init__(self, viewer, *, layer_manager, get_color_mode: Callable[[], str], parent: QWidget) -> None:
         self.viewer = viewer
         self.docked = False
+        self.dock = None  # napari's panel holding the plot, once docked
         self.canvas: TrajectoryMatplotlibCanvas | None = TrajectoryMatplotlibCanvas(
             viewer, layer_manager=layer_manager, get_color_mode=get_color_mode
         )
@@ -50,9 +52,9 @@ class TrajectoryDock:
         if window is None or main_window(self.viewer) is None:
             return
         try:
-            window.add_dock_widget(self.canvas, name="Trajectory plot", area="right", tabify=False)
+            self.dock = window.add_dock_widget(self.canvas, name="Trajectory plot", area="right", tabify=False)
             self.canvas.canvas.draw_idle()
-            self.canvas.hide()
+            self._show(False)
             self.docked = True
         except Exception as e:
             logger.debug("Skipping docking canvas (not ready / teardown): %r", e)
@@ -61,7 +63,16 @@ class TrajectoryDock:
         """Dock the plot without showing it."""
         self.ensure_docked()
         if self.docked:
-            self.canvas.hide()
+            self._show(False)
+
+    def _show(self, shown: bool) -> None:
+        """Show or hide the plot with its panel (a panel left shown would keep its empty title bar)."""
+        self.canvas.setVisible(shown)
+        if self.dock is not None:
+            try:
+                self.dock.setVisible(shown)
+            except RuntimeError:  # napari closed the panel
+                self.dock = None
 
     def live_canvas(self) -> TrajectoryMatplotlibCanvas | None:
         """The plot, or None once Qt has deleted it."""
@@ -82,9 +93,9 @@ class TrajectoryDock:
                 self.canvas._apply_napari_theme()
                 self.canvas.show_frame(self.viewer.dims.current_step[0], force=True)
                 self.canvas.sync_visible_lines_to_points_selection()
-                self.canvas.show()
+                self._show(True)
         elif self.docked:
-            self.canvas.hide()
+            self._show(False)
 
     def refresh(self) -> None:
         """Redraw from the viewer's layers (after a colour mode change, say)."""

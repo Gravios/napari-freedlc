@@ -85,6 +85,7 @@ from .ui.layer_status import STATUS_REFRESH_MS, LayerStatus
 from .ui.points_coloring import PointsColoring
 from .ui.side_panels import RIGHT, SidePanels
 from .ui.skeleton_overlay import SkeletonOverlay, skeleton_checkbox
+from .ui.status_info import StatusInfo, keypoint_name
 from .ui.superkeypoints import SuperkeypointMapping
 from .ui.trajectory_dock import TrajectoryDock
 from .ui.ui_dialogs.save import PointsLayerSaveWorkflow
@@ -274,6 +275,10 @@ class KeypointControls(ViewerSingletonWidget):
         # status-bar buttons, View menu entries and Ctrl+B collapse the side panels
         self.side_panels = SidePanels(self.viewer, parent=self)
         self._add_strip_items(self.side_panels)
+        # the status bar: the active layer, the keypoint to place and the frame (the panels may be collapsed)
+        self.status_info = StatusInfo(
+            self.viewer, store_of=self._store_if_managed, colour_of=self._keypoint_colour, parent=self
+        )
         later(0, show_display_hint_once, owner=self)  # over SSH X forwarding: why the viewer lags
 
         # Hide some unused viewer buttons
@@ -624,6 +629,19 @@ class KeypointControls(ViewerSingletonWidget):
         history = viewer_history(self.viewer)
         return not self._is_saved and history is not None and history.can_undo
 
+    def _store_if_managed(self, layer):
+        """The keypoint store of a managed keypoint layer, else None."""
+        return self.get_layer_store(layer)
+
+    def _keypoint_colour(self, layer, keypoint) -> str | None:
+        """``keypoint``'s marker colour on ``layer`` as ``#rrggbb`` (by bodypart or individual, as coloured)."""
+        cycle = self.coloring.resolved_cycle(layer)
+        rgba = cycle.get(str(keypoint.label)) if str(keypoint.label) in cycle else cycle.get(str(keypoint.id))
+        if rgba is None:
+            return None
+        r, g, b = (int(round(float(c) * 255)) for c in list(rgba)[:3])
+        return f"#{r:02x}{g:02x}{b:02x}"
+
     def _add_strip_items(self, panels: SidePanels) -> None:
         """The right strip, when the side is collapsed: the buttons most used while labeling."""
         watched: weakref.WeakSet = weakref.WeakSet()
@@ -641,21 +659,11 @@ class KeypointControls(ViewerSingletonWidget):
                 self.bus.subscribe_layer(layer, ("current_properties",), lambda e: panels.refresh_soon(), owner=panels)
             action.setVisible(store is not None)
             if store is not None:
-                keypoint = store.current_keypoint
-                name = keypoint.label + (f" ({keypoint.id})" if keypoint.id else "")
-                action.setToolTip(f"Keypoint to place: {name}. Click for the next one")
+                action.setToolTip(f"Keypoint to place: {keypoint_name(store.current_keypoint)}. Click for the next one")
 
         def keypoint_colour():
             store, layer = store_and_layer()
-            if store is None:
-                return None
-            keypoint = store.current_keypoint
-            cycle = self.coloring.resolved_cycle(layer)
-            rgba = cycle.get(str(keypoint.label)) if str(keypoint.label) in cycle else cycle.get(str(keypoint.id))
-            if rgba is None:
-                return None
-            r, g, b = (int(round(float(c) * 255)) for c in list(rgba)[:3])
-            return f"#{r:02x}{g:02x}{b:02x}"
+            return self._keypoint_colour(layer, store.current_keypoint) if store is not None else None
 
         def next_keypoint() -> None:
             store, _layer = store_and_layer()

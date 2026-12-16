@@ -56,6 +56,7 @@ lives in `ui/` and follows the bus or napari itself:
 | help buttons and menu entries | `ui/help_actions.py` |
 | offering a workspace's videos when its project.toml opens; Switch video… | `ui/video_picker.py` |
 | collapsing the side panels to strips of their buttons (title-bar buttons, View menu, Ctrl+B) | `ui/side_panels.py`, icons in `assets/strip/` |
+| the active layer, the keypoint to place and the frame, in the status bar | `ui/status_info.py` |
 
 The lifecycle manager reaches the widget only through bus events and the decision
 provider it is handed; nothing in `core` calls the widget.

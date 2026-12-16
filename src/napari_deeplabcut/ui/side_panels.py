@@ -16,7 +16,9 @@ collapsed. A side comes back as it was: panels closed before stay closed. Floati
 are left alone.
 
 The panels start collapsed: when Keypoint controls open, both sides collapse, unless
-both were left shown last time (``config/settings.py`` keeps that).
+both were left shown last time (``config/settings.py`` keeps that). Panels that appear on
+a side in the first seconds after that (napari and the plugins dock some a little later)
+are collapsed with it; a panel opened on a collapsed side later on brings the side back.
 """
 
 from __future__ import annotations
@@ -50,6 +52,7 @@ _BAR_AREAS = {LEFT: Qt.ToolBarArea.LeftToolBarArea, RIGHT: Qt.ToolBarArea.RightT
 _EXPAND_ICON = {LEFT: "expand_right", RIGHT: "expand_left"}
 _COLLAPSE_ICON = {LEFT: "collapse_left", RIGHT: "collapse_right"}
 _COLLAPSE_NAME = "napari_freedlc_collapse_{}"  # the title-bar button's object name, per side
+_ABSORB_MS = 3000  # after collapsing at start, how long panels that appear are collapsed too
 # a dock moved, added, floated or closed: the collapse button may need another title bar
 _WINDOW_EVENTS = (QEvent.Type.ChildAdded, QEvent.Type.ChildRemoved, QEvent.Type.LayoutRequest)
 _WATCHED = (QEvent.Type.ShowToParent, QEvent.Type.HideToParent, QEvent.Type.EnabledChange, QEvent.Type.ToolTipChange)
@@ -90,6 +93,7 @@ class SidePanels(QObject):
         self._items: dict[str, list[_Item]] = {LEFT: [], RIGHT: []}
         self._refresh_due = False
         self._placing_due = False
+        self._absorbing = False  # just collapsed at start: panels appearing now are collapsed too
         self.actions: dict[str, QAction] = {}
         self.strips: dict[str, QToolBar] = {}
         window = main_window(viewer)
@@ -132,6 +136,8 @@ class SidePanels(QObject):
             return
         for side in (LEFT, RIGHT):
             self.set_collapsed(side, True, remember=False)
+        self._absorbing = True
+        later(_ABSORB_MS, lambda: setattr(self, "_absorbing", False), owner=self)
 
     # ------------------------------------------------------------------ the strips
     def _make_strip(self, window, side: str) -> QToolBar:
@@ -291,6 +297,23 @@ class SidePanels(QObject):
         self._placing_due = True
         later(0, self.place_collapse_buttons, owner=self)
 
+    def _follow_new_panels(self) -> None:
+        """A panel shown on a collapsed side: collapse it too while starting up, else bring the side back."""
+        for side in (LEFT, RIGHT):
+            if not self.collapsed(side):
+                continue
+            known = {ref() for ref in self._hidden[side]}
+            new = [dock for dock in self.docks(side) if not dock.isHidden() and dock not in known]
+            if not new:
+                continue
+            if self._absorbing:
+                for dock in new:
+                    dock.hide()
+                    self._hidden[side].append(weakref.ref(dock))
+                logger.debug("Collapsed %d panel(s) docked on the %s side while starting", len(new), side)
+            else:
+                self.set_collapsed(side, False)  # opened there: the side comes back with it
+
     def collapse_button(self, side: str) -> QToolButton | None:
         """The button collapsing ``side``, in the title bar of its top panel (None while collapsed)."""
         window = getattr(self, "_window", lambda: None)()
@@ -305,6 +328,7 @@ class SidePanels(QObject):
         this runs again whenever the window's docks change.
         """
         self._placing_due = False
+        self._follow_new_panels()
         color = self._icon_color()
         for side in (LEFT, RIGHT):
             shown = [dock for dock in self.docks(side) if not dock.isHidden()]

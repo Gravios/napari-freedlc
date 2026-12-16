@@ -60,7 +60,7 @@ __all__ = [
 WORKSPACE_MANIFEST_NAME = "project.toml"
 
 DEFAULT_SCORER = "labeler"
-DEFAULT_DOTSIZE = 6
+DEFAULT_DOTSIZE = 12  # markers without a size of their own, when project.toml sets none
 DEFAULT_PCUTOFF = 0.6
 DEFAULT_COLORMAP = "viridis"
 

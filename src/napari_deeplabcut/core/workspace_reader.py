@@ -36,7 +36,7 @@ from napari_deeplabcut.core.workspace_annotations import (
     read_labels,
     read_long,
 )
-from napari_deeplabcut.core.workspace_config import workspace_config_as_dict
+from napari_deeplabcut.core.workspace_config import DEFAULT_DOTSIZE, workspace_config_as_dict
 
 logger = logging.getLogger(__name__)
 
@@ -194,6 +194,7 @@ def _layer_properties(annotation, config, labels, ids, likelihood, paths, *, mac
         bodypart_colors=config.get("bodypart_colors"),
         bodypart_sizes=bodypart_sizes,
         skeleton=config.get("skeleton"),
+        size=float(dotsize) if dotsize is not None else DEFAULT_DOTSIZE,  # the project's marker size
     )
     source = annotation.proposals if machine else annotation.labels
     props["name"] = f"{annotation.video_id} {'proposals' if machine else 'labels'}"

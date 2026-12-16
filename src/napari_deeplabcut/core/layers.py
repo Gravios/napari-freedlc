@@ -113,6 +113,7 @@ def populate_keypoint_layer_properties(
         "border_width": 0,
         "border_width_is_relative": False,
         "size": size,
+        "symbol": "disc",
         "metadata": {
             "header": header,
             "face_color_cycles": face_color_cycle_maps,

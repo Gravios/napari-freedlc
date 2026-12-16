@@ -137,3 +137,32 @@ def test_the_collapse_button_follows_the_top_panel(viewer, keypoint_controls, ke
     keypoint_controls_dock.setFloating(False)
     qtbot.waitUntil(lambda: panels.collapse_button(RIGHT) is not None, timeout=2_000)
     assert panels.collapse_button(RIGHT).window() is keypoint_controls_dock.window()
+
+
+def test_a_panel_docked_while_starting_collapses_with_its_side(make_napari_viewer_proxy, side_panels_collapsed, qtbot):
+    from qtpy.QtWidgets import QLabel
+
+    side_panels_collapsed["value"] = True
+    viewer = make_napari_viewer_proxy()
+    _dock, _controls = viewer.window.add_plugin_dock_widget("napari-deeplabcut", "Keypoint controls")
+    panels = side_panels_of(viewer)
+    qtbot.waitUntil(lambda: panels.collapsed(RIGHT), timeout=2_000)
+    late = viewer.window.add_dock_widget(QLabel("late"), name="late", area="right")  # docked a moment later
+    qtbot.waitUntil(late.isHidden, timeout=2_000)
+    assert panels.collapsed(RIGHT)
+
+    panels._absorbing = False  # later on, opening a panel there brings the side back
+    other = viewer.window.add_dock_widget(QLabel("opened"), name="opened", area="right")
+    qtbot.waitUntil(lambda: not panels.collapsed(RIGHT), timeout=2_000)
+    assert not other.isHidden() and not late.isHidden() and not _dock.isHidden()
+
+
+def test_the_trajectory_panel_is_hidden_whole_until_shown(viewer, keypoint_controls, qtbot):
+    trajectory = keypoint_controls.trajectory
+    qtbot.waitUntil(lambda: trajectory.dock is not None, timeout=2_000)
+    assert trajectory.dock.isHidden()  # no empty title bar left on the side
+    trajectory.checkbox.setEnabled(True)
+    trajectory.checkbox.setChecked(True)
+    assert not trajectory.dock.isHidden()
+    trajectory.checkbox.setChecked(False)
+    assert trajectory.dock.isHidden()
