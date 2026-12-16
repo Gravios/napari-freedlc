@@ -55,6 +55,7 @@ lives in `ui/` and follows the bus or napari itself:
 | asking how to apply an opened config | `ui/config_merge_dialog.py` |
 | help buttons and menu entries | `ui/help_actions.py` |
 | offering a workspace's videos when its project.toml opens; Switch video… | `ui/video_picker.py` |
+| collapsing the side panels (status-bar buttons, View menu, Ctrl+B) | `ui/side_panels.py` |
 
 The lifecycle manager reaches the widget only through bus events and the decision
 provider it is handed; nothing in `core` calls the widget.

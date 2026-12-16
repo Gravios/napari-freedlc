@@ -101,6 +101,7 @@ BUTTON_TEXT = "Label frame with fdlc"
 ALL_BUTTON_TEXT = "Label all unlabeled frames"
 #: the shortcut command (Shift+L by default; see config/keybinds.py)
 COMMAND_ID = "annotation.label_frame_with_fdlc"
+ALL_COMMAND_ID = "annotation.label_all_with_fdlc"
 
 
 def fdlc_command() -> list[str] | None:
@@ -397,6 +398,7 @@ class FdlcPanel(QWidget):
             self.all_button.setToolTip(missing)
             return
         keys = input_preferences().effective_keys(COMMAND_ID)
+        all_keys = input_preferences().effective_keys(ALL_COMMAND_ID)
         self.button.setToolTip(
             f"Run the model on {frame or 'this frame'} and replace the frame's markers with its markers reaching "
             "the likelihood P (Ctrl+Z brings them back); correct them and save the labels"
@@ -408,6 +410,7 @@ class FdlcPanel(QWidget):
             self.all_button.setToolTip(
                 f"Run the model on the {len(unlabeled)} frame(s) with no marker yet and put its markers reaching P "
                 "into the labels layer, as one step Ctrl+Z takes back; correct them and save the labels"
+                + (f" ({' or '.join(all_keys)})" if all_keys else "")
             )
 
     # ------------------------------------------------------------------ running

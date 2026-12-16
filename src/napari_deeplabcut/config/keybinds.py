@@ -65,6 +65,8 @@ class ShortcutAction(Enum):
     JUMP_UNLABELED_FRAME_BACK = auto()
     TOGGLE_EDGE_COLOR = auto()
     LABEL_FRAME_WITH_FDLC = auto()
+    LABEL_ALL_WITH_FDLC = auto()
+    TOGGLE_SIDE_PANELS = auto()
     NEXT_FRAME = auto()
     PREV_FRAME = auto()
     SHOW_NAMES_WHILE_HELD = auto()
@@ -348,6 +350,31 @@ def _label_frame_with_fdlc(ctx: BindingContext):
     return callback
 
 
+def _label_unlabeled_with_fdlc(ctx: BindingContext):
+    """Keypoint controls' Label all unlabeled frames, for a FreeDLC workspace video's layers."""
+
+    def callback(layer):
+        panel = getattr(ctx.controls, "fdlc_panel", None)
+        if panel is not None and not panel.isHidden() and panel.all_button.isEnabled():
+            panel.label_unlabeled_frames()
+
+    return callback
+
+
+def _toggle_side_panels(ctx: BindingContext):
+    """Hide napari's side panels, or bring back what was hidden (ui/side_panels.py)."""
+
+    def callback(obj):
+        from napari_deeplabcut.ui.side_panels import side_panels_of
+
+        viewer = _viewer_from_callback_arg(ctx, obj)
+        panels = side_panels_of(viewer) if viewer is not None else None
+        if panels is not None:
+            panels.toggle_all()
+
+    return callback
+
+
 # ---- Single source of truth for displayed shortcuts ----
 
 SHORTCUTS: tuple[ShortcutSpec, ...] = (
@@ -361,11 +388,21 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         scope="points-layer",
     ),
     ShortcutSpec(
-        keys=("Shift+L",),
+        keys=("L",),
         id="annotation.label_frame_with_fdlc",
         action=ShortcutAction.LABEL_FRAME_WITH_FDLC,
         get_callback=_label_frame_with_fdlc,
-        description="Label frame with fdlc (a model's markers as proposals)",
+        description="Label frame with fdlc (the model's markers replace the frame's)",
+        group="Annotation",
+        scope="points-layer",
+        when="FreeDLC workspace videos",
+    ),
+    ShortcutSpec(
+        keys=("Shift+L",),
+        id="annotation.label_all_with_fdlc",
+        action=ShortcutAction.LABEL_ALL_WITH_FDLC,
+        get_callback=_label_unlabeled_with_fdlc,
+        description="Label all unlabeled frames with fdlc",
         group="Annotation",
         scope="points-layer",
         when="FreeDLC workspace videos",
@@ -498,6 +535,16 @@ SHORTCUTS: tuple[ShortcutSpec, ...] = (
         overwrite=True,
     ),
     ShortcutSpec(
+        keys=("Ctrl+B",),
+        id="display.toggle_side_panels",
+        action=ShortcutAction.TOGGLE_SIDE_PANELS,
+        get_callback=_toggle_side_panels,
+        description="Hide the side panels, or bring them back",
+        group="Display",
+        scope="viewer",
+        overwrite=True,
+    ),
+    ShortcutSpec(
         keys=("A", "Ctrl+Space"),
         id="navigation.prev_frame",
         action=ShortcutAction.PREV_FRAME,
@@ -544,7 +591,7 @@ class TrackingKeybindConfig:
         return txt
 
 
-TRACK_FORWARD = TrackingKeybindConfig("tracking.forward", "L", "Track forward")
+TRACK_FORWARD = TrackingKeybindConfig("tracking.forward", "G", "Track forward")  # L labels with fdlc
 TRACK_FORWARD_END = TrackingKeybindConfig("tracking.forward_end", "K", "Track forward to end")
 TRACK_BACKWARD = TrackingKeybindConfig("tracking.backward", "H", "Track backward")
 TRACK_BACKWARD_END = TrackingKeybindConfig("tracking.backward_end", "J", "Track backward to start")

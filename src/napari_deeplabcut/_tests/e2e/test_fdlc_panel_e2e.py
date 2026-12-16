@@ -448,7 +448,7 @@ def test_the_command_is_freedlc_in_this_python_first_then_fdlc(monkeypatch, tmp_
     assert fdlc_panel.fdlc_command() is None
 
 
-def test_shift_l_labels_the_frame_on_screen(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc, input_prefs):
+def test_l_labels_the_frame_on_screen(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc, input_prefs):
     from napari.utils.key_bindings import coerce_keybinding
 
     panel = keypoint_controls.fdlc_panel
@@ -456,12 +456,29 @@ def test_shift_l_labels_the_frame_on_screen(viewer, keypoint_controls, qtbot, tm
     labels = layers["clip-01 labels"]
     viewer.layers.selection.active = labels
     viewer.dims.set_current_step(0, 3)
-    assert "(Shift+L)" in panel.button.toolTip()
+    assert "(L)" in panel.button.toolTip()
 
-    callback = unwrap(labels).keymap[coerce_keybinding("Shift+L")]
+    callback = unwrap(labels).keymap[coerce_keybinding("L")]
     callback(unwrap(labels))
     qtbot.waitUntil(lambda: panel._running is None, timeout=30_000)
     assert set(_on(unwrap(labels), 3)) == {"snout", "paw", "tail"}
 
     input_prefs.set_bindings({"annotation.label_frame_with_fdlc": ["Ctrl+L"]})  # rebound: the tooltip follows
     assert "(Ctrl+L)" in panel.button.toolTip()
+
+
+def test_shift_l_labels_every_unlabeled_frame(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+    from napari.utils.key_bindings import coerce_keybinding
+
+    panel = keypoint_controls.fdlc_panel
+    folder = make_workspace(tmp_path, labels=labels_long([FRAMES[0], FRAMES[5]]))  # 5: the stand-in fails on it
+    labels = _open(viewer, qtbot, folder)["clip-01 labels"]
+    viewer.layers.selection.active = labels
+    assert "(Shift+L)" in panel.all_button.toolTip()
+
+    callback = unwrap(labels).keymap[coerce_keybinding("Shift+L")]
+    callback(unwrap(labels))
+    qtbot.waitUntil(lambda: panel._running is None, timeout=30_000)
+    call = _calls(folder)[-1]
+    assert [call[i + 1] for i, a in enumerate(call) if a == "--image"] == FRAMES[1:5]  # one run, every unlabeled frame
+    assert set(_on(unwrap(labels), 2)) == {"snout", "paw", "tail"}

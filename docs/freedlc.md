@@ -89,7 +89,7 @@ taken as left behind.
 
 ## Labeling with FreeDLC from napari
 
-**Label frame with fdlc** (`Shift+L`) and **Label all unlabeled frames**, in
+**Label frame with fdlc** (`L`) and **Label all unlabeled frames** (`Shift+L`), in
 Keypoint controls, run FreeDLC's model and put its markers into the labels layer, as
 one undo step (`ui/fdlc_panel.py`).
 

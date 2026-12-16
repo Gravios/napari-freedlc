@@ -139,15 +139,16 @@ The plugin's shipped keys, on keypoint layers unless noted:
 | `Ctrl+C` / `Ctrl+V` | copy the selected markers / paste them onto the frame on screen, leaving out keypoints it already has (into the same or another keypoint layer) |
 | `Escape` | clear the selection |
 | `Delete` | delete the frame on screen from a workspace video's annotation frames (elsewhere: the selected points) |
-| `Shift+L` | **Label frame with fdlc** (workspace videos; see below) |
+| `L` / `Shift+L` | **Label frame with fdlc** / **Label all unlabeled frames** (workspace videos; see below) |
 | `F` | colour markers by bodypart or by individual (multi-animal layers) |
 | `E` | toggle the markers' edge colour (any keypoint layer) |
 | `N` | show the marker names while held (any layer) |
+| `Ctrl+B` | hide the side panels, or bring them back (any layer; see *Side panels*) |
 
 napari's own keys still work: `Ctrl+A` selects every marker of the layer, `Backspace`
 deletes the selected markers, `V` hides or shows the selected layer, and the frame
 number beside the frame slider can be typed into to jump to a frame. With Tracking
-controls open, `L` / `H` track forward / backward, `K` / `J` to the end / start, and
+controls open, `G` / `H` track forward / backward, `K` / `J` to the end / start, and
 `I` / `U` step a frame (`NAPARI_DLC_TRACKING_SHORTCUTS_ENABLED=0` turns these off).
 
 > [!TIP]
@@ -172,12 +173,12 @@ the video is not touched. Other frames' labels and unsaved edits stay as they ar
 
 ### Labeling with FreeDLC's model
 
-For a workspace video, **Label frame with fdlc** in Keypoint controls (`Shift+L`) runs
+For a workspace video, **Label frame with fdlc** in Keypoint controls (`L`) runs
 FreeDLC's model on the frame on screen (`fdlc propose --relabel`, in the background; the
 model sees the processed frame and its markers are scaled back to original pixels) and
 replaces the frame's markers in the labels layer with the model's, as one undo step.
-**Label all unlabeled frames** does the same for every frame with no marker yet, in one
-run and one undo step. Correct the markers and save.
+**Label all unlabeled frames** (`Shift+L`) does the same for every frame with no marker yet,
+in one run and one undo step. Correct the markers and save.
 
 - Only markers whose likelihood reaches **P ≥** (beside the buttons, 0.6 by default and
   kept between sessions) are placed. Lower it for a model unsure of new animals; 0
@@ -243,6 +244,16 @@ multi-animal layers colour by individual, so there only the sizes apply.
 
 **File > Reload video frames** opens a workspace video again with the frames
 `fdlc extract` added since (save the labels first); the frame on screen stays.
+
+### Side panels
+
+The panels on each side of the frames can be collapsed, so the frames get the window:
+the left side holds napari's layer controls and layer list, the right side Keypoint
+controls and other plugins' panels. **◀ Layers** and **Controls ▶**, at the right end
+of the status bar, collapse a side and bring it back; so do **View > Hide left panels**
+and **Hide right panels**. `Ctrl+B` hides both sides, or brings back what it hid. A side
+comes back as it was: panels closed before stay closed, and floating panels are left
+alone.
 
 ---
 

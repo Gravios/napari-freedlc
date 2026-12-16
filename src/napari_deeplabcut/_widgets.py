@@ -83,6 +83,7 @@ from .ui.labels_and_dropdown import (
 from .ui.layer_input import install_layer_input, install_viewer_input
 from .ui.layer_status import STATUS_REFRESH_MS, LayerStatus
 from .ui.points_coloring import PointsColoring
+from .ui.side_panels import SidePanels
 from .ui.skeleton_overlay import SkeletonOverlay, skeleton_checkbox
 from .ui.superkeypoints import SuperkeypointMapping
 from .ui.trajectory_dock import TrajectoryDock
@@ -270,6 +271,8 @@ class KeypointControls(ViewerSingletonWidget):
                 self.viewer.window.file_menu.removeAction(action)
 
         self.help.install_menus(reload_frames=self._reload_video_frames, switch_video=self.video_picker.switch)
+        # status-bar buttons, View menu entries and Ctrl+B collapse the side panels
+        self.side_panels = SidePanels(self.viewer, parent=self)
         later(0, show_display_hint_once, owner=self)  # over SSH X forwarding: why the viewer lags
 
         # Hide some unused viewer buttons
