@@ -311,9 +311,9 @@ def _paste(ctx: BindingContext):
         if viewer is None:
             return
         count = paste(layer, viewer)
-        schedule = getattr(ctx.controls, "_schedule_recolor", None)
-        if count and callable(schedule):
-            schedule(layer)
+        coloring = getattr(ctx.controls, "coloring", None)
+        if count and coloring is not None:
+            coloring.schedule(layer)
         viewer.status = f"Pasted {count} marker(s)" if count else "Nothing to paste: the frame has these keypoints"
 
     return callback

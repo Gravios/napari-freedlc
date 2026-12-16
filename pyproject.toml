@@ -4,7 +4,7 @@ requires = [ "setuptools>=77", "wheel" ]
 
 [project]
 name = "napari-deeplabcut"
-description = "napari + DeepLabCut annotation tool"
+description = "napari keypoint labeling for FreeDLC workspace projects (a napari-deeplabcut fork)"
 readme = { file = "README.md", content-type = "text/markdown" }
 license = "LGPL-3.0-only"
 license-files = [ "LICENSE" ]
@@ -41,7 +41,6 @@ dependencies = [
   "scikit-image",
   "scipy",
   "shiboken6>=6.5",
-  "tables",
   "tomli; python_version < '3.11'",
   "tomli-w",  # a FreeDLC workspace's labels.toml
 ]
@@ -57,6 +56,7 @@ dev = [
   "pytest",
   "pytest-cov",
   "pytest-qt",
+  "tables",  # the tests still write DeepLabCut h5 fixtures
   "tox",
 ]
 tracking = [

@@ -216,3 +216,17 @@ def test_mouse_commands_are_chords_of_their_device_and_not_bound_as_keys():
         assert all(chord_device(key) == spec.device for key in spec.keys), spec.id
     ids = [spec.id for spec in keybinds.MOUSE_SHORTCUTS]
     assert len(ids) == len(set(ids))
+
+
+def test_paste_recolours_the_layer_through_keypoint_controls(monkeypatch):
+    """Ctrl+V schedules a recolour of the pasted layer on Keypoint controls' colouring."""
+    monkeypatch.setattr(keybinds, "paste", lambda layer, viewer: 2)
+    scheduled = []
+    controls = SimpleNamespace(coloring=SimpleNamespace(schedule=scheduled.append))
+    viewer = SimpleNamespace(status="")
+    layer = object()
+
+    keybinds._paste(keybinds.BindingContext(controls=controls, store=None, viewer=viewer))(layer)
+
+    assert scheduled == [layer]
+    assert viewer.status == "Pasted 2 marker(s)"

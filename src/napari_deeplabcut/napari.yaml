@@ -1,19 +1,19 @@
 name: napari-deeplabcut
-display_name: napari-deeplabcut
+display_name: napari-freedlc
 contributions:
   commands:
     - id: napari-deeplabcut.get_video_reader
       python_name: napari_deeplabcut._reader:get_video_reader
-      title: Open videos with napari DeepLabCut
+      title: Open videos with napari-freedlc
     - id: napari-deeplabcut.get_workspace_table_reader
       python_name: napari_deeplabcut._reader:get_workspace_table_reader
-      title: Open a FreeDLC workspace video's labels with napari DeepLabCut
+      title: Open a FreeDLC workspace video's labels with napari-freedlc
     - id: napari-deeplabcut.get_folder_parser
       python_name: napari_deeplabcut._reader:get_folder_parser
-      title: Open folder with napari DeepLabCut
+      title: Open folder with napari-freedlc
     - id: napari-deeplabcut.get_config_reader
       python_name: napari_deeplabcut._reader:get_config_reader
-      title: Open config with napari DeepLabCut
+      title: Open config with napari-freedlc
     - id: napari-deeplabcut.make_keypoint_controls
       python_name: napari_deeplabcut._widgets:KeypointControls
       title: Make keypoint controls

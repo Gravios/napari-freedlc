@@ -53,3 +53,15 @@ Possible next steps:
 - **Tracking worker**: its Qt signals could publish `Tracking*` events (the bus queues
   them onto the GUI thread), once a second consumer wants them; the tracking
   controls are the only one today.
+
+## User experience
+
+Possible next steps:
+
+- **Over a forwarded display**: napari's OpenGL canvas over SSH X forwarding (through a
+  jump host, say) can lag badly. A hint when the
+  display is forwarded, pointing to a remote desktop or VirtualGL, would save the
+  search.
+- **Switching videos in one window**: opening another workspace video today adds its
+  layers beside the open ones; a switch that saves, closes the current video's layers
+  and opens the next would keep one video per window.

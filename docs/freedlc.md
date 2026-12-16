@@ -22,6 +22,12 @@ for you. napari shows:
 - the labels (`labels.parquet`), as the video's labels layer;
 - the model's proposals (`proposals.parquet`), as a layer of their own.
 
+Opening the project's `project.toml` with Keypoint controls open lists the project's
+videos, with how many frames are extracted and labeled in each, and opens the one you
+pick the same way (`ui/video_picker.py`). Without a video picked, `project.toml` gives
+only the keypoint schema: a layer with no video behind it, view only, that is refused
+on save.
+
 Both keypoint layers have a row for every frame from the start, so their frames line
 up with the image layer's even where a frame has no marker yet. A labels file naming
 a frame whose image is gone is reported (status bar and log) instead of failing.
