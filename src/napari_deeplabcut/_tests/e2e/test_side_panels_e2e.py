@@ -47,3 +47,44 @@ def test_ctrl_b_hides_both_sides_and_brings_them_back(viewer, keypoint_controls,
     assert _shown(panels, LEFT) == [] and keypoint_controls_dock.isHidden()
     callback(viewer)
     assert _shown(panels, LEFT) and not keypoint_controls_dock.isHidden()
+
+
+def _strip_action(panels, side, text_start):
+    return next(a for a in panels.strips[side].actions() if (a.toolTip() or a.text()).startswith(text_start))
+
+
+def test_a_collapsed_side_shows_a_strip_of_its_buttons(viewer, keypoint_controls, qtbot, tmp_path):
+    from ..workspace_utils import FRAMES, labels_long, make_workspace
+
+    viewer.open(str(make_workspace(tmp_path, labels=labels_long(FRAMES[:1]))), plugin="napari-deeplabcut")
+    qtbot.waitUntil(lambda: keypoint_controls.fdlc_panel.isVisibleTo(keypoint_controls), timeout=5_000)
+    panels = side_panels_of(viewer)
+    assert not panels.strips[RIGHT].isVisibleTo(panels.strips[RIGHT].parentWidget())
+
+    panels.toggle_all()
+    strip = panels.strips[RIGHT]
+    assert strip.isVisibleTo(strip.parentWidget()) and panels.strips[LEFT].isVisibleTo(strip.parentWidget())
+    label = next(a for a in strip.actions() if a.text() == keypoint_controls.fdlc_panel.button.text())
+    assert label.isVisible() and label.isEnabled() == keypoint_controls.fdlc_panel.button.isEnabled()
+    stop = next(a for a in strip.actions() if a.text() == "Stop")
+    assert not stop.isVisible()  # as in the panel: only while FreeDLC runs
+
+    trails = next(a for a in strip.actions() if a.text() == "Show trails")
+    trails.trigger()
+    assert keypoint_controls._trail_cb.isChecked() and trails.isChecked()
+
+    store = keypoint_controls.get_layer_store(viewer.layers.selection.active)
+    before = store.current_keypoint
+    _strip_action(panels, RIGHT, "Keypoint to place").trigger()
+    assert store.current_keypoint != before
+    qtbot.waitUntil(lambda: store.current_keypoint.label in _strip_action(panels, RIGHT, "Keypoint").toolTip())
+
+    labels = viewer.layers.selection.active
+    eye = _strip_action(panels, LEFT, "Hide the active layer")
+    eye.trigger()
+    assert not labels.visible
+    _strip_action(panels, LEFT, "Select the layer below").trigger()
+    assert viewer.layers.selection.active is not labels
+
+    panels.toggle_all()
+    assert not strip.isVisibleTo(strip.parentWidget())

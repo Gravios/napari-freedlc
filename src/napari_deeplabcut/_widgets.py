@@ -83,7 +83,7 @@ from .ui.labels_and_dropdown import (
 from .ui.layer_input import install_layer_input, install_viewer_input
 from .ui.layer_status import STATUS_REFRESH_MS, LayerStatus
 from .ui.points_coloring import PointsColoring
-from .ui.side_panels import SidePanels
+from .ui.side_panels import RIGHT, SidePanels
 from .ui.skeleton_overlay import SkeletonOverlay, skeleton_checkbox
 from .ui.superkeypoints import SuperkeypointMapping
 from .ui.trajectory_dock import TrajectoryDock
@@ -273,6 +273,7 @@ class KeypointControls(ViewerSingletonWidget):
         self.help.install_menus(reload_frames=self._reload_video_frames, switch_video=self.video_picker.switch)
         # status-bar buttons, View menu entries and Ctrl+B collapse the side panels
         self.side_panels = SidePanels(self.viewer, parent=self)
+        self._add_strip_items(self.side_panels)
         later(0, show_display_hint_once, owner=self)  # over SSH X forwarding: why the viewer lags
 
         # Hide some unused viewer buttons
@@ -622,6 +623,66 @@ class KeypointControls(ViewerSingletonWidget):
         """Edits made since the last save (``_is_saved`` alone is False from the start, before any edit)."""
         history = viewer_history(self.viewer)
         return not self._is_saved and history is not None and history.can_undo
+
+    def _add_strip_items(self, panels: SidePanels) -> None:
+        """The right strip, when the side is collapsed: the buttons most used while labeling."""
+        watched: weakref.WeakSet = weakref.WeakSet()
+
+        def store_and_layer():
+            layer = unwrap(self.viewer.layers.selection.active)
+            if not isinstance(layer, Points) or layer not in self.viewer.layers:
+                return None, None
+            return self.get_layer_store(layer), layer
+
+        def keypoint_state(action) -> None:
+            store, layer = store_and_layer()
+            if layer is not None and layer not in watched:  # follow the keypoint to place on this layer
+                watched.add(layer)
+                self.bus.subscribe_layer(layer, ("current_properties",), lambda e: panels.refresh_soon(), owner=panels)
+            action.setVisible(store is not None)
+            if store is not None:
+                keypoint = store.current_keypoint
+                name = keypoint.label + (f" ({keypoint.id})" if keypoint.id else "")
+                action.setToolTip(f"Keypoint to place: {name}. Click for the next one")
+
+        def keypoint_colour():
+            store, layer = store_and_layer()
+            if store is None:
+                return None
+            keypoint = store.current_keypoint
+            cycle = self.coloring.resolved_cycle(layer)
+            rgba = cycle.get(str(keypoint.label)) if str(keypoint.label) in cycle else cycle.get(str(keypoint.id))
+            if rgba is None:
+                return None
+            r, g, b = (int(round(float(c) * 255)) for c in list(rgba)[:3])
+            return f"#{r:02x}{g:02x}{b:02x}"
+
+        def next_keypoint() -> None:
+            store, _layer = store_and_layer()
+            if store is not None:
+                store.next_keypoint()
+
+        side = RIGHT
+        panels.add_action(
+            side, "keypoint_next", "Next keypoint", next_keypoint, update=keypoint_state, accent=keypoint_colour
+        )
+        panels.add_separator(side)
+        panels.add_button(side, "label_frame", self.fdlc_panel.button)
+        panels.add_button(side, "label_all", self.fdlc_panel.all_button)
+        panels.add_button(side, "stop", self.fdlc_panel.stop_button)
+        panels.add_button(side, "switch_video", self.video_picker.button)
+        panels.add_separator(side)
+        panels.add_action(
+            side,
+            "save",
+            "Save the selected layer (Ctrl+S)",
+            lambda: self._save_layers_dialog(selected=True),
+        )
+        panels.add_history_items(side)
+        panels.add_separator(side)
+        panels.add_button(side, "trails", self._trail_cb)
+        panels.add_button(side, "skeleton", self._skeleton_cb)
+        panels.add_button(side, "keyboard", self.help.show_shortcuts_btn)
 
     def _save_selected_for_switch(self) -> bool:
         """Save the selected layer before a video switch; True when it was saved."""

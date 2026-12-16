@@ -247,13 +247,25 @@ multi-animal layers colour by individual, so there only the sizes apply.
 
 ### Side panels
 
-The panels on each side of the frames can be collapsed, so the frames get the window:
-the left side holds napari's layer controls and layer list, the right side Keypoint
-controls and other plugins' panels. **◀ Layers** and **Controls ▶**, at the right end
-of the status bar, collapse a side and bring it back; so do **View > Hide left panels**
-and **Hide right panels**. `Ctrl+B` hides both sides, or brings back what it hid. A side
-comes back as it was: panels closed before stay closed, and floating panels are left
-alone.
+The panels on each side of the frames collapse to a strip one button wide, so the frames
+get the window. The left side holds napari's layer controls and layer list, the right
+side Keypoint controls and other plugins' panels. Each strip keeps that side's most used
+buttons, with icons:
+
+- **left**: select the layer above / below, hide or show the active layer, delete the
+  selected layers;
+- **right**: the keypoint to place next (its colour; a click moves on to the next one),
+  **Label frame with fdlc**, **Label all unlabeled frames**, **Stop**, **Switch video…**,
+  save, undo, redo, **Show trails**, **Show skeleton** and **View shortcuts**.
+
+A strip button does what the panel's button does and is enabled, shown and checked as it
+is (Stop shows only while FreeDLC runs, the fdlc buttons only for a workspace video);
+hover over it for what it does. The strip's top button brings the side back.
+
+**◀ Layers** and **Controls ▶**, at the right end of the status bar, collapse a side and
+bring it back; so do **View > Hide left panels** and **Hide right panels**. `Ctrl+B`
+collapses both sides, or brings back what it collapsed. A side comes back as it was:
+panels closed before stay closed, and floating panels are left alone.
 
 ---
 

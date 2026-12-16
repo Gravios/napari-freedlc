@@ -76,6 +76,7 @@ include-package-data = true
 napari_deeplabcut = [
   "napari.yaml",
   "assets/*.svg",
+  "assets/strip/*.svg",
 ]
 [tool.setuptools.package-dir]
 "" = "src"
