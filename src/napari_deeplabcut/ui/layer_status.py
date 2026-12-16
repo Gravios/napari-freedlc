@@ -24,6 +24,7 @@ from napari_deeplabcut.core.config_sync import (
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import (
     compute_label_progress,
+    get_first_video_image_layer,
     get_uniform_point_size,
     infer_folder_display_name,
     set_uniform_point_size,
@@ -93,7 +94,8 @@ class LayerStatus:
     def refresh(self) -> None:
         active_layer = self.viewer.layers.selection.active
         active_dlc_points = self.keypoint_layer()
-        active_image = self._manager.active_dlc_image_layer()
+        # the session's frames, else a plain video file's (a video is no session's image)
+        active_image = self._manager.active_dlc_image_layer() or get_first_video_image_layer(self.viewer)
         fallback_n_frames = None
         try:
             if active_image is not None and active_image.data.ndim == 4:  # (T, H, W, C)

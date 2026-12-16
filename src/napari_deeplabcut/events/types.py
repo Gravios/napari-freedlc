@@ -33,7 +33,6 @@ __all__ = [
     "LayerEdited",
     "VideoContextChanged",
     "LabelProgressChanged",
-    "VideoLayerAvailability",
     "ImageLayerAdopted",
     "KeypointLayerAdded",
     "KeypointLayersMerged",
@@ -142,13 +141,6 @@ class VideoContextChanged(Event):
 @dataclass(frozen=True)
 class LabelProgressChanged(Event):
     """Labels were added, merged or removed in a way that changes the progress shown."""
-
-
-@dataclass(frozen=True)
-class VideoLayerAvailability(Event):
-    """A video layer became available (True) or the last one went away (False)."""
-
-    available: bool
 
 
 @dataclass(frozen=True)

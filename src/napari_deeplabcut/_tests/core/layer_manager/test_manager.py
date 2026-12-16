@@ -27,7 +27,6 @@ from napari_deeplabcut.events import (
     SessionConflict,
     TracksLayerRemoved,
     VideoContextChanged,
-    VideoLayerAvailability,
 )
 from napari_deeplabcut.tracking.core.data import build_tracking_result_metadata
 
@@ -114,7 +113,6 @@ def connect_signal_recorders(manager):
         removed_points=SignalRecorder(),
         removed_tracks=SignalRecorder(),
         move_image_bottom=SignalRecorder(),
-        video_visibility=SignalRecorder(),
         adopted=SignalRecorder(),
         inserted=SignalRecorder(),
         removed=SignalRecorder(),
@@ -129,7 +127,6 @@ def connect_signal_recorders(manager):
         (KeypointLayersMerged, rec.merged_points, lambda e: (e.layers,)),
         (KeypointLayerRemoved, rec.removed_points, lambda e: (e.layer, e.remaining)),
         (TracksLayerRemoved, rec.removed_tracks, lambda e: (e.layer,)),
-        (VideoLayerAvailability, rec.video_visibility, lambda e: (e.available,)),
         (ExistingLayersAdopted, rec.adopted, lambda e: ()),
         (LayerInsertHandled, rec.inserted, lambda e: (e.layer,)),
         (LayerRemoveHandled, rec.removed, lambda e: (e.layer,)),

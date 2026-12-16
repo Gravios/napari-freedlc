@@ -155,6 +155,16 @@ class VideoSession:
     def layers(self) -> list:
         return [layer for role in ROLES if (layer := self._live(role)) is not None]
 
+    def hold(self, role: str, layer) -> None:
+        """Make ``layer`` the session's layer of ``role``."""
+        self._layers[role] = weakref.ref(layer)
+
+    def release(self, layer) -> None:
+        """Let go of ``layer`` (and of layers napari has already dropped)."""
+        for role, ref in list(self._layers.items()):
+            if ref() is layer or ref() is None:
+                self._layers.pop(role, None)
+
     @property
     def empty(self) -> bool:
         return not self.layers()
@@ -254,10 +264,10 @@ class VideoSessions:
             return ""
         annotation, role = found
         session = self.session(annotation, create=True)
-        held = session._live(role)
+        held = session.layer(role)
         if held is not None and held is not layer:
             return "duplicate"
-        session._layers[role] = weakref.ref(layer)
+        session.hold(role, layer)
         if role == LABELS_FILE:  # a labels layer just read shows the file: its saves merge against that
             session.baseline = SaveBaseline.read(annotation)
         return "new"
@@ -272,9 +282,7 @@ class VideoSessions:
     def _on_removed(self, event) -> None:
         layer = event.value
         for key, session in list(self._sessions.items()):
-            for role, ref in list(session._layers.items()):
-                if ref() is layer or ref() is None:
-                    session._layers.pop(role, None)
+            session.release(layer)
             if session.empty:
                 self._sessions.pop(key, None)
                 session.lock.release()
@@ -302,7 +310,7 @@ class VideoSessions:
             session = self.session(found[0]) if found else None
             if session is None:
                 continue
-            if session._live(found[1]) is not layer:
+            if session.layer(found[1]) is not layer:
                 duplicates.append((session, found[1], layer))
             else:
                 touched.add(id(session))

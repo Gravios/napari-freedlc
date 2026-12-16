@@ -134,3 +134,16 @@ def test_write_labels_records_original_pixels_and_spends_proposals(tmp_path):
 
     assert wa.prune_proposals(ann, FRAMES) == 2  # every proposed image labeled: the file goes
     assert not ann.proposals.exists() and wa.prune_proposals(ann, FRAMES) == 0
+
+
+def test_a_marker_in_labels_parquet_twice_shows_once_the_last_row(tmp_path):
+    """The save keeps the last row of a repeated marker; the layer shows that one too."""
+    long = labels_long(FRAMES[:1])
+    repeated = pd.concat([long, long.iloc[:1].assign(x=99.0)], ignore_index=True)
+    ann = wa.find_workspace_annotation(make_workspace(tmp_path, labels=repeated))
+    data, props, _ = _points_layer(
+        ann, wa.read_long(ann.labels), workspace_config_as_dict(ann.manifest), kind=AnnotationKind.GT
+    )
+    assert len(data) == len(long)
+    first = list(props["properties"]["label"]).index(long.iloc[0]["bodypart"])
+    assert data[first, 2] == 99.0

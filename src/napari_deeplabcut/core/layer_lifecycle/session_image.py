@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 from napari.layers import Image, Points
 
 from ...core.config_sync import layer_source_path
-from ...core.io import is_video
 from ...core.layer_record import frame_paths, root_of, session_info, set_project
 from ...core.metadata import MergePolicy, infer_image_root, read_points_meta, sync_points_from_image, write_points_meta
 from ...core.models import ImageMetadata, PointsMetadata
@@ -23,7 +22,7 @@ from ...core.project_paths import (
     resolve_project_path_from_image_layer,
 )
 from ...core.video_sessions import role_of
-from ...events import ImageLayerAdopted, SessionConflict, VideoContextChanged, VideoLayerAvailability
+from ...events import ImageLayerAdopted, SessionConflict, VideoContextChanged
 
 if TYPE_CHECKING:
     from .manager import LayerLifecycleManager
@@ -48,8 +47,6 @@ class SessionImage:
         self.layer_id = None
         self.meta = ImageMetadata()
         self.project_path = None
-        if not frame_paths(layer):
-            self._manager.bus.publish(VideoLayerAvailability(available=False))
 
     def is_session_image(self, layer: Image) -> bool:
         payload = session_info(layer)
@@ -109,7 +106,7 @@ class SessionImage:
                     exc_info=True,
                 )
 
-        self._manager._single_shot_owned(0, _remove_later)
+        self._manager.defer(0, _remove_later)
 
     def accept(self, layer: Image, index: int | None) -> bool:
         if not self.is_session_image(layer):
@@ -132,12 +129,6 @@ class SessionImage:
 
     def _setup(self, layer: Image, index: int | None = None, *, reorder: bool = True) -> None:
         """Lifecycle-owned setup for an inserted/adopted Image layer."""
-        if not frame_paths(layer):
-            try:
-                if is_video(layer.name):
-                    self._manager.bus.publish(VideoLayerAvailability(available=True))
-            except (AttributeError, TypeError):
-                pass
 
         self.layer_id = id(layer)
         context_changed = self._update_from(layer)

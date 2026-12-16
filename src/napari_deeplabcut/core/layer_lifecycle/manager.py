@@ -25,8 +25,15 @@ from ...events import (
 from ...napari_compat.window import keep_keys_on_canvas
 from ...utils.debug import log_timing
 from ...utils.qt_timers import OwnedTimersMixin
-from . import classify
 from .catalog import LayerCatalog
+from .classify import (
+    has_keypoint_header,
+    is_config_placeholder_points_layer,
+    is_machine_label_layer,
+    is_multianimal,
+    is_tracking_result_layer,
+    points_display_role,
+)
 from .display_settings import apply_points_display_role
 from .frame_remap import fit_layer_to_frames
 from .merge import (
@@ -65,7 +72,7 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
     go to classify.py and catalog.py; the manager keeps those answers as methods for its
     callers. What happened goes out on the viewer's bus: KeypointLayerAdded /
     KeypointLayersMerged / KeypointLayerRemoved, TracksLayerRemoved, ImageLayerAdopted,
-    VideoLayerAvailability, VideoContextChanged, LabelProgressChanged,
+    VideoContextChanged, LabelProgressChanged,
     ExistingLayersAdopted, LayerInsertHandled / LayerRemoveHandled, SessionConflict.
     """
 
@@ -87,12 +94,12 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         self._init_owned_timers()
 
     # What a layer is (classify.py) and which layers there are (catalog.py)
-    is_multianimal = staticmethod(classify.is_multianimal)
-    is_config_placeholder_points_layer = staticmethod(classify.is_config_placeholder_points_layer)
-    is_machine_label_layer = staticmethod(classify.is_machine_label_layer)
-    is_tracking_result_layer = staticmethod(classify.is_tracking_result_layer)
-    points_display_role = staticmethod(classify.points_display_role)
-    validate_header = staticmethod(classify.has_keypoint_header)
+    is_multianimal = staticmethod(is_multianimal)
+    is_config_placeholder_points_layer = staticmethod(is_config_placeholder_points_layer)
+    is_machine_label_layer = staticmethod(is_machine_label_layer)
+    is_tracking_result_layer = staticmethod(is_tracking_result_layer)
+    points_display_role = staticmethod(points_display_role)
+    validate_header = staticmethod(has_keypoint_header)
 
     def is_plottable_traj_layer(self, layer: Any) -> bool:
         return self.catalog.is_plottable_traj_layer(layer)
@@ -138,10 +145,8 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         return store  # typed via TYPE_CHECKING
 
     def iter_managed_points(self) -> Iterator[tuple[Points, KeypointStore]]:
-        """Iterate only live managed Points layers and their stores."""
-        for layer, runtime in self.registry.iter_live_items():
-            if isinstance(layer, Points):
-                yield layer, runtime.store
+        """Live managed Points layers and their stores."""
+        return self.catalog.iter_managed_points()
 
     def managed_points_layers(self) -> tuple[Points, ...]:
         return tuple(layer for layer, _ in self.iter_managed_points())
@@ -163,6 +168,19 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
         provider: PlaceholderConfigDecisionProvider | None,
     ) -> None:
         self._placeholder_config_decision_provider = provider
+
+    @property
+    def placeholder_config_decision_provider(self) -> PlaceholderConfigDecisionProvider | None:
+        """Who decides how an opened config is applied (merge.py asks it); None: the default rule."""
+        return self._placeholder_config_decision_provider
+
+    def defer(self, msec: int, callback) -> None:
+        """Run ``callback`` later, on a timer the manager owns (cancelled with it)."""
+        self._single_shot_owned(msec, callback)
+
+    def remove_layer(self, layer: Layer) -> None:
+        """Take ``layer`` out of the viewer, once napari has finished changing the layer list."""
+        self._remove_layer_if_present(layer)
 
     # ------------------------------------------------------------------ #
     # lifecycle-owned image/project context                              #
@@ -194,9 +212,6 @@ class LayerLifecycleManager(QObject, OwnedTimersMixin):
 
     def image_frames_changed(self, layer: Image) -> None:
         self.session.frames_changed(layer)
-
-    def is_dlc_session_image_layer(self, layer: Image) -> bool:
-        return self.session.is_session_image(layer)
 
     def active_dlc_image_layer(self) -> Image | None:
         return self.session.layer()

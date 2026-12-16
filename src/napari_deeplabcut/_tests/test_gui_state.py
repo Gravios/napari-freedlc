@@ -74,11 +74,11 @@ def test_a_cancelled_close_keeps_the_config_merge_question(
     manager = keypoint_controls.layer_manager
     _answer_close(monkeypatch, QMessageBox.StandardButton.No)
     keypoint_controls.on_close(_CloseEvent())
-    assert manager._placeholder_config_decision_provider is keypoint_controls.config_merge_dialog
+    assert manager.placeholder_config_decision_provider is keypoint_controls.config_merge_dialog
 
     _answer_close(monkeypatch, QMessageBox.StandardButton.Yes)
     keypoint_controls.on_close(_CloseEvent())
-    assert manager._placeholder_config_decision_provider is None  # closing for real tears down
+    assert manager.placeholder_config_decision_provider is None  # closing for real tears down
     manager.set_placeholder_config_decision_provider(keypoint_controls.config_merge_dialog)
 
 

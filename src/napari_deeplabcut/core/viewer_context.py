@@ -5,8 +5,8 @@ its layer lifecycle manager and its held-key repeat timers live on the context, 
 the modules that own them on first use (``core/edit_history.py``,
 ``core/video_sessions.py``, ``core/layer_lifecycle/spawn.py``, ``config/keybinds.py``).
 :func:`viewer_context` is the one registry of per-viewer state above the adapters: the
-event bus stays with the events layer below (``events.event_bus``; the context hands it
-out), and napari_compat marks the windows whose controls hand keys back to the canvas.
+event bus stays with the events layer below (``events.event_bus``), and napari_compat
+marks the windows whose controls hand keys back to the canvas.
 
 What is not per viewer stays where it is, on purpose:
 
@@ -22,7 +22,7 @@ from __future__ import annotations
 import weakref
 from typing import TYPE_CHECKING, Any
 
-from napari_deeplabcut.events import event_bus, unwrap
+from napari_deeplabcut.events import unwrap
 
 if TYPE_CHECKING:
     from napari_deeplabcut.core.edit_history import EditHistory
@@ -46,10 +46,6 @@ class ViewerContext:
     @property
     def viewer(self):
         return self._viewer()
-
-    @property
-    def bus(self):
-        return event_bus(self._viewer())
 
 
 _contexts: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()

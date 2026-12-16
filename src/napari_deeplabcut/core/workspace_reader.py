@@ -141,16 +141,42 @@ def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: 
     machine = kind is AnnotationKind.MACHINE
     multi = bool(config.get("multianimalproject"))
     slots = keypoint_slots(config)
-    header = KeypointSchema.from_config(config)
-    slot_index = {slot: k for k, slot in enumerate(slots)}
+    paths = _frame_axis(annotation, long)
+    rows = _marker_rows(annotation, long, slots, paths, multi=multi, likelihood=machine)
 
-    # The frame axis: every frame of the video (the image layer's), and any image a marker is on.
+    data = np.array([[f, y, x] for f, _, y, x, _ in rows], dtype=float).reshape(-1, 3)
+    labels = [slots[s][1] for _, s, *_ in rows]
+    ids = [slots[s][0] if multi else "" for _, s, *_ in rows]
+    props = _layer_properties(
+        annotation, config, labels, ids, [p for *_, p in rows] if machine else None, paths, machine=machine
+    )
+    source = annotation.proposals if machine else annotation.labels
+    attach_source_and_io_to_layer_kwargs(props, source)
+    metadata = props["metadata"]
+    metadata["io"]["kind"] = kind
+    metadata["project"] = str(annotation.root)
+    role = LayerRole.PROPOSALS if machine else LayerRole.LABELS
+    stamp(metadata, LayerRecord(role, str(annotation.dir), str(annotation.root), multi_animal=multi))
+    return data, props, "points"
+
+
+def _frame_axis(annotation: WorkspaceAnnotation, long) -> list[str]:
+    """The layer's frame paths: every frame of the video (the image layer's), and any image a marker is on."""
     images = {p.name for p in annotation.frames()} | {str(i) for i in long["image"]}
     _, paths = encode_categories([str(Path(*annotation.row_key(n))) for n in images], return_unique=True)
-    frame_of = {Path(key).name: k for k, key in enumerate(paths)}
+    return list(paths)
 
-    rows, unknown = [], set()
-    has_likelihood = machine and "likelihood" in long.columns
+
+def _marker_rows(annotation, long, slots, paths, *, multi: bool, likelihood: bool) -> list[tuple]:
+    """``(frame, slot, y, x, likelihood)`` per placed marker the project has, in frame then project order.
+
+    labels.parquet holds one row per marker; should a marker be there twice, the last row
+    counts, as it does when the layer is saved.
+    """
+    slot_index = {slot: k for k, slot in enumerate(slots)}
+    frame_of = {Path(key).name: k for k, key in enumerate(paths)}
+    has_likelihood = likelihood and "likelihood" in long.columns
+    found, unknown = {}, set()
     for entry in long.itertuples(index=False):
         x, y = float(entry.x), float(entry.y)
         if not (np.isfinite(x) and np.isfinite(y)):
@@ -160,25 +186,24 @@ def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: 
             unknown.add(slot)
             continue
         p = float(entry.likelihood) if has_likelihood else np.nan
-        rows.append((frame_of[str(entry.image)], slot_index[slot], y, x, p))
+        frame = frame_of[str(entry.image)]
+        found[(frame, slot_index[slot])] = (frame, slot_index[slot], y, x, p)
     if unknown:
         logger.warning("%s: markers the project does not have were left out: %s", annotation.dir, sorted(unknown))
-    rows.sort(key=lambda r: (r[0], r[1]))
+    return [found[key] for key in sorted(found)]
 
-    data = np.array([[f, y, x] for f, _, y, x, _ in rows], dtype=float).reshape(-1, 3)
-    labels = [slots[s][1] for _, s, *_ in rows]
-    ids = [slots[s][0] if multi else "" for _, s, *_ in rows]
-    likelihood = [p for *_, p in rows] if machine else None
 
+def _layer_properties(annotation, config, labels, ids, likelihood, paths, *, machine: bool) -> dict:
+    """The layer's properties, colours, sizes and display metadata, as the project's config says."""
     colormap = str(config.get("colormap", DEFAULT_SINGLE_ANIMAL_CMAP))
     dotsize = config.get("dotsize")
     bodypart_sizes = config.get("bodypart_sizes")
     props = populate_keypoint_layer_properties(
-        header,
+        KeypointSchema.from_config(config),
         labels=labels,
         ids=ids,
         likelihood=likelihood,
-        paths=list(paths),
+        paths=paths,
         colormap=colormap,
         bodypart_colors=config.get("bodypart_colors"),
         bodypart_sizes=bodypart_sizes,
@@ -186,16 +211,10 @@ def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: 
     )
     source = annotation.proposals if machine else annotation.labels
     props["name"] = f"{annotation.video_id} {'proposals' if machine else 'labels'}"
-    metadata = props["metadata"]
-    metadata.update(root=str(source.parent), name=props["name"], config_colormap=colormap)
+    props["metadata"].update(root=str(source.parent), name=props["name"], config_colormap=colormap)
     if dotsize is not None:
-        metadata["dotsize"] = float(dotsize)
+        props["metadata"]["dotsize"] = float(dotsize)
     if bodypart_sizes:
         default = float(dotsize) if dotsize is not None else float(props["size"])
         props["size"] = np.array([float(bodypart_sizes.get(b, default)) for b in labels])
-    attach_source_and_io_to_layer_kwargs(props, source)
-    metadata["io"]["kind"] = kind
-    metadata["project"] = str(annotation.root)
-    role = LayerRole.PROPOSALS if machine else LayerRole.LABELS
-    stamp(metadata, LayerRecord(role, str(annotation.dir), str(annotation.root), multi_animal=multi))
-    return data, props, "points"
+    return props

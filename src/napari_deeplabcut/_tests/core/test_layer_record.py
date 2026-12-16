@@ -129,6 +129,7 @@ def test_set_project_keeps_a_known_one_when_asked_and_tells_the_record():
     assert record_of(layer).project == "/p1"
     set_project(layer, "/p2")
     assert project_of(layer) == "/p2"
+    assert record_of(layer).project == "/p2"  # the record follows when a project is overwritten
 
 
 def test_the_other_accessors_read_their_keys():

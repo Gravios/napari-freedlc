@@ -102,7 +102,7 @@ def merge_config_placeholder(manager: LayerLifecycleManager, layer: Points) -> P
         message = ""
 
     action = resolve_placeholder_action(
-        manager._placeholder_config_decision_provider,
+        manager.placeholder_config_decision_provider,
         placeholder_layer=layer,
         managed_layers=tuple(ly for ly, _ in managed if ly is not layer),
         added_keypoints=diff,
@@ -122,10 +122,7 @@ def merge_config_placeholder(manager: LayerLifecycleManager, layer: Points) -> P
             "Cancelling placeholder config insertion for layer=%r",
             getattr(layer, "name", layer),
         )
-        manager._single_shot_owned(
-            LAYER_REMOVAL_DELAY_MS,
-            lambda ly=layer: manager._remove_layer_if_present(ly),
-        )
+        manager.defer(LAYER_REMOVAL_DELAY_MS, lambda ly=layer: manager.remove_layer(ly))
         return action
 
     # APPLY_TO_CURRENT
@@ -168,11 +165,11 @@ def merge_config_placeholder(manager: LayerLifecycleManager, layer: Points) -> P
         store.layer = managed_layer
 
     def _finalize_placeholder_apply(ly=layer, affected=tuple(affected_layers)):
-        manager._remove_layer_if_present(ly)
+        manager.remove_layer(ly)
         manager.bus.publish(KeypointLayersMerged(layers=tuple(affected)))
         manager.bus.publish(LabelProgressChanged())
 
-    manager._single_shot_owned(LAYER_REMOVAL_DELAY_MS, _finalize_placeholder_apply)
+    manager.defer(LAYER_REMOVAL_DELAY_MS, _finalize_placeholder_apply)
     return action
 
 

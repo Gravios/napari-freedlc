@@ -135,6 +135,11 @@ def _md(source) -> dict:
     return metadata if isinstance(metadata, dict) else {}
 
 
+def _dict_at(source, key: str) -> dict | None:
+    value = _md(source).get(key)
+    return value if isinstance(value, dict) else None
+
+
 def _writable(layer) -> dict:
     """The layer's metadata dict, made one if it has none (writes go into it in place)."""
     if not isinstance(layer.metadata, dict):
@@ -166,8 +171,8 @@ def set_project(layer, project, *, keep_existing: bool = False) -> None:
     if not (keep_existing and md.get("project")):
         md["project"] = str(project)
     raw = md.get(RECORD_KEY)
-    if isinstance(raw, dict) and not raw.get("project"):
-        raw["project"] = str(project)
+    if isinstance(raw, dict) and raw.get("project") != md["project"]:
+        raw["project"] = md["project"]  # the record names the same project as the metadata
 
 
 def root_of(source) -> str | None:
@@ -180,9 +185,8 @@ def set_root(layer, root) -> None:
 
 
 def session_info(source) -> dict | None:
-    """An image or video layer's session role and project (core/project_paths.dlc_layer_meta)."""
-    info = _md(source).get("dlc")
-    return info if isinstance(info, dict) else None
+    """An image layer's session role and project (core/project_paths.dlc_layer_meta)."""
+    return _dict_at(source, "dlc")
 
 
 def set_session_info(layer, info: dict) -> None:
@@ -278,8 +282,7 @@ def set_frame_paths(layer, paths) -> None:
 # ---------------------------------------------------------------------------- tracking results
 def tracking_info(source) -> dict | None:
     """A tracking result's record of how it was made (tracker, source layer, query frame)."""
-    info = _md(source).get("ndlc_tracking")  # tracking.core.data.TRACKING_LAYER_METADATA_KEY
-    return info if isinstance(info, dict) else None
+    return _dict_at(source, "ndlc_tracking")  # tracking.core.data.TRACKING_LAYER_METADATA_KEY
 
 
 # ---------------------------------------------------------------------------- the trails layer
