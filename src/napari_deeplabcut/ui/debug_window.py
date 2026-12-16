@@ -1,6 +1,7 @@
 # src/napari_deeplabcut/ui/debug_window.py
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 
 from qtpy.QtCore import Qt
@@ -17,6 +18,8 @@ from qtpy.QtWidgets import (
 )
 
 from napari_deeplabcut.utils.debug import InMemoryDebugRecorder, build_debug_report
+
+logger = logging.getLogger(__name__)
 
 
 def make_log_text_provider(
@@ -125,6 +128,7 @@ class DebugTextWindow(QDialog):
         try:
             text = self._text_provider()
         except Exception as exc:
+            logger.debug("Could not build the debug report", exc_info=True)
             text = f"[debug-window] failed to build debug text\n\n{exc!r}"
 
         self._text_edit.setPlainText(text or "<no debug text available>")
@@ -137,4 +141,5 @@ class DebugTextWindow(QDialog):
             QApplication.clipboard().setText(text)
             self._status_label.setText("Copied to clipboard")
         except Exception:
+            logger.debug("Could not copy the debug report", exc_info=True)
             self._status_label.setText("Could not copy to clipboard")

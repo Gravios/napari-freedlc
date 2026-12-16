@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from pydantic import ValidationError
+
 import napari_deeplabcut.core.io as io
 from napari_deeplabcut.core.layer_record import frame_paths, project_of, root_of
 from napari_deeplabcut.core.metadata import read_points_meta
@@ -75,7 +77,7 @@ def resolve_config_path_from_layer(
         logger.debug("Could not read the layer's metadata for its config", exc_info=True)
         pts_meta = None
 
-    if pts_meta is not None and not hasattr(pts_meta, "errors"):
+    if pts_meta is not None and not isinstance(pts_meta, ValidationError):
         try:
             ctx = infer_dlc_project_from_points_meta(
                 pts_meta,

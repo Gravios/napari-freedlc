@@ -42,7 +42,7 @@ def _layer_display_name(layer: Points | None) -> str:
         return "—"
     try:
         return str(getattr(layer, "name", "Unnamed layer"))
-    except Exception:
+    except (RuntimeError, TypeError):
         return "Unnamed layer"
 
 
@@ -443,7 +443,7 @@ class TrackingMergeDialog(QDialog):
             return data
         try:
             return TrackingMergePolicy(str(data))
-        except Exception:
+        except ValueError:
             return TrackingMergePolicy.FILL_MISSING
 
     # ------------------------------------------------------------------ #

@@ -14,6 +14,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, Protocol
 
 from napari.layers import Points
+from pydantic import ValidationError
 
 from ...core.layer_record import keypoint_schema, marker_style, project_of, set_marker_style
 from ...core.layer_versioning import mark_layer_presentation_changed
@@ -139,7 +140,7 @@ def merge_config_placeholder(manager: LayerLifecycleManager, layer: Points) -> P
             drop_controls=True,
             drop_header=False,
         )
-        if not hasattr(pts, "errors"):
+        if not isinstance(pts, ValidationError):
             updated = pts.model_copy(update={"header": new_header})
             write_points_meta(
                 managed_layer,

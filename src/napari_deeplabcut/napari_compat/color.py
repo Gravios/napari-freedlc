@@ -66,7 +66,7 @@ def patch_color_manager_guess_continuous() -> None:
                 color_map = np.asarray(color_map)
                 dtype = color_map.dtype
             return np.issubdtype(dtype, np.floating)
-        except Exception:  # pragma: no cover
+        except (AttributeError, TypeError):
             return False
 
     for module_name, module in targets:

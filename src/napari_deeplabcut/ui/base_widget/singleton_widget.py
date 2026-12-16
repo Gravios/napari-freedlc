@@ -72,10 +72,8 @@ class ViewerSingletonWidget(QWidget, OwnedTimersMixin):
     def _is_qt_alive(widget) -> bool:
         try:
             widget.objectName()  # any QObject call is enough
-        except RuntimeError:
+        except RuntimeError:  # its C++ object is gone
             return False
-        except Exception:
-            return True
         return True
 
     @classmethod

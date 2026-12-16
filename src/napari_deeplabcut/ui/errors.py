@@ -33,7 +33,7 @@ def report_error(what: str, err: BaseException, *, parent=None) -> None:
     try:
         from qtpy.QtCore import Qt
         from qtpy.QtWidgets import QApplication, QMessageBox
-    except Exception:  # no Qt: the log has it
+    except ImportError:
         return
     if QApplication.instance() is None or any(box.isVisible() for box in _open_boxes):
         return

@@ -85,9 +85,12 @@ The readers build a new layer's metadata as a dict and stamp its record
 
 ## Errors and timing
 
-- In `core`, an `except Exception` either logs what it caught or re-raises; a handler
-  that stays quiet names the errors it expects (`(TypeError, ValueError)`, ...). The
-  architecture test checks it.
+- An `except Exception` logs what it caught, reports it (ui/errors.py, the bus's error
+  handler) or re-raises; a handler that stays quiet names the errors it expects
+  (`(TypeError, ValueError)`, ...). The architecture test checks every module but the
+  debug recorder, a logging handler that must not log.
+- A metadata read that can fail returns the model or a pydantic `ValidationError`;
+  callers check `isinstance(result, ValidationError)`.
 - Work is deferred to the Qt event loop through `utils/qt_timers.py` only: `later(msec,
   callback, owner=...)`, or the named, coalescing timers of `OwnedTimersMixin`. Timers that
   repeat or debounce belong to their owners.

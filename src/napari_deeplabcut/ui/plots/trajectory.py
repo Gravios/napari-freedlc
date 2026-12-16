@@ -33,6 +33,7 @@ from napari_deeplabcut.core.layer_record import keypoint_schema, marker_style
 from napari_deeplabcut.core.layers import (
     get_first_image_layer,
     get_first_video_image_layer,
+    properties_of,
 )
 from napari_deeplabcut.events import (
     ActiveLayerChanged,
@@ -174,7 +175,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
     def _plot_mode(self) -> str:
         try:
             return "individual" if "individual" in str(self._get_color_mode()).lower() else "bodypart"
-        except Exception:
+        except (AttributeError, TypeError):
             return "bodypart"
 
     def _reset_axes(self) -> None:
@@ -189,7 +190,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         """Return a cycle mapping with string keys for robust lookups."""
         try:
             return {str(k): v for k, v in (mapping or {}).items()}
-        except Exception:
+        except (AttributeError, TypeError):
             return {}
 
     @staticmethod
@@ -335,7 +336,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         if self.layer_manager.is_tracking_result_layer(layer):
             return self._tracking_result_plot_properties(layer)
 
-        props = getattr(layer, "properties", {}) or {}
+        props = properties_of(layer)
         return props if isinstance(props, dict) else {}
 
     def _tracking_result_plot_properties(self, layer: Points) -> dict[str, object]:
@@ -352,7 +353,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         try:
             data = getattr(layer, "data", None)
             n_rows = len(data) if data is not None else 0
-        except Exception:
+        except (TypeError, RuntimeError):
             n_rows = 0
 
         features = getattr(layer, "features", None)
@@ -369,7 +370,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
             except Exception:
                 logger.debug("Trajectory plot: failed to read tracking layer.features", exc_info=True)
 
-        props = getattr(layer, "properties", {}) or {}
+        props = properties_of(layer)
         if isinstance(props, dict):
             for key, value in props.items():
                 key_str = str(key)
@@ -657,7 +658,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
 
             try:
                 n_frames = int(img.data.shape[0])
-            except Exception:
+            except (AttributeError, IndexError, TypeError):
                 return
 
             max_window = max(_MIN_TRAJ_PLOT_WINDOW, n_frames - 1)
@@ -739,12 +740,12 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
 
         try:
             labels_arr = np.asarray(labels, dtype=object).ravel()
-        except Exception:
+        except (TypeError, ValueError):
             return set()
 
         try:
             ids_arr = np.asarray(ids, dtype=object).ravel() if ids is not None else None
-        except Exception:
+        except (TypeError, ValueError):
             ids_arr = None
 
         mode = self._plot_mode()
@@ -753,7 +754,7 @@ class TrajectoryMatplotlibCanvas(QWidget, OwnedTimersMixin):
         for idx in selected:
             try:
                 i = int(idx)
-            except Exception:
+            except (TypeError, ValueError):
                 continue
             if not (0 <= i < len(labels_arr)):
                 continue

@@ -9,6 +9,7 @@ import pandas as pd
 from napari.layers import Points
 
 from napari_deeplabcut.core.layer_lifecycle import get_or_create_layer_manager
+from napari_deeplabcut.core.layers import properties_of
 
 if TYPE_CHECKING:
     from napari_deeplabcut.core.layer_lifecycle import LayerLifecycleManager
@@ -39,7 +40,7 @@ def extract_layer_data_and_features(layer: Points) -> tuple[np.ndarray, pd.DataF
         feat_df = pd.DataFrame(features).reset_index(drop=True).copy()
 
     if len(feat_df) != len(data):
-        props = getattr(layer, "properties", {}) or {}
+        props = properties_of(layer)
         feat_df = pd.DataFrame(props).reset_index(drop=True)
         if len(feat_df) != len(data):
             raise ValueError(
@@ -82,7 +83,7 @@ def pick_semantic_series(
         if len(out) == len(df):
             return out.reset_index(drop=True)
 
-    props = getattr(layer, "properties", {}) or {}
+    props = properties_of(layer)
     vals = props.get(fallback_prop, None)
     if vals is None:
         return pd.Series([""] * len(df), index=df.index, dtype=object)

@@ -12,6 +12,7 @@ from typing import Any
 
 import numpy as np
 from napari.layers import Points
+from pydantic import ValidationError
 
 from ...core.layer_record import LayerRole, record_of
 from ...core.metadata import read_points_meta
@@ -60,7 +61,7 @@ def points_display_role(layer: Any) -> PointsDisplaySource | None:
 def has_keypoint_header(layer: Points) -> bool:
     """The layer's metadata is valid and holds a keypoint schema."""
     res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
-    if hasattr(res, "errors") or getattr(res, "header", None) is None:
+    if isinstance(res, ValidationError) or getattr(res, "header", None) is None:
         logger.debug("Points layer %r has no valid keypoint schema: %s", getattr(layer, "name", layer), res)
         return False
     return True

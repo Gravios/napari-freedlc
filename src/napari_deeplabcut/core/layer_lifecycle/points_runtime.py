@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from napari.layers import Points
 from napari.utils.events import Event
 from napari.utils.history import update_save_history
+from pydantic import ValidationError
 
 from ...core import keypoints
 from ...core.edit_history import install_edit_history
@@ -130,7 +131,7 @@ def wire_points_layer(manager: LayerLifecycleManager, layer: Points) -> Keypoint
         return existing
 
     mig = migrate_points_layer_metadata(layer)
-    if hasattr(mig, "errors"):
+    if isinstance(mig, ValidationError):
         logger.warning(
             "Points metadata validation failed during wiring for layer=%r: %s",
             getattr(layer, "name", layer),

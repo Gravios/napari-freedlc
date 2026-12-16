@@ -15,6 +15,7 @@ import numpy as np
 from napari.layers import Points
 
 from napari_deeplabcut.core import keypoints
+from napari_deeplabcut.core.layers import properties_of
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,7 @@ class PointsColoring:
             try:
                 layer.face_color_mode = "direct"
             except Exception:
+                logger.debug("Could not switch the layer to direct colours", exc_info=True)
                 pass
             return
 
@@ -43,7 +45,7 @@ class PointsColoring:
         if prop not in cycles or not cycles[prop]:
             return
 
-        props = getattr(layer, "properties", {}) or {}
+        props = properties_of(layer)
         values = props.get(prop, None)
 
         # id mode on single-animal / blank ids -> fallback to label
@@ -53,7 +55,7 @@ class PointsColoring:
                 if len(vals) == 0 or all(v in ("", None) or keypoints.is_nan_value(v) for v in vals):
                     prop = "label"
                     values = props.get("label", None)
-            except Exception:
+            except (TypeError, ValueError):
                 prop = "label"
                 values = props.get("label", None)
 
@@ -61,6 +63,7 @@ class PointsColoring:
             try:
                 layer.face_color_mode = "direct"
             except Exception:
+                logger.debug("Could not switch the layer to direct colours", exc_info=True)
                 pass
             return
 
@@ -70,9 +73,11 @@ class PointsColoring:
             layer.face_color_mode = "cycle"
             layer.events.face_color()
         except Exception:
+            logger.debug("Could not colour the layer by its property; colouring directly", exc_info=True)
             try:
                 layer.face_color_mode = "direct"
             except Exception:
+                logger.debug("Could not switch the layer to direct colours", exc_info=True)
                 pass
 
     def resolved_cycle(self, layer: Points) -> dict:
@@ -84,7 +89,7 @@ class PointsColoring:
         cycles = resolver.get_face_color_cycles(layer) or {}
 
         prop = resolver.get_active_color_property(layer)
-        props = getattr(layer, "properties", {}) or {}
+        props = properties_of(layer)
         values = props.get(prop)
 
         if prop == "id":
@@ -92,7 +97,7 @@ class PointsColoring:
                 vals = np.asarray(values, dtype=object).ravel() if values is not None else np.array([], dtype=object)
                 if len(vals) == 0 or all(v in ("", None) or keypoints.is_nan_value(v) for v in vals):
                     prop = "label"
-            except Exception:
+            except (TypeError, ValueError):
                 prop = "label"
 
         cycle = cycles.get(prop, {}) or {}

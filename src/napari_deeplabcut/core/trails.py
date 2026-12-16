@@ -15,6 +15,7 @@ from napari_deeplabcut.core import keypoints
 from napari_deeplabcut.core.layer_changes import deferred_while_busy
 from napari_deeplabcut.core.layer_record import marker_style, record_of, root_of, set_trails_source, trails_source
 from napari_deeplabcut.core.layer_versioning import layer_change_generations
+from napari_deeplabcut.core.layers import properties_of
 from napari_deeplabcut.core.models import TrailsDisplayConfig
 from napari_deeplabcut.core.sidecar import get_trails_config, set_trails_config
 
@@ -83,7 +84,7 @@ def active_trails_color_property(
         categories_for_color: values to color by
         is_multi: whether the layer is multi-animal
     """
-    props = getattr(layer, "properties", {}) or {}
+    props = properties_of(layer)
     labels = props.get("label")
     ids = props.get("id")
 
@@ -185,7 +186,7 @@ def trails_track_ids(layer: Points, *, is_multi: bool) -> np.ndarray:
       - (id, label) for multi-animal
       - label for single-animal
     """
-    props = getattr(layer, "properties", {}) or {}
+    props = properties_of(layer)
     labels = props.get("label")
     ids = props.get("id")
 
@@ -533,7 +534,7 @@ class TrailsController:
             return
 
         try:
-            new_props = dict(getattr(self._trails, "properties", {}) or {})
+            new_props = dict(properties_of(self._trails))
             new_props.update(payload.properties)
             self._trails.properties = new_props
 

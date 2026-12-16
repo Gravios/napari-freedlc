@@ -13,6 +13,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from napari.layers import Image, Points
+from pydantic import ValidationError
 
 from ...core.config_sync import layer_source_path
 from ...core.layer_record import frame_paths, root_of, session_info, set_project
@@ -213,7 +214,7 @@ class SessionImage:
                 continue
 
             res = read_points_meta(ly, migrate_legacy=True, drop_controls=False, drop_header=False)
-            if hasattr(res, "errors"):
+            if isinstance(res, ValidationError):
                 logger.warning(
                     "Points metadata validation failed during sync for layer=%r: %s",
                     getattr(ly, "name", ly),
@@ -231,7 +232,7 @@ class SessionImage:
                 migrate_legacy=True,
                 validate=True,
             )
-            if hasattr(out, "errors"):
+            if isinstance(out, ValidationError):
                 logger.warning(
                     "Failed to write synced points metadata for layer=%r: %s",
                     getattr(ly, "name", ly),

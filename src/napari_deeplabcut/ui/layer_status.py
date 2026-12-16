@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from napari.layers import Points
+from pydantic import ValidationError
 from qtpy.QtWidgets import QWidget
 
 from napari_deeplabcut.core.config_sync import (
@@ -81,9 +82,10 @@ class LayerStatus:
         try:
             res = read_points_meta(active, migrate_legacy=True, drop_controls=True, drop_header=False)
         except Exception:
+            logger.debug("Could not read the active layer's metadata", exc_info=True)
             return None
 
-        if hasattr(res, "errors"):
+        if isinstance(res, ValidationError):
             return None
 
         if getattr(res, "header", None) is None:

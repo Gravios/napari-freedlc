@@ -394,7 +394,7 @@ class KeypointControls(ViewerSingletonWidget):
         if selector is not None:
             try:
                 selector.currentTextChanged.connect(self._update_colormap)
-            except Exception:
+            except (RuntimeError, TypeError):
                 pass
 
         self.coloring.apply(layer)
@@ -419,7 +419,7 @@ class KeypointControls(ViewerSingletonWidget):
         """
         try:
             active = self.viewer.layers.selection.active
-        except Exception:
+        except (AttributeError, RuntimeError):
             active = None
 
         if active is None:
@@ -648,7 +648,7 @@ class KeypointControls(ViewerSingletonWidget):
         menu.bind(None)
         try:
             self._layout.removeWidget(menu)
-        except Exception:
+        except RuntimeError:
             pass
         menu.deleteLater()
 

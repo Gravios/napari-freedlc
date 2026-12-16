@@ -57,7 +57,7 @@ def docked_widgets(viewer) -> Iterator[tuple[str, object]]:
     window = _window(viewer)
     try:
         yield from dict(window.dock_widgets).items()
-    except Exception:
+    except (AttributeError, RuntimeError):
         return
 
 
@@ -72,7 +72,7 @@ def canvas_widget(viewer):
     viewer_widget = qt_viewer(viewer)
     try:
         return viewer_widget.canvas.native
-    except Exception:
+    except (AttributeError, RuntimeError):
         return None
 
 

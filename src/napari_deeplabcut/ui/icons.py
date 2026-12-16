@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 from importlib.resources import files
 
@@ -7,6 +8,8 @@ from napari.settings import get_settings
 from qtpy.QtCore import Qt
 from qtpy.QtGui import QIcon
 from qtpy.QtWidgets import QToolButton
+
+logger = logging.getLogger(__name__)
 
 _PACKAGE = "napari_deeplabcut"
 
@@ -34,6 +37,7 @@ def _normalize_theme(theme: str | None = None) -> str:
         try:
             theme = str(get_settings().appearance.theme)
         except Exception:
+            logger.debug("Could not read napari's theme", exc_info=True)
             theme = "dark"
 
     theme = str(theme).strip().lower()

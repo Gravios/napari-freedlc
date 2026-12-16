@@ -269,7 +269,7 @@ class Shortcuts(QDialog):
                     widget.property("ndlc_tracking_controls")
                 ):
                     return dock_of(widget)
-        except Exception:
+        except (AttributeError, RuntimeError):
             return None
 
         return None
@@ -303,7 +303,7 @@ class Shortcuts(QDialog):
             return None
         try:
             return self.viewer.layers.selection.active
-        except Exception:
+        except (AttributeError, RuntimeError):
             return None
 
     def _availability_for_spec(self, spec) -> tuple[bool, str | None]:

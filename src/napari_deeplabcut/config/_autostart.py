@@ -6,6 +6,7 @@ from weakref import WeakSet
 
 import napari
 from napari.layers import Points
+from pydantic import ValidationError
 
 from napari_deeplabcut.config.settings import get_auto_open_keypoint_controls
 from napari_deeplabcut.core.metadata import read_points_meta
@@ -25,7 +26,7 @@ def _is_dlc_points_layer(layer) -> bool:
         return False
 
     res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
-    if hasattr(res, "errors"):
+    if isinstance(res, ValidationError):
         return False
     return res.header is not None
 

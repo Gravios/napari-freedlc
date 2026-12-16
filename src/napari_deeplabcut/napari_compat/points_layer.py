@@ -90,6 +90,7 @@ def install_add_wrapper(layer, *, add_impl, schedule_recolor) -> None:
             try:
                 schedule_recolor(this)
             except Exception:
+                logger.debug("Could not schedule the recolouring of an added point", exc_info=True)
                 pass
             return res
 

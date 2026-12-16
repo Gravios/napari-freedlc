@@ -89,7 +89,7 @@ class NapariEventAdapter:
         for emitter, callback in self._connections:
             try:
                 emitter.disconnect(callback)
-            except Exception:
+            except (TypeError, ValueError, RuntimeError):
                 pass
         self._connections.clear()
 
@@ -186,5 +186,5 @@ class NapariEventAdapter:
         for emitter, callback in entry[1].values():
             try:
                 emitter.disconnect(callback)
-            except Exception:
+            except (TypeError, ValueError, RuntimeError):
                 pass

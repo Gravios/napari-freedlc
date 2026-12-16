@@ -182,8 +182,10 @@ def _silent_broad_handlers(path: Path) -> list[str]:
         if node.type is not None and ast.unparse(node.type) not in ("Exception", "BaseException"):
             continue
         body = ast.Module(body=node.body, type_ignores=[])
-        logs = any(
-            isinstance(s, ast.Expr) and isinstance(s.value, ast.Call) and "log" in ast.unparse(s.value.func)
+        logs = any(  # logged, or reported to the user (ui/errors.py) or the bus's error handler
+            isinstance(s, ast.Expr)
+            and isinstance(s.value, ast.Call)
+            and any(word in ast.unparse(s.value.func) for word in ("log", "report"))
             for s in node.body
         )
         raises = any(isinstance(s, ast.Raise) for s in ast.walk(body))
@@ -192,12 +194,17 @@ def _silent_broad_handlers(path: Path) -> list[str]:
     return found
 
 
-def test_core_catches_no_broad_exception_silently():
-    """In core, a broad handler logs what it caught (or re-raises); quiet ones name what they expect."""
+#: the debug recorder is a logging handler: logging from it would recurse
+QUIET_MODULES = ("utils.debug",)
+
+
+def test_no_broad_exception_is_caught_silently():
+    """A broad handler logs or reports what it caught (or re-raises); quiet ones name what they expect."""
     offending = []
     for module, path in sorted(_modules().items()):
-        if _layer(module) == [name for name, _ in LAYERS].index("core"):
-            offending += _silent_broad_handlers(path)
+        if module.removeprefix(NAME + ".") in QUIET_MODULES:
+            continue
+        offending += _silent_broad_handlers(path)
     assert not offending, "narrow these handlers or log what they catch:\n" + "\n".join(offending)
 
 

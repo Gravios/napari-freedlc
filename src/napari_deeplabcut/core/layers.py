@@ -184,6 +184,12 @@ def get_first_image_layer(viewer_or_layers: Any) -> Any | None:
     return find_first_layer(viewer_or_layers, Image)
 
 
+def properties_of(layer: Any) -> dict:
+    """The layer's per-point properties (``{}`` for a layer without them)."""
+    props = getattr(layer, "properties", None)
+    return props if isinstance(props, dict) else {}
+
+
 def get_first_video_image_layer(viewer_or_layers: Any) -> Any | None:
     """First Image layer that looks like a video (>=3D data)."""
 
@@ -234,7 +240,7 @@ def get_uniform_point_size(layer: Points, *, default: int = 6) -> int:
     try:
         arr = np.asarray(size, dtype=float).ravel()
         if own and arr.size:
-            labels = np.asarray((getattr(layer, "properties", {}) or {}).get("label", []), dtype=object)
+            labels = np.asarray(properties_of(layer).get("label", []), dtype=object)
             if len(labels) == arr.size:
                 arr = arr[~np.isin(labels.astype(str), [str(k) for k in own])]
             if arr.size == 0:
@@ -442,7 +448,7 @@ def apply_bodypart_sizes(layer: Points, indices=None) -> bool:
     sizes = style.bodypart_sizes
     if not sizes:
         return False
-    labels = np.asarray((getattr(layer, "properties", {}) or {}).get("label", []), dtype=object)
+    labels = np.asarray(properties_of(layer).get("label", []), dtype=object)
     current = np.array(layer.size, dtype=float, ndmin=1)
     if len(labels) != len(current) or len(current) == 0:
         return False
@@ -569,7 +575,7 @@ def infer_observed_bodypart_names(layer: Points) -> list[str]:
     """
     Ordered unique bodypart labels actually present in the active napari layer.
     """
-    props = getattr(layer, "properties", {}) or {}
+    props = properties_of(layer)
     labels = np.asarray(props.get("label", []), dtype=object).ravel()
 
     out: list[str] = []
@@ -592,7 +598,7 @@ def infer_observed_individual_names(layer: Points) -> list[str]:
     Single-animal convention:
     - no ids / blank ids -> ['']
     """
-    props = getattr(layer, "properties", {}) or {}
+    props = properties_of(layer)
     ids_raw = props.get("id", None)
     if ids_raw is None:
         return [""]
@@ -626,7 +632,7 @@ def _iter_labeled_slots(layer: Points):
     if data.ndim < 2 or data.shape[1] == 0:
         return
 
-    props = getattr(layer, "properties", {}) or {}
+    props = properties_of(layer)
     labels = np.asarray(props.get("label", []), dtype=object).ravel()
     ids_raw = props.get("id", None)
 
@@ -666,7 +672,7 @@ def _labeled_slot_arrays(layer: Points) -> tuple[np.ndarray, np.ndarray, np.ndar
     data = np.asarray(getattr(layer, "data", []))
     if data.ndim < 2 or data.shape[1] == 0:
         return empty
-    props = getattr(layer, "properties", {}) or {}
+    props = properties_of(layer)
     labels = np.asarray(props.get("label", []), dtype=object).ravel()
     ids_raw = props.get("id", None)
     ids = np.full(len(labels), "", dtype=object) if ids_raw is None else np.asarray(ids_raw, dtype=object).ravel()
