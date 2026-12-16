@@ -13,7 +13,8 @@
 [![codecov](https://codecov.io/gh/DeepLabCut/napari-deeplabcut/branch/main/graph/badge.svg)](https://codecov.io/gh/DeepLabCut/napari-deeplabcut)
 [![napari hub](https://img.shields.io/endpoint?url=https://api.napari-hub.org/shields/napari-deeplabcut)](https://napari-hub.org/plugins/napari-deeplabcut)
 
-A napari plugin for keypoint annotation and label refinement, also used within DeepLabCut.
+A napari plugin for keypoint annotation. This fork, napari-freedlc, labels FreeDLC
+workspace videos (below); upstream napari-deeplabcut is the one DeepLabCut ships.
 
 ---
 
@@ -121,9 +122,8 @@ The upstream instructions below install the PyPI release instead.
 
 ## Installation
 
-If you installed `DeepLabCut[gui]`, this plugin is already included.
-
-You can also install `napari-deeplabcut` as a standalone keypoint annotation plugin without using the full DeepLabCut GUI.
+The instructions in this section are upstream's: they install napari-deeplabcut from
+PyPI (which `DeepLabCut[gui]` includes), not this fork; see above for napari-freedlc.
 
 ### Standard install
 
@@ -168,10 +168,13 @@ To bring a DeepLabCut project's labels in, convert the project with `fdlc migrat
   `<project>/sources/annotations/<video_id>/` (or its `frames/original/` folder, or its
   `labels.parquet`). This gives the frames, the labels layer and, when FreeDLC has run
   a model on the video, the proposals layer.
-- **A keypoint schema**: a FreeDLC `project.toml` or a DeepLabCut `config.yaml` gives
-  an empty keypoint layer with the project's bodyparts, colours and skeleton. It has no
-  video behind it, so it cannot be saved; open a video to label it.
-- **A video file**: its frames, for viewing and tracking.
+- **A FreeDLC `project.toml`**: with Keypoint controls open, it lists the project's
+  videos (frames extracted and labeled for each) and opens the one you pick.
+- **A keypoint schema** on its own (a DeepLabCut `config.yaml`, or a `project.toml`
+  whose video you did not pick) gives an empty keypoint layer with the project's
+  bodyparts, colours and skeleton. It has no video behind it, so it is view only: the
+  layer status panel says so, and saving it is refused.
+- **A video file**: its frames, for viewing and tracking; labels are not saved on it.
 
 Keypoint controls open by themselves when a workspace video is opened, or from
 **Plugins → napari-freedlc: Keypoint controls**.

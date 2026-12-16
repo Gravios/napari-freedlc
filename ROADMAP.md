@@ -15,14 +15,13 @@ FreeDLC stored in processed pixels are scaled up for display, as `labels.toml`
 records. Scaling to the processed frames stays with FreeDLC, at training and
 evaluation time.
 
-Possible next steps:
-
-- **Opening `project.toml`** gives the keypoint schema only, and saving that layer is
-  refused, since the manifest names no video. It could offer the project's videos and
-  open the one picked.
+Opening `project.toml` gives the keypoint schema and, with Keypoint controls open,
+lists the project's videos and opens the one picked (`ui/video_picker.py`); a schema
+layer on its own is view only, and the layer status panel says so.
 
 Labels are kept only in workspace videos: DeepLabCut's h5 files, `labeled-data`
-folders, machine-label refinement and the crop panel were removed (ndlc-0014);
+folders, machine-label refinement and the crop panel were removed (ndlc-0014), and a
+video file opens as a plain layer belonging to no project (ndlc-0025);
 `fdlc migrate` converts a DeepLabCut project. A DeepLabCut `config.yaml` still opens
 as a keypoint schema.
 
@@ -41,8 +40,8 @@ as a keypoint schema.
 
 Every widget follows the viewer through the bus: Keypoint controls and their point
 interaction observer, the lifecycle manager, the trajectory plot, the colour scheme
-legend, the tracking controls, the crop panel, the keypoint dropdown, the shortcuts
-dialog and the auto-opening of Keypoint controls. Keyboard shortcut changes are a
+legend, the tracking controls, the keypoint dropdown, the layer status panel, the
+video picker, the shortcuts dialog and the auto-opening of Keypoint controls. Keyboard shortcut changes are a
 `KeybindingsChanged` event on the app bus.
 
 Still connected to napari directly, on purpose: hooks that change or annotate the

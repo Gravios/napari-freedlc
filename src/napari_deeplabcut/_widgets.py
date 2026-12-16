@@ -86,6 +86,7 @@ from .ui.skeleton_overlay import SkeletonOverlay, skeleton_checkbox
 from .ui.superkeypoints import SuperkeypointMapping
 from .ui.trajectory_dock import TrajectoryDock
 from .ui.ui_dialogs.save import PointsLayerSaveWorkflow
+from .ui.video_picker import VideoPicker
 from .utils.debug import install_debug_recorder, log_timing
 
 logger = logging.getLogger(__name__)
@@ -112,6 +113,7 @@ class KeypointControls(ViewerSingletonWidget):
         self.config_merge_dialog = ConfigMergeDialog(parent=self)  # asks how to apply an opened config
         self.layer_manager.set_placeholder_config_decision_provider(self.config_merge_dialog)
         self.bus = event_bus(self.viewer)
+        self.video_picker = VideoPicker(self.viewer, bus=self.bus, parent=self)  # project.toml: pick a video
         self._debug_recorder = install_debug_recorder()  # for Help > Generate napari-dlc log
         status_bar = main_window(self.viewer).statusBar()
         self.last_saved_label = QLabel("")

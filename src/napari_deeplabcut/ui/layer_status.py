@@ -22,6 +22,7 @@ from napari_deeplabcut.core.config_sync import (
     resolve_config_path_from_layer,
     save_point_size_to_config,
 )
+from napari_deeplabcut.core.layer_record import LayerRole, project_of, record_of
 from napari_deeplabcut.core.layer_versioning import mark_layer_presentation_changed
 from napari_deeplabcut.core.layers import (
     compute_label_progress,
@@ -32,6 +33,7 @@ from napari_deeplabcut.core.layers import (
 )
 from napari_deeplabcut.core.metadata import read_points_meta
 from napari_deeplabcut.core.workspace_annotations import LABELS_FILE, PROPOSALS_FILE
+from napari_deeplabcut.core.workspace_config import workspace_project_root
 from napari_deeplabcut.core.workspace_layers import workspace_annotation_of
 from napari_deeplabcut.events import DEFAULT_LAYER_KINDS, ActiveLayerChanged, LabelProgressChanged, LayerEdited, unwrap
 from napari_deeplabcut.ui.layer_stats import LayerStatusPanel
@@ -41,6 +43,18 @@ logger = logging.getLogger(__name__)
 #: how long an edit must settle before the panel is refreshed (adding one point reports
 #: data, properties and size; a drag reports data on every step)
 STATUS_REFRESH_MS = 100
+
+
+def view_only_note(layer) -> str:
+    """What to tell about a keypoint schema layer: it is not saved; labels live in a workspace video."""
+    if layer is None or record_of(layer).role is not LayerRole.SCHEMA:
+        return ""
+    root = workspace_project_root(project_of(layer))
+    where = f"--project {root}" if root is not None else "--project <project>"
+    return (
+        "View only: this layer is a keypoint schema, not a video's labels, so it is not saved. "
+        f"To label, open a workspace video's folder, or run `fdlc annotate <video_id> {where}`."
+    )
 
 
 class LayerStatus:
@@ -111,6 +125,8 @@ class LayerStatus:
         )
         project_path = self._manager.project_path
         self.panel.set_folder_name(folder_name, full_path=project_path)
+
+        self.panel.set_note(view_only_note(active_dlc_points))
 
         # No active layer or not a Points layer at all
         if active_layer is None or not isinstance(active_layer, Points):

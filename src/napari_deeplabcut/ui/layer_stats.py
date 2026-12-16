@@ -103,6 +103,12 @@ class LayerStatusPanel(QGroupBox):
 
         wrapper = QVBoxLayout(self)
         wrapper.addLayout(form)
+        # what the active layer cannot do (a keypoint schema is not saved), when it matters
+        self._note = QLabel("")
+        self._note.setWordWrap(True)
+        self._note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._note.hide()
+        wrapper.addWidget(self._note)
 
         self._size_slider.setTracking(False)
 
@@ -244,6 +250,14 @@ class LayerStatusPanel(QGroupBox):
         self._show_unavailable(
             "Active layer is not a DLC keypoints layer", "This control only works for DLC keypoints layers."
         )
+
+    def set_note(self, text: str) -> None:
+        """Show ``text`` under the panel ("" hides it)."""
+        self._note.setText(text)
+        self._note.setVisible(bool(text))
+
+    def note(self) -> str:
+        return self._note.text() if self._note.isVisible() else ""
 
     def _show_unavailable(self, text: str, reason: str) -> None:
         self._progress_value.setText(text)
