@@ -10,6 +10,11 @@ placement undone); the mark is a matter of display only, never saved and never a
 Markers are known by frame, bodypart and individual, so other edits of the layer leave
 the marks where they belong. Choosing a symbol in the layer controls applies it to every
 marker and clears the marks.
+
+The other markers are drawn with the layer's own symbol, kept here, not napari's current
+symbol: selecting a ring sets the current symbol to "ring" (napari shows the selection's
+symbol in the controls), and drawing with it turned unmarked markers, and markers added
+next, into rings.
 """
 
 from __future__ import annotations
@@ -29,6 +34,15 @@ UNSURE_SYMBOL = "ring"
 
 #: layer -> {(frame, bodypart, individual): (y, x) where it was placed}
 _unsure: weakref.WeakKeyDictionary[Points, dict] = weakref.WeakKeyDictionary()
+#: layers whose current symbol this module is setting back (not a symbol chosen)
+_restoring: weakref.WeakKeyDictionary[Points, bool] = weakref.WeakKeyDictionary()
+#: layer -> the symbol its unmarked markers are drawn with (the layer's own)
+_base: weakref.WeakKeyDictionary[Points, str] = weakref.WeakKeyDictionary()
+
+
+def _base_symbol(layer: Points) -> str:
+    current = str(layer.current_symbol)
+    return _base.setdefault(layer, current if current != UNSURE_SYMBOL else "disc")
 
 
 def _key(frame, bodypart_individual) -> tuple[int, str, str]:
@@ -49,6 +63,7 @@ def mark_unsure(layer: Points, indices) -> None:
     keys = keypoint_keys(layer.features)
     marks = _unsure.get(layer)
     if marks is None:
+        _base_symbol(layer)  # before any ring is selected
         marks = _unsure[layer] = {}
         ref = weakref.ref(layer)
         layer.events.data.connect(lambda event, ref=ref: _follow(ref))
@@ -75,6 +90,9 @@ def _clear(ref) -> None:
     # updates blocked; that is not a symbol chosen, and must leave the other marks be.
     if not getattr(layer, "_update_properties", True):
         return
+    if _restoring.get(layer):
+        return  # our own reset of the current symbol (see _draw)
+    _base[layer] = str(layer.current_symbol)  # chosen in the layer controls: the layer's symbol now
     clear_unsure(layer)
 
 
@@ -82,8 +100,8 @@ def _follow(ref) -> None:
     """After a change of the layer's data: forget marks of markers moved or gone, and redraw."""
     layer = ref()
     marks = _unsure.get(layer) if layer is not None else None
-    if not marks:
-        return
+    if marks is None:
+        return  # with marks gone, still redraw: a marker added after selecting a ring took the ring
     data = np.asarray(layer.data)
     if len(layer.features) != len(data):
         return  # napari sets the data before the features: wait for both
@@ -109,8 +127,16 @@ def _draw(layer: Points) -> None:
     )
     if len(unsure) != n:
         return
-    symbols = np.full(n, str(layer.current_symbol), dtype=object)
+    base = _base_symbol(layer)
+    symbols = np.full(n, base, dtype=object)
     symbols[unsure] = UNSURE_SYMBOL
     current = np.asarray(layer.symbol).astype(str)
     if current.shape != (n,) or (current != symbols.astype(str)).any():
         layer.symbol = symbols
+    if str(layer.current_symbol) != base and not len(layer.selected_data):
+        # a ring selected earlier left napari's current symbol at "ring": new markers would take it
+        _restoring[layer] = True
+        try:
+            layer.current_symbol = base
+        finally:
+            _restoring[layer] = False

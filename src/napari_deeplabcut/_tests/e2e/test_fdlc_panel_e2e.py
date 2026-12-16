@@ -374,6 +374,34 @@ def test_rings_stay_when_another_frame_is_labeled_or_markers_are_selected(
     assert (symbols[frames == 4] == UNSURE_SYMBOL).all() and (symbols[frames == 2] != UNSURE_SYMBOL).all()
 
 
+def test_selecting_a_ring_turns_no_other_marker_into_a_ring(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
+    """Selecting a ring sets napari's current symbol to "ring"; other and new markers keep the layer's."""
+    from napari_deeplabcut.core.unsure_markers import UNSURE_SYMBOL, unsure_keys
+
+    panel = keypoint_controls.fdlc_panel
+    labels = unwrap(_open(viewer, qtbot, make_workspace(tmp_path))["clip-01 labels"])
+    viewer.layers.selection.active = labels
+    panel.pcutoff.setValue(0.3)
+    _press(panel, qtbot, viewer, 4)  # three rings
+    _press(panel, qtbot, viewer, 2)  # three discs
+    frames = np.asarray(labels.data)[:, 0]
+    ring = int(np.flatnonzero(frames == 4)[0])
+    labels.selected_data = {ring}
+    assert str(labels.current_symbol) == UNSURE_SYMBOL  # napari shows the selection's symbol
+
+    moved = np.asarray(labels.data).copy()  # an edit elsewhere, with the ring still selected
+    disc = int(np.flatnonzero(frames == 2)[0])
+    moved[disc, -1] += 3.0
+    labels.data = moved
+    labels.selected_data = set()
+    labels.add([[3, 10.0, 10.0]])  # a marker added after selecting a ring
+    symbols = np.asarray(labels.symbol).astype(str)
+    frames = np.asarray(labels.data)[:, 0]
+    assert (symbols[frames == 4] == UNSURE_SYMBOL).all()
+    assert (symbols[frames != 4] == "disc").all(), symbols
+    assert len(unsure_keys(labels)) == 3
+
+
 def test_the_model_can_be_chosen(viewer, keypoint_controls, qtbot, tmp_path, fake_fdlc):
     folder = make_workspace(tmp_path)
     models = folder.parent.parent.parent / "models"
