@@ -136,7 +136,6 @@ def merge_config_placeholder(manager: LayerLifecycleManager, layer: Points) -> P
     for managed_layer, store in managed:
         pts = read_points_meta(
             managed_layer,
-            migrate_legacy=True,
             drop_controls=True,
             drop_header=False,
         )

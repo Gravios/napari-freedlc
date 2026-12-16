@@ -295,48 +295,21 @@ def parse_points_metadata(
 # -----------------------------------------------------------------------------
 # Provenance attachment (napari metadata glue)
 # -----------------------------------------------------------------------------
-def attach_source_and_io_to_layer_kwargs(
+def attach_io_provenance(
     layer_kwargs: dict[str, Any],
     file_path: Path,
     *,
     kind: AnnotationKind | None = None,
     dataset_key: str = DLC_CANONICAL_H5_KEY,
 ) -> None:
-    """
-    Attach authoritative source info + IO provenance to napari layer metadata dict.
+    """Store where a layer was read from, as IOProvenance, under ``layer_kwargs["metadata"]["io"]``.
 
-    - Keeps legacy fields (source_h5*) for debugging/migration.
-    - Stores IOProvenance as a plain dict under metadata['metadata']['io'].
-    - Stores AnnotationKind as enum object (runtime invariant).
-
-    If kind is None, we fall back to discovery-based inference.
-
-    # FUTURE NOTE hardcoded DLC structure:
-    # kind inference relies on discovery filename patterns (CollectedData*, machinelabels*).
-
-    Notes
-    -----
-    This function does not expect ``layer.metadata`` directly.
-    It expects the middle dict of a napari LayerData tuple, e.g.:
-
-        (data, layer_kwargs, "points")
-
-    and writes into:
-
-        layer_kwargs["metadata"]
+    ``layer_kwargs`` is the middle dict of a napari LayerData tuple, ``(data, layer_kwargs,
+    "points")``. Without ``kind``, the kind follows DeepLabCut's file names
+    (:func:`~napari_deeplabcut.core.discovery.infer_annotation_kind_for_file`).
     """
 
     meta = layer_kwargs.setdefault("metadata", {})
-
-    # Legacy migration fields
-    try:
-        src_abs = str(file_path.expanduser().resolve())
-    except (OSError, RuntimeError):
-        src_abs = str(file_path)
-
-    meta["source_h5"] = src_abs
-    meta["source_h5_name"] = file_path.name
-    meta["source_h5_stem"] = file_path.stem
 
     # Anchor root: file parent (robust for shared labeled-data folders)
     try:
@@ -347,7 +320,6 @@ def attach_source_and_io_to_layer_kwargs(
     # Relative path stored as POSIX (OS-agnostic)
     relposix = canonicalize_path(file_path, n=1)
 
-    # If caller didn't provide kind, infer from discovery
     if kind is None:
         kind = infer_annotation_kind_for_file(file_path)
 
@@ -402,60 +374,11 @@ def _layer_metadata_dict(layer: Any) -> dict[str, Any]:
         return {}
 
 
-def _infer_kind_from_source_name(p: Path) -> AnnotationKind | None:
-    # best-effort legacy inference; discovery-based inference is preferred
-    try:
-        return infer_annotation_kind_for_file(p)
-    except Exception:
-        logger.debug("Could not infer the annotation kind from the file", exc_info=True)
-        low = p.name.lower()
-        if low.startswith("collecteddata"):
-            return AnnotationKind.GT
-        if low.startswith("machinelabels"):
-            return AnnotationKind.MACHINE
-    return None
-
-
-def _build_io_from_source_h5(
-    src: str,
-    *,
-    dataset_key: str = DLC_CANONICAL_H5_KEY,
-) -> dict[str, Any] | None:
-    """Legacy migration: build io provenance dict from source_h5 string."""
-    if not isinstance(src, str) or not src:
-        return None
-    try:
-        p = Path(src).expanduser().resolve()
-    except (OSError, RuntimeError, TypeError):
-        p = Path(src)
-
-    kind = _infer_kind_from_source_name(p)
-
-    try:
-        anchor = str(p.expanduser().resolve().parent)
-    except (OSError, RuntimeError):
-        anchor = str(p.parent)
-
-    relposix = canonicalize_path(p, n=1)
-
-    try:
-        return build_io_provenance_dict(
-            project_root=anchor,
-            source_relpath_posix=relposix,
-            kind=kind,
-            dataset_key=dataset_key,
-        )
-    except Exception:
-        logger.debug("Failed to build io provenance from legacy source_h5=%r", src, exc_info=True)
-        return None
-
-
 def _prepare_points_payload(
     md: Mapping[str, Any],
     *,
     drop_controls: bool = True,
     drop_header: bool = False,
-    migrate_legacy: bool = True,
 ) -> dict[str, Any]:
     """
     Prepare a dict suitable for PointsMetadata.model_validate().
@@ -463,19 +386,11 @@ def _prepare_points_payload(
     - coerces the header into a KeypointSchema when possible
     - coerces io.kind / save_target.kind into AnnotationKind
     - drops runtime-only fields (controls) by default
-    - optionally migrates legacy source_h5 -> io dict
     """
     raw = dict(md)
 
     if drop_controls:
         raw.pop("controls", None)
-
-    # legacy migration: io from source_h5
-    if migrate_legacy and not raw.get("io"):
-        src = raw.get("source_h5")
-        io_dict = _build_io_from_source_h5(src, dataset_key=DLC_CANONICAL_H5_KEY)
-        if io_dict:
-            raw["io"] = io_dict
 
     # The keypoint schema, if the layer has a readable one
     hdr = KeypointSchema.coerce(raw.get("header"))
@@ -511,7 +426,6 @@ def _prepare_image_payload(
 def read_points_meta(
     layer: Any,
     *,
-    migrate_legacy: bool = True,
     drop_controls: bool = True,
     drop_header: bool = False,
 ) -> PointsMetadata | ValidationError:
@@ -527,7 +441,6 @@ def read_points_meta(
         md,
         drop_controls=drop_controls,
         drop_header=drop_header,
-        migrate_legacy=migrate_legacy,
     )
     try:
         return PointsMetadata.model_validate(payload)
@@ -543,7 +456,6 @@ def write_points_meta(
     fields: set[str] | None = None,
     exclude_none: bool = True,
     validate: bool = True,
-    migrate_legacy: bool = True,
 ) -> PointsMetadata | ValidationError:
     """
     Write Points metadata through a single validated gateway.
@@ -585,18 +497,11 @@ def write_points_meta(
     if existing_header is not None and merged.get("header") is None:
         merged["header"] = existing_header
 
-    # legacy migration (optional): if caller writes anything, keep io stable
-    if migrate_legacy and not merged.get("io") and merged.get("source_h5"):
-        io_dict = _build_io_from_source_h5(str(merged.get("source_h5")), dataset_key=DLC_CANONICAL_H5_KEY)
-        if io_dict:
-            merged["io"] = io_dict
-
     if validate:
         payload = _prepare_points_payload(
             merged,
             drop_controls=True,
             drop_header=False,
-            migrate_legacy=migrate_legacy,
         )
         try:
             validated = PointsMetadata.model_validate(payload)
@@ -627,7 +532,7 @@ def write_points_meta(
     layer.metadata.update(merged)
     # best-effort return model
     try:
-        return PointsMetadata.model_validate(_prepare_points_payload(merged, migrate_legacy=migrate_legacy))
+        return PointsMetadata.model_validate(_prepare_points_payload(merged))
     except ValidationError as e:
         return e
 
@@ -706,15 +611,11 @@ def write_image_meta(
 
 
 def migrate_points_layer_metadata(layer: Any) -> PointsMetadata | ValidationError:
-    """
-    Convenience migration entrypoint:
-    - reads (with legacy migration)
-    - writes back (merge_missing) through gateway
-    """
-    res = read_points_meta(layer, migrate_legacy=True)
+    """Validate a points layer's metadata and write it back through the gateway (merge missing)."""
+    res = read_points_meta(layer)
     if isinstance(res, ValidationError):
         return res
-    return write_points_meta(layer, res, MergePolicy.MERGE_MISSING, migrate_legacy=True)
+    return write_points_meta(layer, res, MergePolicy.MERGE_MISSING)
 
 
 def apply_image_context(layer, image_meta: ImageMetadata) -> None:

@@ -60,7 +60,7 @@ def points_display_role(layer: Any) -> PointsDisplaySource | None:
 
 def has_keypoint_header(layer: Points) -> bool:
     """The layer's metadata is valid and holds a keypoint schema."""
-    res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
+    res = read_points_meta(layer, drop_controls=True, drop_header=False)
     if isinstance(res, ValidationError) or getattr(res, "header", None) is None:
         logger.debug("Points layer %r has no valid keypoint schema: %s", getattr(layer, "name", layer), res)
         return False

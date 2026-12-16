@@ -69,7 +69,6 @@ def resolve_config_path_from_layer(
     try:
         pts_meta = read_points_meta(
             layer,
-            migrate_legacy=True,
             drop_controls=True,
             drop_header=False,
         )

@@ -309,7 +309,7 @@ def test_coerce_header_model_returns_existing_model():
 
 
 # -----------------------------------------------------------------------------
-# metadata dict / legacy migration helpers
+# metadata dict helpers
 # -----------------------------------------------------------------------------
 
 
@@ -324,33 +324,12 @@ def test_layer_metadata_dict_handles_none_and_mapping_like():
     assert metadata_mod._layer_metadata_dict(SimpleNamespace(metadata=MappingLike())) == {"x": 1}
 
 
-def test_build_io_from_source_h5_returns_none_for_empty_source():
-    assert metadata_mod._build_io_from_source_h5("") is None
-    assert metadata_mod._build_io_from_source_h5(None) is None
-
-
-def test_prepare_points_payload_migrates_legacy_source_h5(monkeypatch):
-    monkeypatch.setattr(
-        metadata_mod,
-        "_build_io_from_source_h5",
-        lambda src, dataset_key="df_with_missing": {"kind": AnnotationKind.GT, "dataset_key": dataset_key},
-    )
-
-    payload = metadata_mod._prepare_points_payload(
-        {"source_h5": "/tmp/CollectedData_A.h5"},
-        migrate_legacy=True,
-    )
-
-    assert payload["io"]["kind"] == AnnotationKind.GT
-    assert payload["io"]["dataset_key"] == "df_with_missing"
-
-
 # -----------------------------------------------------------------------------
-# attach_source_and_io_to_layer_kwargs
+# attach_io_provenance
 # -----------------------------------------------------------------------------
 
 
-def test_attach_source_and_io_to_layer_kwargs_sets_legacy_fields_and_io(monkeypatch, tmp_path: Path):
+def test_attach_io_provenance_stores_io_and_no_legacy_fields(monkeypatch, tmp_path: Path):
     file_path = tmp_path / "CollectedData_Jane.h5"
     file_path.touch()
 
@@ -358,12 +337,10 @@ def test_attach_source_and_io_to_layer_kwargs_sets_legacy_fields_and_io(monkeypa
     monkeypatch.setattr(metadata_mod, "infer_annotation_kind_for_file", lambda p: AnnotationKind.GT)
 
     metadata = {}
-    metadata_mod.attach_source_and_io_to_layer_kwargs(metadata, file_path)
+    metadata_mod.attach_io_provenance(metadata, file_path)
 
     inner = metadata["metadata"]
-    assert inner["source_h5_name"] == "CollectedData_Jane.h5"
-    assert inner["source_h5_stem"] == "CollectedData_Jane"
-    assert inner["source_h5"].endswith("CollectedData_Jane.h5")
+    assert not any(key.startswith("source_h5") for key in inner)
     assert inner["io"]["kind"] == AnnotationKind.GT
     assert inner["io"]["source_relpath_posix"] == "CollectedData_Jane.h5"
     assert inner["io"]["dataset_key"] == "df_with_missing"
@@ -481,7 +458,7 @@ def test_write_image_meta_merge_policy_string_and_fields_filter():
 
 
 def test_migrate_points_layer_metadata_round_trips_through_gateway(monkeypatch):
-    layer = DummyLayer(metadata={"source_h5": "/tmp/CollectedData_A.h5"})
+    layer = DummyLayer(metadata={"root": "rootA"})
 
     read_result = PointsMetadata(root="rootA")
     write_result = PointsMetadata(root="rootA", name="points")
@@ -526,30 +503,8 @@ def test_build_io_provenance_dict_excludes_none_fields(tmp_path: Path):
 
 
 # -----------------------------------------------------------------------------
-# Legacy source_h5 provenance, and the image-metadata merge policies
+# Image-metadata merge policies
 # -----------------------------------------------------------------------------
-@pytest.mark.parametrize(
-    ("name", "kind"),
-    [("CollectedData_Jane.h5", AnnotationKind.GT), ("machinelabels-iter0.h5", AnnotationKind.MACHINE)],
-)
-def test_legacy_source_h5_gives_provenance_beside_the_file(tmp_path, monkeypatch, name, kind):
-    def undiscoverable(path):
-        raise OSError("no project around it")
-
-    monkeypatch.setattr(metadata_mod, "infer_annotation_kind_for_file", undiscoverable)
-    source = tmp_path / "labeled-data" / "clip" / name
-    io = metadata_mod._build_io_from_source_h5(str(source))
-    assert io["kind"] is kind and io["dataset_key"] == "df_with_missing"
-    assert Path(io["project_root"]) == source.parent.resolve()
-    assert io["source_relpath_posix"].endswith(name)
-
-
-def test_legacy_source_h5_of_an_unknown_kind_has_no_kind(tmp_path, monkeypatch):
-    monkeypatch.setattr(metadata_mod, "infer_annotation_kind_for_file", lambda path: None)
-    io = metadata_mod._build_io_from_source_h5(str(tmp_path / "other.h5"))
-    assert io is not None and "kind" not in io
-
-
 @pytest.mark.parametrize(
     ("policy", "expected"),
     [

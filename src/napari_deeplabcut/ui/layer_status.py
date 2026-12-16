@@ -94,7 +94,7 @@ class LayerStatus:
             return None
 
         try:
-            res = read_points_meta(active, migrate_legacy=True, drop_controls=True, drop_header=False)
+            res = read_points_meta(active, drop_controls=True, drop_header=False)
         except Exception:
             logger.debug("Could not read the active layer's metadata", exc_info=True)
             return None

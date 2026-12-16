@@ -25,7 +25,7 @@ def _is_dlc_points_layer(layer) -> bool:
     if not isinstance(layer, Points):
         return False
 
-    res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
+    res = read_points_meta(layer, drop_controls=True, drop_header=False)
     if isinstance(res, ValidationError):
         return False
     return res.header is not None

@@ -22,6 +22,9 @@ _DEFAULT_TRAJ_PLOT_WINDOW = 50
 # Tracking settings
 TRACKING_SHORTCUTS_ENABLED = os.environ.get("NAPARI_DLC_TRACKING_SHORTCUTS_ENABLED", "1") == "1"
 
+# A note when napari draws over SSH X forwarding (ui/display_hint.py)
+DISPLAY_HINT_ENABLED = os.environ.get("NAPARI_DLC_DISPLAY_HINT", "1") != "0"
+
 # Reader settings
 VIDEO_READER_MIN_CHUNK_SIZE = _get_int_env(
     "NAPARI_DLC_VIDEO_READER_MIN_CHUNK_SIZE", 8, minimum=1

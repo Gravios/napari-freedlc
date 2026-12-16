@@ -25,7 +25,7 @@ from napari_deeplabcut.config.settings import DEFAULT_SINGLE_ANIMAL_CMAP
 from napari_deeplabcut.core.io import encode_categories, read_images
 from napari_deeplabcut.core.layer_record import LayerRecord, LayerRole, stamp
 from napari_deeplabcut.core.layers import populate_keypoint_layer_properties
-from napari_deeplabcut.core.metadata import attach_source_and_io_to_layer_kwargs, build_io_provenance_dict
+from napari_deeplabcut.core.metadata import attach_io_provenance, build_io_provenance_dict
 from napari_deeplabcut.core.models import DLC_CANONICAL_H5_KEY, AnnotationKind, DLCProjectContext, KeypointSchema
 from napari_deeplabcut.core.project_paths import session_key_from_project_context
 from napari_deeplabcut.core.workspace_annotations import (
@@ -137,7 +137,7 @@ def _points_layer(annotation: WorkspaceAnnotation, long, config: dict, *, kind: 
         annotation, config, labels, ids, [p for *_, p in rows] if machine else None, paths, machine=machine
     )
     source = annotation.proposals if machine else annotation.labels
-    attach_source_and_io_to_layer_kwargs(props, source)
+    attach_io_provenance(props, source)
     metadata = props["metadata"]
     metadata["io"]["kind"] = kind
     metadata["project"] = str(annotation.root)

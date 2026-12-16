@@ -288,6 +288,7 @@ Environment variables:
 | `NAPARI_DLC_VIDEO_READER_MIN_CHUNK_SIZE` | `8` | fewest frames a video file is read in at a time; lower it with very little RAM |
 | `NAPARI_DLC_VIDEO_READER_CHUNK_TARGET_MB` | `256` | memory a chunk of a video file aims at; lower it with very little RAM |
 | `NAPARI_DLC_LOG_TIMING` | unset | `1` logs how long loading, refreshing and saving take (at DEBUG level) |
+| `NAPARI_DLC_DISPLAY_HINT` | `1` | `0` hides the note shown when napari draws over SSH X forwarding |
 
 ---
 
@@ -299,6 +300,11 @@ Environment variables:
   video's lock state.
 - `python tools/launch_napari_debug.py` starts napari with verbose logging and crash
   diagnostics, for crashes in Qt.
+- **Over SSH X forwarding** (`ssh -X`, through a jump host too) every frame napari draws
+  goes back over the network, so the viewer lags and a click can need repeating; napari
+  says so once when it starts that way. A remote desktop session on the machine napari
+  runs on (ThinLinc, VNC, x2go) or VirtualGL (`vglconnect`, `vglrun`) draws it there
+  instead.
 
 Report problems at
 [Gravios/napari-freedlc issues](https://github.com/Gravios/napari-freedlc/issues), with

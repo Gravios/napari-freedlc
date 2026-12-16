@@ -284,7 +284,7 @@ class KeypointStore:
         self._refresh_header_from_layer(layer)
 
     def _refresh_header_from_layer(self, layer: Points) -> None:
-        res = read_points_meta(layer, migrate_legacy=True, drop_controls=True, drop_header=False)
+        res = read_points_meta(layer, drop_controls=True, drop_header=False)
         if isinstance(res, ValidationError) or res.header is None:
             self._header = None
             self._keypoints = []

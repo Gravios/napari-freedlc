@@ -180,6 +180,13 @@ out(
     has("napari_deeplabcut.core.workspace_save", "accept_proposals_layer"),
 )
 try:
+    from napari_deeplabcut.utils.display import forwarded_display
+
+    forwarded = forwarded_display()
+    out("display:", f"SSH X forwarding ({forwarded}): expect lag" if forwarded else "not forwarded over SSH")
+except Exception as err:  # noqa: BLE001
+    out("display check: none in this napari-freedlc (older than ndlc-0032):", err)
+try:
     from napari_deeplabcut.core import workspace_contract as contract
 
     out("annotation contract kept:", contract.CONTRACT_VERSION)

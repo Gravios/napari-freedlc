@@ -71,6 +71,7 @@ from .napari_compat.window import main_window, qt_viewer
 from .ui.base_widget import ViewerSingletonWidget
 from .ui.color_scheme_display import ColorSchemePanel
 from .ui.config_merge_dialog import ConfigMergeDialog
+from .ui.display_hint import show_display_hint_once
 from .ui.errors import reports_errors
 from .ui.fdlc_panel import FdlcPanel
 from .ui.frame_reload import reload_video_frames
@@ -88,6 +89,7 @@ from .ui.trajectory_dock import TrajectoryDock
 from .ui.ui_dialogs.save import PointsLayerSaveWorkflow
 from .ui.video_picker import VideoPicker
 from .utils.debug import install_debug_recorder, log_timing
+from .utils.qt_timers import later
 
 logger = logging.getLogger(__name__)
 
@@ -268,6 +270,7 @@ class KeypointControls(ViewerSingletonWidget):
                 self.viewer.window.file_menu.removeAction(action)
 
         self.help.install_menus(reload_frames=self._reload_video_frames, switch_video=self.video_picker.switch)
+        later(0, show_display_hint_once, owner=self)  # over SSH X forwarding: why the viewer lags
 
         # Hide some unused viewer buttons
         # NOTE (future) do we truly want to disable these ? Tracking util may need to create new points layers

@@ -213,7 +213,7 @@ class SessionImage:
             if not isinstance(ly, Points):
                 continue
 
-            res = read_points_meta(ly, migrate_legacy=True, drop_controls=False, drop_header=False)
+            res = read_points_meta(ly, drop_controls=False, drop_header=False)
             if isinstance(res, ValidationError):
                 logger.warning(
                     "Points metadata validation failed during sync for layer=%r: %s",
@@ -229,7 +229,6 @@ class SessionImage:
                 ly,
                 synced,
                 merge_policy=MergePolicy.MERGE_MISSING,
-                migrate_legacy=True,
                 validate=True,
             )
             if isinstance(out, ValidationError):

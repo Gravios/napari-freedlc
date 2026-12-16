@@ -58,8 +58,6 @@ Possible next steps:
 
 ## User experience
 
-Possible next steps:
-
-- **Over a forwarded display**: napari's OpenGL canvas over SSH X forwarding (through a
-  jump host, say) can lag badly. A hint when the display is forwarded, pointing to a
-  remote desktop or VirtualGL, would save the search.
+Done: opening `project.toml` offers its videos, Switch video… keeps one video per
+window, a schema layer says it is view only (ndlc-0028, ndlc-0031), and napari says
+once when it draws over SSH X forwarding, where the viewer lags (ndlc-0032).
